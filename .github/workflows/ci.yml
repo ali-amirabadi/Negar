@@ -40,9 +40,9 @@ jobs:
           "$PYTHON_BIN" .github/scripts/check_hygiene.py
 
   hygiene-macos:
-    name: Hygiene (macos-latest)
-    if: github.event_name != 'pull_request'
-    runs-on: macos-latest
+    name: Hygiene (macos-15-intel)
+    if: github.event_name != 'pull_request' || github.base_ref == 'main' || startsWith(github.head_ref, 'release/')
+    runs-on: macos-15-intel
     timeout-minutes: 5
 
     steps:
@@ -99,9 +99,9 @@ jobs:
         run: pnpm check:licenses
 
   checks-macos:
-    name: Checks (macos-latest)
-    if: github.event_name != 'pull_request'
-    runs-on: macos-latest
+    name: Checks (macos-15-intel)
+    if: github.event_name != 'pull_request' || github.base_ref == 'main' || startsWith(github.head_ref, 'release/')
+    runs-on: macos-15-intel
     timeout-minutes: 15
 
     steps:

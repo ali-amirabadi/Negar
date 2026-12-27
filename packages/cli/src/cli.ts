@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { watch } from "node:fs";
+import { readFileSync, watch } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { Command } from "commander";
 import {
@@ -10,12 +10,16 @@ import {
   scaffoldNewDeck,
 } from "./pipeline.ts";
 
+const pkgJson = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+  version?: string;
+};
+
 const program = new Command();
 
 program
   .name("negar")
   .description("Persian-first Markdown presentation compiler (PPTX & offline HTML)")
-  .version("0.0.0");
+  .version(pkgJson.version ?? "0.1.0");
 
 program
   .command("build")

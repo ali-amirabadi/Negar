@@ -1,6 +1,6 @@
 {
   "name": "@negar/themes",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Built-in browser-safe light and dark themes for Negar aligned with BRAND.md.",

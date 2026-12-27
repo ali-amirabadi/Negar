@@ -6,7 +6,7 @@
 
 **Persian-first Markdown presentation compiler: write plain text, ship editable slides.**
 
-> **Status:** Phase 1 complete on `develop` (awaiting owner review before merging to `main` or publishing).
+> **Status:** `v0.1.0` (Phase 1 source release on GitHub — not yet published to npm or any marketplace).
 > The name **Negar** is provisional; npm and marketplace availability will be finalized before the first publish.
 
 ## Why Negar?
@@ -32,7 +32,7 @@ Negar differentiates on three pillars combined:
 **Windows PowerShell:**
 
 ```powershell
-git clone --branch develop https://github.com/ali-amirabadi/Negar.git
+git clone https://github.com/ali-amirabadi/Negar.git
 cd Negar
 pnpm.cmd install --frozen-lockfile
 pnpm.cmd build
@@ -41,7 +41,7 @@ pnpm.cmd build
 **Linux / macOS:**
 
 ```bash
-git clone --branch develop https://github.com/ali-amirabadi/Negar.git
+git clone https://github.com/ali-amirabadi/Negar.git
 cd Negar
 pnpm install --frozen-lockfile
 pnpm build
