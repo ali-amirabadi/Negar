@@ -32,9 +32,51 @@ export type SlideSegment =
     };
 
 const FUTURE_DIRECTIVES = new Set(["algorithm", "memory", "diagram", "chart", "qr", "only"]);
-const DIRECTIVE_OPEN_RE = /^ {0,3}(:{3,})\s*([A-Za-z][A-Za-z0-9_-]*)(?:\s+(.*))?$/;
 const DIRECTIVE_CLOSE_RE = /^ {0,3}(:{3,})[ \t]*$/;
 const COLUMN_SPLIT_RE = /^ {0,3}\+{3,}[ \t]*$/;
+
+/**
+ * Linear-time parser for opening directive lines (`::: name [arg]`),
+ * avoiding regex backtracking on untrusted input.
+ */
+function parseDirectiveOpen(
+  line: string,
+): { readonly marker: string; readonly name: string; readonly arg: string } | null {
+  let i = 0;
+  while (i < 3 && line[i] === " ") {
+    i += 1;
+  }
+  const colonStart = i;
+  while (line[i] === ":") {
+    i += 1;
+  }
+  const colonCount = i - colonStart;
+  if (colonCount < 3) {
+    return null;
+  }
+  while (line[i] === " " || line[i] === "\t") {
+    i += 1;
+  }
+  const nameStart = i;
+  const first = line[i];
+  if (first === undefined || !/[A-Za-z]/.test(first)) {
+    return null;
+  }
+  i += 1;
+  while (i < line.length && /[A-Za-z0-9_-]/.test(line[i] ?? "")) {
+    i += 1;
+  }
+  const name = line.slice(nameStart, i);
+  const rest = line.slice(i);
+  if (rest.length > 0 && rest[0] !== " " && rest[0] !== "\t") {
+    return null;
+  }
+  return {
+    marker: line.slice(colonStart, colonStart + colonCount),
+    name: name.toLowerCase(),
+    arg: rest.trim(),
+  };
+}
 
 /**
  * Split deck body lines on `---` slide separators BEFORE Markdown parsing,
@@ -66,7 +108,7 @@ export function splitSlides(
       continue;
     }
 
-    if (DIRECTIVE_OPEN_RE.test(sourceLine.text)) {
+    if (parseDirectiveOpen(sourceLine.text) !== null) {
       directiveDepth += 1;
       current.push(sourceLine);
       continue;
@@ -296,7 +338,7 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
       continue;
     }
 
-    const openMatch = DIRECTIVE_OPEN_RE.exec(current.text);
+    const openMatch = parseDirectiveOpen(current.text);
     if (!openMatch) {
       markdownBuffer.push(current);
       i += 1;
@@ -304,9 +346,9 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
     }
 
     flushMarkdown();
-    const colonMarker = openMatch[1] ?? ":::";
-    const name = (openMatch[2] ?? "").toLowerCase();
-    const arg = (openMatch[3] ?? "").trim();
+    const colonMarker = openMatch.marker;
+    const name = openMatch.name;
+    const arg = openMatch.arg;
     const startLoc = lineLocation(current, 1, current.text.length + 1);
 
     // Collect body until matching closing `:::` (ignoring code fences and nested directives).
@@ -333,7 +375,7 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
         body.push(candidate);
         continue;
       }
-      if (DIRECTIVE_OPEN_RE.test(candidate.text)) {
+      if (parseDirectiveOpen(candidate.text) !== null) {
         nestedDepth += 1;
         body.push(candidate);
         continue;

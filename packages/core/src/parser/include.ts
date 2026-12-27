@@ -11,7 +11,28 @@ import {
 
 export const DEFAULT_MAX_INCLUDE_DEPTH = 10;
 
-const INCLUDE_DIRECTIVE_RE = /^ {0,3}@include(?:\s+(.*))?$/;
+/**
+ * Linear-time parser for `@include [path]` lines, avoiding regex backtracking.
+ * Returns `null` if the line is not an `@include` directive, or the trimmed argument string.
+ */
+function parseIncludeDirective(line: string): string | null {
+  let i = 0;
+  while (i < 3 && line[i] === " ") {
+    i += 1;
+  }
+  const keyword = "@include";
+  if (!line.startsWith(keyword, i)) {
+    return null;
+  }
+  const rest = line.slice(i + keyword.length);
+  if (rest.length === 0) {
+    return "";
+  }
+  if (rest[0] !== " " && rest[0] !== "\t") {
+    return null;
+  }
+  return rest.trim();
+}
 
 export interface ExpandIncludesOptions {
   readonly resolver?: IncludeResolver;
@@ -67,13 +88,12 @@ export function expandIncludes(
         continue;
       }
 
-      const match = INCLUDE_DIRECTIVE_RE.exec(sourceLine.text);
-      if (!match) {
+      const rawArg = parseIncludeDirective(sourceLine.text);
+      if (rawArg === null) {
         output.push(sourceLine);
         continue;
       }
 
-      const rawArg = match[1]?.trim() ?? "";
       if (rawArg.length === 0) {
         diagnostics.push(
           createDiagnostic(
