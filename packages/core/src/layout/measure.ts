@@ -1,0 +1,326 @@
+import type {
+  CodeElement,
+  HeadingElement,
+  ImageElement,
+  ListElement,
+  ListItem,
+  Paragraph,
+  SlideElement,
+  TableElement,
+  TextElement,
+} from "../ir.ts";
+import type { ThemeTokens } from "../theme.ts";
+
+export type FontKind = "persian" | "latin" | "code";
+
+export interface TextMeasurement {
+  readonly widthIn: number;
+  readonly heightIn: number;
+  readonly lineCount: number;
+}
+
+export interface TextMeasurer {
+  measureText(text: string, fontSizePt: number, fontKind: FontKind): number;
+  measureElement(element: SlideElement, maxWidthIn: number, theme: ThemeTokens): TextMeasurement;
+}
+
+const PT_PER_INCH = 72;
+const PERSIAN_CHAR_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+const WIDE_LATIN_RE = /[MW@%#]/;
+const NARROW_LATIN_RE = /[iljftI1.,:;!|'`()[\]{} ]/;
+const TAB_WIDTH_SPACES = 4;
+
+/**
+ * Advance width of a string in inches using conservative font-metric heuristics
+ * calibrated for Vazirmatn (Persian), Latin UI fonts, and monospace code fonts.
+ * Handles tab stops (4-column grid) and wider Persian glyphs inside code literals.
+ */
+export function measureLineWidthIn(
+  text: string,
+  fontSizePt: number,
+  fontKind: FontKind,
+  codeAdvanceRatio = 0.6001,
+): number {
+  if (text.length === 0) {
+    return 0;
+  }
+  const emIn = fontSizePt / PT_PER_INCH;
+
+  if (fontKind === "code") {
+    let cols = 0;
+    let widthIn = 0;
+    for (const ch of text) {
+      if (ch === "\t") {
+        const step = TAB_WIDTH_SPACES - (cols % TAB_WIDTH_SPACES);
+        cols += step;
+        widthIn += step * codeAdvanceRatio * emIn;
+        continue;
+      }
+      if (PERSIAN_CHAR_RE.test(ch)) {
+        // Persian fallback glyphs inside code strings/comments are slightly wider or equal to monospace Latin.
+        cols += 1;
+        widthIn += Math.max(codeAdvanceRatio, 0.58) * emIn;
+      } else {
+        cols += 1;
+        widthIn += codeAdvanceRatio * emIn;
+      }
+    }
+    return widthIn;
+  }
+
+  let widthEm = 0;
+  for (const ch of text) {
+    if (ch === "\t") {
+      widthEm += 1.8;
+    } else if (PERSIAN_CHAR_RE.test(ch)) {
+      widthEm += fontKind === "persian" ? 0.5 : 0.52;
+    } else if (WIDE_LATIN_RE.test(ch)) {
+      widthEm += 0.82;
+    } else if (NARROW_LATIN_RE.test(ch)) {
+      widthEm += 0.3;
+    } else {
+      widthEm += 0.54;
+    }
+  }
+  // Safety margin per SPEC ("Measure with safety margin").
+  const safetyMargin = fontKind === "persian" ? 1.12 : 1.08;
+  return widthEm * emIn * safetyMargin;
+}
+
+function paragraphText(paragraph: Paragraph): string {
+  return paragraph.spans.map((s) => s.text).join("");
+}
+
+function estimateWrappedLines(
+  text: string,
+  maxWidthIn: number,
+  fontSizePt: number,
+  fontKind: FontKind,
+  codeAdvanceRatio: number,
+): { lineCount: number; maxLineWidthIn: number } {
+  const usableWidth = Math.max(0.25, maxWidthIn);
+  const hardLines = text.split("\n");
+  let totalLines = 0;
+  let maxLineWidthIn = 0;
+
+  for (const hardLine of hardLines) {
+    if (hardLine.length === 0) {
+      totalLines += 1;
+      continue;
+    }
+    const directWidth = measureLineWidthIn(hardLine, fontSizePt, fontKind, codeAdvanceRatio);
+    maxLineWidthIn = Math.max(maxLineWidthIn, directWidth);
+
+    if (fontKind === "code" || directWidth <= usableWidth) {
+      totalLines += 1;
+      continue;
+    }
+
+    const words = hardLine.split(/\s+/).filter((w) => w.length > 0);
+    if (words.length === 0) {
+      totalLines += 1;
+      continue;
+    }
+
+    let currentLine = "";
+    let linesForHard = 1;
+    const spaceWidth = measureLineWidthIn(" ", fontSizePt, fontKind, codeAdvanceRatio);
+
+    for (const word of words) {
+      const candidate = currentLine.length === 0 ? word : `${currentLine} ${word}`;
+      const candidateWidth = measureLineWidthIn(candidate, fontSizePt, fontKind, codeAdvanceRatio);
+      if (candidateWidth <= usableWidth) {
+        currentLine = candidate;
+      } else if (currentLine.length === 0) {
+        // Single token wider than box: wrap by approximate character count.
+        const wrapped = Math.max(1, Math.ceil(candidateWidth / usableWidth));
+        linesForHard += wrapped - 1;
+        currentLine = word;
+      } else {
+        linesForHard += 1;
+        const wordWidth = measureLineWidthIn(word, fontSizePt, fontKind, codeAdvanceRatio);
+        if (wordWidth + spaceWidth > usableWidth) {
+          linesForHard += Math.max(0, Math.ceil(wordWidth / usableWidth) - 1);
+        }
+        currentLine = word;
+      }
+    }
+    totalLines += linesForHard;
+  }
+
+  return { lineCount: Math.max(1, totalLines), maxLineWidthIn };
+}
+
+function headingFontSizePt(level: HeadingElement["level"], theme: ThemeTokens): number {
+  const { titleSizePt, subtitleSizePt, headingSizePt, bodySizePt } = theme.typography;
+  switch (level) {
+    case 1:
+      return titleSizePt;
+    case 2:
+      return headingSizePt;
+    case 3:
+      return subtitleSizePt;
+    default:
+      return bodySizePt;
+  }
+}
+
+function measureListItems(
+  items: readonly ListItem[],
+  maxWidthIn: number,
+  depth: number,
+  theme: ThemeTokens,
+  codeAdvanceRatio: number,
+): TextMeasurement {
+  const fontSizePt = theme.typography.bodySizePt;
+  const lineHeightIn = (fontSizePt / PT_PER_INCH) * theme.typography.lineHeight;
+  const itemGapIn = lineHeightIn * 0.25;
+  let totalHeight = 0;
+  let maxWidth = 0;
+  let totalLines = 0;
+
+  for (const item of items) {
+    const indent = theme.spacing.bulletIndentIn * (depth + 1);
+    const available = Math.max(0.5, maxWidthIn - indent);
+    const fontKind: FontKind = item.paragraph.dir === "ltr" ? "latin" : "persian";
+    const wrapped = estimateWrappedLines(
+      paragraphText(item.paragraph),
+      available,
+      fontSizePt,
+      fontKind,
+      codeAdvanceRatio,
+    );
+    totalLines += wrapped.lineCount;
+    totalHeight += wrapped.lineCount * lineHeightIn + itemGapIn;
+    maxWidth = Math.max(maxWidth, wrapped.maxLineWidthIn + indent);
+
+    if (item.children) {
+      for (const childList of item.children) {
+        const sub = measureListItems(
+          childList.items,
+          maxWidthIn,
+          depth + 1,
+          theme,
+          codeAdvanceRatio,
+        );
+        totalHeight += sub.heightIn;
+        totalLines += sub.lineCount;
+        maxWidth = Math.max(maxWidth, sub.widthIn);
+      }
+    }
+  }
+
+  return { widthIn: maxWidth, heightIn: totalHeight, lineCount: totalLines };
+}
+
+export function createHeuristicTextMeasurer(codeAdvanceRatioOverride?: number): TextMeasurer {
+  return {
+    measureText(text, fontSizePt, fontKind) {
+      return measureLineWidthIn(text, fontSizePt, fontKind, codeAdvanceRatioOverride ?? 0.6001);
+    },
+    measureElement(element, maxWidthIn, theme) {
+      const codeAdvanceRatio =
+        codeAdvanceRatioOverride ?? theme.typography.codeFontAdvanceRatio ?? 0.6001;
+      const lineHeightFactor = theme.typography.lineHeight;
+
+      switch (element.kind) {
+        case "heading": {
+          const sizePt = headingFontSizePt(element.level, theme);
+          const fontKind: FontKind = element.paragraph.dir === "ltr" ? "latin" : "persian";
+          const wrapped = estimateWrappedLines(
+            paragraphText(element.paragraph),
+            maxWidthIn,
+            sizePt,
+            fontKind,
+            codeAdvanceRatio,
+          );
+          return {
+            widthIn: wrapped.maxLineWidthIn,
+            heightIn: wrapped.lineCount * (sizePt / PT_PER_INCH) * 1.25,
+            lineCount: wrapped.lineCount,
+          };
+        }
+        case "text": {
+          const textEl = element as TextElement;
+          const sizePt = theme.typography.bodySizePt;
+          const lineH = (sizePt / PT_PER_INCH) * lineHeightFactor;
+          let heightIn = 0;
+          let widthIn = 0;
+          let lineCount = 0;
+          for (const para of textEl.paragraphs) {
+            const fontKind: FontKind = para.dir === "ltr" ? "latin" : "persian";
+            const wrapped = estimateWrappedLines(
+              paragraphText(para),
+              maxWidthIn,
+              sizePt,
+              fontKind,
+              codeAdvanceRatio,
+            );
+            heightIn += wrapped.lineCount * lineH;
+            widthIn = Math.max(widthIn, wrapped.maxLineWidthIn);
+            lineCount += wrapped.lineCount;
+          }
+          return { widthIn, heightIn, lineCount };
+        }
+        case "list": {
+          const listEl = element as ListElement;
+          return measureListItems(listEl.items, maxWidthIn, 0, theme, codeAdvanceRatio);
+        }
+        case "code": {
+          const codeEl = element as CodeElement;
+          const sizePt = codeEl.fontSizePt ?? theme.typography.codeSizePt;
+          const lineH = (sizePt / PT_PER_INCH) * theme.typography.codeLineHeight;
+          const lineCount = Math.max(1, codeEl.lines.length);
+          let widest = 0;
+          for (const line of codeEl.lines) {
+            const w = measureLineWidthIn(line.raw, sizePt, "code", codeAdvanceRatio);
+            widest = Math.max(widest, w);
+          }
+          return {
+            widthIn: widest + theme.spacing.boxPaddingIn * 2,
+            heightIn: lineCount * lineH + theme.spacing.boxPaddingIn * 2,
+            lineCount,
+          };
+        }
+        case "table": {
+          const tableEl = element as TableElement;
+          const sizePt = theme.typography.tableSizePt;
+          const rowCount = (tableEl.headers.length > 0 ? 1 : 0) + tableEl.rows.length;
+          const colCount = Math.max(1, tableEl.headers.length, tableEl.rows[0]?.length ?? 1);
+          const colWidth = Math.max(0.5, maxWidthIn / colCount);
+          const rowBaseH = (sizePt / PT_PER_INCH) * 1.9;
+          let heightIn = 0;
+          const allRows =
+            tableEl.headers.length > 0 ? [tableEl.headers, ...tableEl.rows] : tableEl.rows;
+          for (const row of allRows) {
+            let maxLines = 1;
+            for (const cell of row) {
+              for (const p of cell.paragraphs) {
+                const fontKind: FontKind = p.dir === "ltr" ? "latin" : "persian";
+                const wrapped = estimateWrappedLines(
+                  paragraphText(p),
+                  Math.max(0.3, colWidth - 0.15),
+                  sizePt,
+                  fontKind,
+                  codeAdvanceRatio,
+                );
+                maxLines = Math.max(maxLines, wrapped.lineCount);
+              }
+            }
+            heightIn += Math.max(rowBaseH, maxLines * (sizePt / PT_PER_INCH) * 1.45 + 0.12);
+          }
+          return { widthIn: maxWidthIn, heightIn, lineCount: rowCount };
+        }
+        case "image": {
+          const imgEl = element as ImageElement;
+          const ratio = imgEl.widthPx && imgEl.heightPx ? imgEl.widthPx / imgEl.heightPx : 16 / 9;
+          const w = Math.min(maxWidthIn, 7.5);
+          const h = w / Math.max(0.2, ratio);
+          return { widthIn: w, heightIn: h, lineCount: 1 };
+        }
+        case "shape":
+          return { widthIn: maxWidthIn, heightIn: 0.08, lineCount: 1 };
+      }
+    },
+  };
+}
