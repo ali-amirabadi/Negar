@@ -1,11 +1,11 @@
 # Project Memory
 
 ## Current state
-- Phase: **Phase 1 released (`v0.1.0` on `main` `14fe7f4`, synced back to `develop` `4b3f46d`)**. Owner confirmed real course presentation worked in PPTX (both `negar-light` and `negar-dark`) and offline HTML. **No npm or Marketplace publish.**
+- Phase: **Phase 2 in progress (`P2-0` Stop #1)** — `v0.1.0` released on `main` (`14fe7f4`), synced to `develop` (`4b3f46d`), `macos-latest` restored (PR #28 `b1ff276`). No npm/Marketplace publish.
 - Repository: `https://github.com/ali-amirabadi/Negar.git` (public, Git `sha1`, migrated from `Negar-old` with owner's GitHub noreply email).
 - Original Persian source docs (`Project-Description.md`, `BRAND.fa.md`) remain local-only in `.git/info/exclude` (never committed). `spikes/out/powerpoint-reference.pptx` remains local-only/gitignored (never commit raw).
-- Merged PRs: PR #1–#27 (`v0.1.0` released via annotated tag `v0.1.0` and GitHub Release; `main` synced back to `develop`).
-- Current task: restoring `macos-latest` CI label on `develop` (`ci/restore-macos-latest`); awaiting owner approval on **Phase 2 plan**.
+- Merged PRs: PR #1–#28 (`v0.1.0` released; `macos-latest` restored on `develop`).
+- Current task: **`P2-0`** (`docs/p2-0-math-adr-brand-svg`) — `ADR-0003` (native editable OMML primary vs SVG fallback), `out/spike-math-compare.pptx` (7 formulas, `validatorOk: true`), and SVG brand logos traced from `Logo/selected-logo.jpeg`.
 - Environment: Windows, Git `2.56.0.windows.3`, `gh` at `C:\Program Files\GitHub CLI\gh.exe`, Node `v24.22.1`, pnpm `12.31.0` (`pnpm.cmd`), PowerPoint `16.0.20625.20254`, no LibreOffice. `Vazirmatn Medium` is installed locally; `JetBrains Mono` is **not** installed locally.
 
 ## Locked decisions & verified findings
@@ -22,7 +22,7 @@
 - Owner Phase 1 directives: 3 stops (P1-3, P1-6, P1-7); P1-6 writes explicit installed Windows code font + matching comment offset math until `JetBrains Mono` embedding is verified; **P1-6 must handle & test Tab (`\t`) and Persian text inside string literals *before* an inline comment** (offset shift); **P1-7 must map `fade-up` (directional `fade-*`) to PowerPoint Float In (not plain Fade)**; IR `from` = entry origin, syntax suffix = motion direction; test code+comment grouping with animations; migrate spike code cleanly with tests; module doc + concise Persian decision notes per task.
 
 ## Next step
-- Wait for owner approval on **Phase 2 plan** (pre-phase prerequisites: SVG brand assets from `Logo/` JPEGs + math-engine ADR comparing KaTeX vs MathJax SVG). Do not start Phase 2 implementation before approval.
+- **STOP #1 (after `P2-0`):** owner inspects `out/spike-math-compare.pptx` in Windows PowerPoint (all 7 cases + editability), approves `ADR-0003` (`OMML` primary), and approves traced SVG logo (`negar-logo*.svg` + 16px preview). Next approved order: `P2-1` → `P2-6` (PDF) → `P2-7` (LSP) → `P2-8` (lean VS Code + `.vsix` + Persian install guide) → `P2-2`..`P2-5` → `P2-9`.
 
 ## Unverified (needs owner check)
 - **Font embedding (`spike-font-embed.pptx`):** **unverified** on a clean machine without any local `Vazirmatn` installed (`Vazirmatn Medium` is installed here). Also optionally test embedding `JetBrains Mono` for code blocks.
@@ -36,6 +36,7 @@
 - Measure actual `hmtx` advance widths of OS fallback fonts before trusting monospace offset math.
 
 ## Session log (newest first, keep short)
+- 2026-12-27: Started Phase 2 `P2-0` (`docs/p2-0-math-adr-brand-svg`): wrote `ADR-0003` (OMML primary; `mathml2omml` rejected for `LGPL-3.0-or-later`), built `out/spike-math-compare.pptx` (7 cases, `validatorOk: true`), traced `assets/brand/negar-logo*.svg` from `Logo/selected-logo.jpeg`.
 - 2026-12-27: Released `v0.1.0` (`PR #27` passed Linux/Windows/`macos-15-intel`/E2E/CodeQL, merged to `main`, tagged `v0.1.0`, published GitHub Release, synced `main` -> `develop`). Opened PR restoring `macos-latest` on `develop`.
 - 2026-12-27: Owner confirmed real course presentation in PPTX (both themes) and HTML; approved `v0.1.0` GitHub Release (no npm/Marketplace). Created `release/0.1.0` and bumped all packages to `0.1.0`.
 - 2026-12-27: Merged PR #26 (P1-11); verified fresh GitHub `develop` clone build (`mergesort-lecture.pptx` valid, offline HTML OK).
