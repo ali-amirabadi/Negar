@@ -1,0 +1,57 @@
+# Single-File Offline HTML Renderer (`@negar/html`)
+
+## Purpose
+
+Compiles a `DeckIR` into a completely offline, single-file HTML presentation preserving Unicode Directional Isolates (`LRI`/`RLI` + `PDI`, per ADR-0002) and reproducing `@negar/pptx` click/`with`/`after` animation timing and transitions. Zero `node:` imports (browser-safe).
+
+## Public API
+
+Exported from `packages/html/src/index.ts`:
+
+- `renderHtml(deck, options?)`: synchronously emits a deterministic, self-contained HTML5 document string.
+  - `options.codeFont`: overrides the CSS code font stack head (default: `theme.typography.codeFont`).
+  - `options.tabSize`: tab-stop width for expanding `\t` in code blocks (default: `4`).
+- `buildHtmlAnimationSchedule(steps)`: groups sorted `AnimationStep[]` into click groups with exact `autoStart`, `startOffsetMs`, and `durationMs` values matching `packages/pptx/src/timing.ts`.
+
+## Usage
+
+```ts
+import { applyBidiToDeck } from "@negar/bidi";
+import { layoutDeck, parseDeck } from "@negar/core";
+import { renderHtml } from "@negar/html";
+
+const ir = layoutDeck(applyBidiToDeck(parseDeck(markdown)), { theme, assets });
+const html = renderHtml(ir);
+```
+
+## Design Notes
+
+- **Completely offline:** inlines all CSS, runtime navigation script, JSON deck schedule/notes, and base64 `data:` image URIs (validated against `image/*` MIME types). Emits zero `<link>`, `<script src>`, or external `http(s)` asset requests.
+- **ADR-0002 BiDi isolates:** unlike PPTX, HTML retains Unicode `LRI`/`RLI` + `PDI` isolates via `wrapHtmlIsolates` from `@negar/bidi` so mixed Persian/English prose, inline code, and Persian inline code comments render accurately.
+- **PPTX animation parity (`src/schedule.ts`):**
+  - `click` begins a new click group at `delayMs`.
+  - `with` starts concurrently with the preceding effect at `prevStart + delayMs`.
+  - `after` starts sequentially inside the same click group at `prevEnd + delayMs`.
+  - An initial `with`/`after` animation sets `autoStart: true` on slide entry.
+  - Directional `fade-*` renders as `float-*` CSS keyframes (matching PowerPoint Float In rather than plain Fade); plain `fade` renders opacity fade; `fly-*` enters from the mapped edge (`from` origin).
+  - Bullet animations attach `data-anim-id` to individual `<li>` nodes; code block animations attach `data-anim-id` to `.negar-code-card` so code lines and Persian inline comments move together as one unit.
+- **Security:** escapes HTML text/attributes, sanitizes hyperlinks with `sanitizeHref`, restricts embedded data URIs to `image/*`, escapes `<`, `>`, `&`, `U+2028`, and `U+2029` inside the JSON `<script type="application/json">` payload, and uses `CSS.escape` when querying animation targets.
+- **RTL-aware navigation:** in RTL decks `ArrowLeft` advances and `ArrowRight` steps back; `Space`/`Enter`/`PageDown`/`Backspace`/`PageUp`/`Home`/`End`, `N` (notes drawer), and `F` (fullscreen) work offline.
+- **Dependencies:** `@negar/core`, `@negar/bidi` (no third-party runtime dependencies). Root devDependency `playwright@1.66.1` (Apache-2.0) powers E2E verification.
+
+## Limitations
+
+- Webfont files (`Vazirmatn`, `Sora`, `JetBrains Mono`) are not yet base64-embedded in Phase 1; the CSS falls back cleanly to locally installed system fonts while keeping zero network requests.
+- Phase 1 HTML renders Shiki token colors populated by `highlightDeckCode`; without calling `highlightDeckCode`, code lines fall back to the theme's foreground/comment colors.
+
+## How to Test
+
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test:coverage
+pnpm build
+pnpm test:e2e
+```
+
+Unit tests live in `packages/html/src/html.test.ts`, and `tests/e2e/html-e2e.ts` runs headless Chromium (Playwright) over `file://` verifying zero external requests, zero console/page errors, `LRI`/`PDI` isolates, zero horizontal overflow, code+comment grouping, and exact click/`with`/`after` timing.

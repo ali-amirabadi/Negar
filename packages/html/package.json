@@ -1,0 +1,25 @@
+{
+  "name": "@negar/html",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser-safe single-file offline HTML slide renderer for Negar with PPTX-parity click/with/after animations and Unicode BiDi isolates.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "clean": "node -e \"import('node:fs').then(f=>f.rmSync('dist',{recursive:true,force:true}))\""
+  },
+  "dependencies": {
+    "@negar/bidi": "workspace:*",
+    "@negar/core": "workspace:*"
+  }
+}

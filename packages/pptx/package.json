@@ -1,0 +1,28 @@
+{
+  "name": "@negar/pptx",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser-safe direct OOXML PPTX writer, Shiki code highlighter, and structural validator for Negar (Approach B, ADR-0001/ADR-0002).",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "clean": "node -e \"import('node:fs').then(f=>f.rmSync('dist',{recursive:true,force:true}))\""
+  },
+  "dependencies": {
+    "@negar/bidi": "workspace:*",
+    "@negar/core": "workspace:*",
+    "fast-xml-parser": "5.12.2",
+    "fflate": "0.8.4",
+    "shiki": "4.8.2"
+  }
+}

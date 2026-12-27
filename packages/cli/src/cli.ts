@@ -1,0 +1,169 @@
+#!/usr/bin/env node
+import { readFileSync, watch } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { Command } from "commander";
+import {
+  buildDeck,
+  formatDiagnostic,
+  lintDeck,
+  parseFormatsFlag,
+  scaffoldNewDeck,
+} from "./pipeline.ts";
+
+const pkgJson = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+  version?: string;
+};
+
+const program = new Command();
+
+program
+  .name("negar")
+  .description("Persian-first Markdown presentation compiler (PPTX & offline HTML)")
+  .version(pkgJson.version ?? "0.1.0");
+
+program
+  .command("build")
+  .description("Compile a Markdown deck to PPTX and/or offline single-file HTML")
+  .argument("<input>", "Path to the entry Markdown file")
+  .option("--to <formats>", "Comma-separated output formats (pptx,html)", "pptx,html")
+  .option("-o, --out <dir>", "Output directory (defaults to input directory)")
+  .option("-t, --theme <id>", "Override theme ID (negar-light, negar-dark)")
+  .option("--no-highlight", "Skip Shiki syntax highlighting")
+  .action(
+    async (
+      input: string,
+      opts: { to?: string; out?: string; theme?: string; highlight?: boolean },
+    ) => {
+      const formats = parseFormatsFlag(opts.to);
+      if (!formats) {
+        console.error(
+          `Invalid --to value '${opts.to ?? ""}'. Expected 'pptx', 'html', or 'pptx,html'.`,
+        );
+        process.exitCode = 1;
+        return;
+      }
+      const result = await buildDeck(input, {
+        formats,
+        ...(opts.out !== undefined ? { outDir: opts.out } : {}),
+        ...(opts.theme !== undefined ? { themeId: opts.theme } : {}),
+        noHighlight: opts.highlight === false,
+      });
+      for (const diag of result.diagnostics) {
+        const line = formatDiagnostic(diag);
+        if (diag.severity === "error") console.error(line);
+        else console.warn(line);
+      }
+      if (result.hasErrors) {
+        process.exitCode = 1;
+        return;
+      }
+      for (const out of result.outputs) {
+        console.log(`Built ${out.format.toUpperCase()}: ${out.path} (${out.bytes} B)`);
+      }
+      console.log(`Done in ${result.elapsedMs} ms.`);
+    },
+  );
+
+program
+  .command("watch")
+  .description("Watch a Markdown deck directory and rebuild automatically on save")
+  .argument("<input>", "Path to the entry Markdown file")
+  .option("--to <formats>", "Comma-separated output formats (pptx,html)", "pptx,html")
+  .option("-o, --out <dir>", "Output directory (defaults to input directory)")
+  .option("-t, --theme <id>", "Override theme ID (negar-light, negar-dark)")
+  .option("--no-highlight", "Skip Shiki syntax highlighting")
+  .action(
+    async (
+      input: string,
+      opts: { to?: string; out?: string; theme?: string; highlight?: boolean },
+    ) => {
+      const formats = parseFormatsFlag(opts.to);
+      if (!formats) {
+        console.error(
+          `Invalid --to value '${opts.to ?? ""}'. Expected 'pptx', 'html', or 'pptx,html'.`,
+        );
+        process.exitCode = 1;
+        return;
+      }
+      const absInput = resolve(input);
+      const watchDir = dirname(absInput);
+      const runBuild = async (): Promise<void> => {
+        const result = await buildDeck(absInput, {
+          formats,
+          ...(opts.out !== undefined ? { outDir: opts.out } : {}),
+          ...(opts.theme !== undefined ? { themeId: opts.theme } : {}),
+          noHighlight: opts.highlight === false,
+        });
+        for (const diag of result.diagnostics) {
+          console.warn(formatDiagnostic(diag));
+        }
+        if (!result.hasErrors) {
+          for (const out of result.outputs) {
+            console.log(`[watch] Built ${out.format.toUpperCase()}: ${out.path} (${out.bytes} B)`);
+          }
+        }
+      };
+
+      await runBuild();
+      console.log(`[watch] Watching ${watchDir} (Ctrl+C to stop)...`);
+
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const watcher = watch(watchDir, { recursive: false }, (_event, filename) => {
+        if (!filename?.endsWith(".md")) return;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          void runBuild();
+        }, 150);
+      });
+
+      const stop = (): void => {
+        if (timer) clearTimeout(timer);
+        watcher.close();
+      };
+      process.on("SIGINT", stop);
+      process.on("SIGTERM", stop);
+    },
+  );
+
+program
+  .command("lint")
+  .description("Check a Markdown deck for syntax, overflow, and Arabic Yeh/Kaf issues")
+  .argument("<input>", "Path to the entry Markdown file")
+  .option("--fix", "Fix Arabic Yeh/Kaf in Persian prose (never modifies code, math, or URLs)")
+  .option("-t, --theme <id>", "Override theme ID for overflow checks")
+  .action((input: string, opts: { fix?: boolean; theme?: string }) => {
+    const result = lintDeck(input, {
+      fix: opts.fix === true,
+      ...(opts.theme !== undefined ? { themeId: opts.theme } : {}),
+    });
+    for (const diag of result.diagnostics) {
+      const line = formatDiagnostic(diag);
+      if (diag.severity === "error") console.error(line);
+      else console.warn(line);
+    }
+    if (result.fixed) {
+      console.log(`Fixed ${result.changeCount} Arabic Yeh/Kaf character(s) in '${input}'.`);
+    } else if (result.diagnostics.length === 0) {
+      console.log("No issues found.");
+    }
+    if (result.hasErrors) {
+      process.exitCode = 1;
+    }
+  });
+
+program
+  .command("new")
+  .description("Scaffold a starter Persian Markdown deck")
+  .argument("[dir]", "Target directory", ".")
+  .option("--template <name>", "Template name (default, lecture)", "default")
+  .action((dir: string, opts: { template?: string }) => {
+    const res = scaffoldNewDeck(dir, opts.template ?? "default");
+    if (!res.ok) {
+      console.error(res.error);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`Created starter deck: ${res.path}`);
+  });
+
+await program.parseAsync(process.argv);

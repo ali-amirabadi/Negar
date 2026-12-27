@@ -1,0 +1,32 @@
+name: Feature Request
+description: Propose a new feature, syntax addition, theme, or workflow improvement.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What teaching, presenting, or authoring problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior, syntax (if any), and how it should work across PPTX and HTML.
+    validations:
+      required: true
+  - type: dropdown
+    id: phase
+    attributes:
+      label: Suggested scope
+      options:
+        - Phase 1 (Core & CLI v0.1)
+        - Phase 2 (VS Code, math, PDF v0.5)
+        - Phase 3 (Technical content v1.0)
+        - Later / unsure
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds or alternative designs you considered.

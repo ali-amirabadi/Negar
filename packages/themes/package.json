@@ -1,0 +1,24 @@
+{
+  "name": "@negar/themes",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Built-in browser-safe light and dark themes for Negar aligned with BRAND.md.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "clean": "node -e \"import('node:fs').then(f=>f.rmSync('dist',{recursive:true,force:true}))\""
+  },
+  "dependencies": {
+    "@negar/core": "workspace:*"
+  }
+}

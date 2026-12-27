@@ -1,0 +1,891 @@
+import type {
+  Code,
+  Heading,
+  Image,
+  List,
+  ListItem as MdastListItem,
+  Paragraph as MdastParagraph,
+  TableCell as MdastTableCell,
+  PhrasingContent,
+  Root,
+  RootContent,
+  Table,
+} from "mdast";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
+import { createDiagnostic, type Diagnostic, type SourceLocation } from "../diagnostics.ts";
+import type {
+  AnimationStep,
+  CodeElement,
+  DeckMetadata,
+  Direction,
+  ElementAnimationSpec,
+  HeadingElement,
+  ImageElement,
+  InlineStyle,
+  ListElement,
+  ListItem,
+  Paragraph,
+  ResolvedDirection,
+  SlideElement,
+  SlideLayoutType,
+  SlideTransition,
+  TableCell,
+  TableElement,
+  TextElement,
+  TextSpan,
+} from "../ir.ts";
+import { type ParsedAttrs, parseAttrs, stripTrailingAttrs } from "./attrs.ts";
+import { parseDirectiveBlocks, splitSlides } from "./blocks.ts";
+import { buildCodeLines } from "./code-lines.ts";
+import { extractFrontmatter } from "./frontmatter.ts";
+import { expandIncludes } from "./include.ts";
+import { type IncludeResolver, sanitizeHref } from "./security.ts";
+import {
+  mapMdastLocation,
+  normalizeNewlines,
+  type SourceLine,
+  toSourceLines,
+} from "./source-lines.ts";
+
+export interface ParseDeckOptions {
+  readonly file?: string;
+  readonly includeResolver?: IncludeResolver;
+  readonly maxIncludeDepth?: number;
+}
+
+export interface ParsedSlide {
+  readonly id: string;
+  readonly index: number;
+  readonly layout: SlideLayoutType;
+  readonly dir: ResolvedDirection;
+  readonly transition?: SlideTransition;
+  readonly notes?: string;
+  readonly columnRatios?: number[];
+  readonly elements: SlideElement[];
+  readonly columnElements?: SlideElement[][];
+  readonly animations: AnimationStep[];
+  readonly location: SourceLocation;
+}
+
+export interface ParsedDeck {
+  readonly metadata: DeckMetadata;
+  readonly slides: ParsedSlide[];
+  readonly diagnostics: Diagnostic[];
+}
+
+const mdProcessor = unified().use(remarkParse).use(remarkGfm);
+
+function parseMarkdownChunk(chunk: readonly SourceLine[]): Root {
+  const joined = chunk.map((entry) => entry.text).join("\n");
+  return mdProcessor.parse(joined) as Root;
+}
+
+const KNOWN_HTML_TAGS = new Set([
+  "a",
+  "abbr",
+  "address",
+  "area",
+  "article",
+  "aside",
+  "audio",
+  "b",
+  "base",
+  "bdi",
+  "bdo",
+  "blockquote",
+  "body",
+  "br",
+  "button",
+  "canvas",
+  "caption",
+  "cite",
+  "code",
+  "col",
+  "colgroup",
+  "data",
+  "datalist",
+  "dd",
+  "del",
+  "details",
+  "dfn",
+  "dialog",
+  "div",
+  "dl",
+  "dt",
+  "em",
+  "embed",
+  "fieldset",
+  "figcaption",
+  "figure",
+  "footer",
+  "form",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "head",
+  "header",
+  "hgroup",
+  "hr",
+  "html",
+  "i",
+  "iframe",
+  "img",
+  "input",
+  "ins",
+  "kbd",
+  "label",
+  "legend",
+  "li",
+  "link",
+  "main",
+  "map",
+  "mark",
+  "math",
+  "menu",
+  "meta",
+  "meter",
+  "nav",
+  "noscript",
+  "object",
+  "ol",
+  "optgroup",
+  "option",
+  "output",
+  "p",
+  "param",
+  "picture",
+  "pre",
+  "progress",
+  "q",
+  "rp",
+  "rt",
+  "ruby",
+  "s",
+  "samp",
+  "script",
+  "search",
+  "section",
+  "select",
+  "slot",
+  "small",
+  "source",
+  "span",
+  "strong",
+  "style",
+  "sub",
+  "summary",
+  "sup",
+  "svg",
+  "table",
+  "tbody",
+  "td",
+  "template",
+  "textarea",
+  "tfoot",
+  "th",
+  "thead",
+  "time",
+  "title",
+  "tr",
+  "track",
+  "u",
+  "ul",
+  "var",
+  "video",
+  "wbr",
+]);
+
+/**
+ * Treat non-HTML angle-bracket type parameters (e.g. `<int>`, `<T>`, `<K, V>`) as plain literal
+ * text instead of dropping them as inline raw HTML. Known HTML tags (`<span>`, `<script>`, ...)
+ * remain blocked with `NEG-PARSE-008`. Linear O(n) scan to avoid regex backtracking.
+ */
+function isGenericTypeParamToken(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (trimmed.length < 3 || !trimmed.startsWith("<") || !trimmed.endsWith(">")) {
+    return false;
+  }
+  const inner = trimmed.slice(1, -1);
+  if (inner.includes("=") || inner.includes("/")) {
+    return false;
+  }
+  // Read leading identifier (`int`, `T`, `String`, etc.).
+  const first = inner[0];
+  if (first === undefined || !/[A-Za-z_]/.test(first)) {
+    return false;
+  }
+  let i = 1;
+  while (i < inner.length && /[A-Za-z0-9_]/.test(inner[i] ?? "")) {
+    i += 1;
+  }
+  const tagName = inner.slice(0, i).toLowerCase();
+  if (KNOWN_HTML_TAGS.has(tagName)) {
+    return false;
+  }
+  // Allow only type-parameter characters in the remainder (`<K, V>`, `<List<T>>`, etc.).
+  for (let k = i; k < inner.length; k += 1) {
+    const ch = inner[k];
+    if (ch === undefined || !/[A-Za-z0-9_.,:\s?*<>]/.test(ch)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function mergeAdjacentPlainSpans(spans: TextSpan[]): TextSpan[] {
+  const merged: TextSpan[] = [];
+  for (const span of spans) {
+    const prev = merged[merged.length - 1];
+    if (prev && !prev.style && !span.style) {
+      prev.text += span.text;
+    } else {
+      merged.push({ ...span });
+    }
+  }
+  return merged;
+}
+
+function mergeStyle(base: InlineStyle | undefined, extra: InlineStyle): InlineStyle {
+  return { ...(base ?? {}), ...extra };
+}
+
+function convertPhrasing(
+  nodes: readonly PhrasingContent[],
+  chunk: readonly SourceLine[],
+  fallbackFile: string,
+  diagnostics: Diagnostic[],
+  baseStyle?: InlineStyle,
+): TextSpan[] {
+  const spans: TextSpan[] = [];
+  for (const node of nodes) {
+    switch (node.type) {
+      case "text": {
+        if (node.value.length > 0) {
+          spans.push(baseStyle ? { text: node.value, style: baseStyle } : { text: node.value });
+        }
+        break;
+      }
+      case "inlineCode": {
+        const style = mergeStyle(baseStyle, { code: true });
+        spans.push({ text: node.value, style });
+        break;
+      }
+      case "strong": {
+        spans.push(
+          ...convertPhrasing(
+            node.children,
+            chunk,
+            fallbackFile,
+            diagnostics,
+            mergeStyle(baseStyle, { bold: true }),
+          ),
+        );
+        break;
+      }
+      case "emphasis": {
+        spans.push(
+          ...convertPhrasing(
+            node.children,
+            chunk,
+            fallbackFile,
+            diagnostics,
+            mergeStyle(baseStyle, { italic: true }),
+          ),
+        );
+        break;
+      }
+      case "delete": {
+        spans.push(
+          ...convertPhrasing(
+            node.children,
+            chunk,
+            fallbackFile,
+            diagnostics,
+            mergeStyle(baseStyle, { strikethrough: true }),
+          ),
+        );
+        break;
+      }
+      case "link": {
+        const safeUrl = sanitizeHref(node.url);
+        if (safeUrl === null) {
+          diagnostics.push(
+            createDiagnostic(
+              "NEG-PARSE-008",
+              "warning",
+              `Blocked unsafe link URL '${node.url}'.`,
+              mapMdastLocation(chunk, node.position, fallbackFile),
+              "Use an https:, http:, mailto:, fragment (#), or relative link.",
+            ),
+          );
+          spans.push(
+            ...convertPhrasing(node.children, chunk, fallbackFile, diagnostics, baseStyle),
+          );
+        } else {
+          spans.push(
+            ...convertPhrasing(
+              node.children,
+              chunk,
+              fallbackFile,
+              diagnostics,
+              mergeStyle(baseStyle, { href: safeUrl }),
+            ),
+          );
+        }
+        break;
+      }
+      case "break": {
+        spans.push(baseStyle ? { text: "\n", style: baseStyle } : { text: "\n" });
+        break;
+      }
+      case "html": {
+        if (isGenericTypeParamToken(node.value)) {
+          spans.push(baseStyle ? { text: node.value, style: baseStyle } : { text: node.value });
+        } else {
+          diagnostics.push(
+            createDiagnostic(
+              "NEG-PARSE-008",
+              "warning",
+              "Inline raw HTML is ignored for security.",
+              mapMdastLocation(chunk, node.position, fallbackFile),
+              "Replace inline HTML with standard Markdown formatting.",
+            ),
+          );
+        }
+        break;
+      }
+      case "image": {
+        // Inline images inside text fallback to alt text; standalone images become ImageElement.
+        if (node.alt) {
+          spans.push(baseStyle ? { text: node.alt, style: baseStyle } : { text: node.alt });
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  return mergeAdjacentPlainSpans(spans);
+}
+
+function stripAttrsFromSpans(
+  spans: TextSpan[],
+  location: SourceLocation,
+  diagnostics: Diagnostic[],
+): { spans: TextSpan[]; attrs: ParsedAttrs | null } {
+  const lastIndex = spans.length - 1;
+  const last = spans[lastIndex];
+  if (!last || last.style?.code) {
+    return { spans, attrs: null };
+  }
+  const stripped = stripTrailingAttrs(last.text);
+  if (stripped.warningSuggestion !== undefined) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-PARSE-005",
+        "warning",
+        `Braces look like a misspelled attribute block on line ${location.line}.`,
+        location,
+        stripped.warningSuggestion,
+      ),
+    );
+    return { spans, attrs: null };
+  }
+  if (stripped.rawAttrs === null) {
+    return { spans, attrs: null };
+  }
+  const { attrs, diagnostics: attrDiags } = parseAttrs(stripped.rawAttrs, location);
+  diagnostics.push(...attrDiags);
+  const updated = spans.slice(0, lastIndex);
+  if (stripped.text.length > 0) {
+    updated.push(last.style ? { text: stripped.text, style: last.style } : { text: stripped.text });
+  }
+  return { spans: updated, attrs };
+}
+
+function sortDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
+  return [...diagnostics].sort((a, b) => {
+    const fileA = a.location.file ?? "";
+    const fileB = b.location.file ?? "";
+    if (fileA !== fileB) {
+      return fileA.localeCompare(fileB);
+    }
+    if (a.location.line !== b.location.line) {
+      return a.location.line - b.location.line;
+    }
+    if (a.location.column !== b.location.column) {
+      return a.location.column - b.location.column;
+    }
+    const codeCmp = a.code.localeCompare(b.code);
+    if (codeCmp !== 0) {
+      return codeCmp;
+    }
+    return a.message.localeCompare(b.message);
+  });
+}
+
+function parseTableAlign(
+  align: "left" | "center" | "right" | null | undefined,
+): "start" | "center" | "end" | undefined {
+  switch (align) {
+    case "left":
+      return "start";
+    case "center":
+      return "center";
+    case "right":
+      return "end";
+    default:
+      return undefined;
+  }
+}
+
+function inferLayout(
+  elements: readonly SlideElement[],
+  hasColumns: boolean,
+  explicitLayout: SlideLayoutType | undefined,
+  slideIndex: number,
+): SlideLayoutType {
+  if (explicitLayout) {
+    return explicitLayout;
+  }
+  if (hasColumns) {
+    return "two-column";
+  }
+  if (elements.length === 0) {
+    return "blank";
+  }
+  const nonHeading = elements.filter((el) => el.kind !== "heading");
+  const firstHeading = elements.find((el) => el.kind === "heading");
+
+  if (
+    slideIndex === 0 &&
+    firstHeading?.kind === "heading" &&
+    firstHeading.level === 1 &&
+    nonHeading.every((el) => el.kind === "text")
+  ) {
+    return "title";
+  }
+  if (nonHeading.length === 1) {
+    const only = nonHeading[0];
+    if (only?.kind === "image") {
+      return "image";
+    }
+    if (only?.kind === "table") {
+      return "table";
+    }
+    if (only?.kind === "code") {
+      return "code";
+    }
+  }
+  return "content";
+}
+
+export function parseDeck(source: string, options: ParseDeckOptions = {}): ParsedDeck {
+  const entryFile = options.file ?? "deck.md";
+  const diagnostics: Diagnostic[] = [];
+  const sourceLines = toSourceLines(source, entryFile);
+
+  const frontmatter = extractFrontmatter(sourceLines);
+  diagnostics.push(...frontmatter.diagnostics);
+
+  const expanded = expandIncludes(frontmatter.bodyLines, entryFile, {
+    ...(options.includeResolver ? { resolver: options.includeResolver } : {}),
+    ...(options.maxIncludeDepth !== undefined ? { maxDepth: options.maxIncludeDepth } : {}),
+  });
+  diagnostics.push(...expanded.diagnostics);
+
+  const split = splitSlides(expanded.lines, entryFile);
+  diagnostics.push(...split.diagnostics);
+
+  let nextId = 0;
+  const makeId = (prefix: string): string => {
+    nextId += 1;
+    return `${prefix}-${nextId}`;
+  };
+
+  const slides: ParsedSlide[] = split.slides.map((rawSlide) => {
+    const slideId = `slide-${rawSlide.index + 1}`;
+    const elements: SlideElement[] = [];
+    const columnElements: SlideElement[][] = [];
+    const noteParts: string[] = [];
+    const animations: AnimationStep[] = [];
+    let slideDir: ResolvedDirection = frontmatter.metadata.dir;
+    let slideTransition: SlideTransition | undefined = frontmatter.metadata.transition;
+    let explicitLayout: SlideLayoutType | undefined;
+    let columnRatios: number[] | undefined;
+
+    const recordAnimation = (targetId: string, spec: ElementAnimationSpec | undefined): void => {
+      if (!spec) {
+        return;
+      }
+      animations.push({
+        id: makeId("anim"),
+        targetId,
+        effect: spec.effect,
+        trigger: spec.trigger,
+        delayMs: spec.delayMs,
+        durationMs: spec.durationMs,
+        ...(spec.from !== undefined ? { from: spec.from } : {}),
+        order: animations.length,
+      });
+    };
+
+    const convertList = (
+      node: List,
+      chunk: readonly SourceLine[],
+      defaultDir: Direction,
+    ): ListElement => {
+      const listLoc = mapMdastLocation(chunk, node.position, entryFile);
+      const listId = makeId("list");
+      const items: ListItem[] = node.children.map((item: MdastListItem) => {
+        const itemLoc = mapMdastLocation(chunk, item.position, entryFile);
+        const itemId = makeId("li");
+        let paragraphSpans: TextSpan[] = [];
+        let itemAttrs: ParsedAttrs | null = null;
+        const children: ListElement[] = [];
+
+        for (const child of item.children) {
+          if (child.type === "paragraph") {
+            const rawSpans = convertPhrasing(child.children, chunk, entryFile, diagnostics);
+            const stripped = stripAttrsFromSpans(rawSpans, itemLoc, diagnostics);
+            paragraphSpans = [...paragraphSpans, ...stripped.spans];
+            if (stripped.attrs) {
+              itemAttrs = stripped.attrs;
+            }
+          } else if (child.type === "list") {
+            children.push(convertList(child, chunk, itemAttrs?.dir ?? defaultDir));
+          }
+        }
+
+        recordAnimation(itemId, itemAttrs?.animation);
+        const listItem: ListItem = {
+          id: itemId,
+          paragraph: {
+            id: makeId("p"),
+            spans: paragraphSpans,
+            dir: itemAttrs?.dir ?? defaultDir,
+          },
+          location: itemLoc,
+          ...(children.length > 0 ? { children } : {}),
+          ...(itemAttrs?.animation ? { animation: itemAttrs.animation } : {}),
+        };
+        return listItem;
+      });
+
+      const listEl: ListElement = {
+        id: listId,
+        kind: "list",
+        ordered: Boolean(node.ordered),
+        items,
+        dir: defaultDir,
+        location: listLoc,
+        ...(node.ordered && typeof node.start === "number" ? { start: node.start } : {}),
+      };
+      return listEl;
+    };
+
+    const convertNodes = (
+      nodes: readonly RootContent[],
+      chunk: readonly SourceLine[],
+    ): SlideElement[] => {
+      const result: SlideElement[] = [];
+      for (const node of nodes) {
+        switch (node.type) {
+          case "heading": {
+            const hNode = node as Heading;
+            const loc = mapMdastLocation(chunk, hNode.position, entryFile);
+            const rawSpans = convertPhrasing(hNode.children, chunk, entryFile, diagnostics);
+            const { spans, attrs } = stripAttrsFromSpans(rawSpans, loc, diagnostics);
+            if (attrs?.layout && !explicitLayout) {
+              explicitLayout = attrs.layout;
+            }
+            if (attrs?.transition) {
+              slideTransition = attrs.transition;
+            }
+            if (attrs?.dir && attrs.dir !== "auto") {
+              slideDir = attrs.dir;
+            }
+            const id = makeId("heading");
+            const el: HeadingElement = {
+              id,
+              kind: "heading",
+              level: hNode.depth,
+              paragraph: {
+                id: makeId("p"),
+                spans,
+                dir: attrs?.dir ?? slideDir,
+              },
+              location: loc,
+              ...(attrs?.animation ? { animation: attrs.animation } : {}),
+            };
+            recordAnimation(id, attrs?.animation);
+            result.push(el);
+            break;
+          }
+          case "paragraph": {
+            const pNode = node as MdastParagraph;
+            const loc = mapMdastLocation(chunk, pNode.position, entryFile);
+            const firstChild = pNode.children[0];
+            // Promote standalone image paragraph to ImageElement.
+            if (pNode.children.length === 1 && firstChild?.type === "image") {
+              const img = firstChild as Image;
+              const safeUrl = sanitizeHref(img.url);
+              if (safeUrl === null) {
+                diagnostics.push(
+                  createDiagnostic(
+                    "NEG-PARSE-008",
+                    "warning",
+                    `Blocked unsafe image URL '${img.url}'.`,
+                    loc,
+                    "Use a relative path inside the deck root or an https: image URL.",
+                  ),
+                );
+                break;
+              }
+              const id = makeId("img");
+              const imgEl: ImageElement = {
+                id,
+                kind: "image",
+                src: safeUrl,
+                alt: img.alt ?? "",
+                location: loc,
+              };
+              result.push(imgEl);
+              break;
+            }
+
+            // Handle standalone image followed by trailing `{attrs}` text node.
+            if (
+              pNode.children.length === 2 &&
+              firstChild?.type === "image" &&
+              pNode.children[1]?.type === "text"
+            ) {
+              const img = firstChild as Image;
+              const stripped = stripTrailingAttrs(pNode.children[1].value);
+              if (stripped.rawAttrs !== null && stripped.text.length === 0) {
+                const { attrs, diagnostics: attrDiags } = parseAttrs(stripped.rawAttrs, loc);
+                diagnostics.push(...attrDiags);
+                const safeUrl = sanitizeHref(img.url);
+                if (safeUrl === null) {
+                  diagnostics.push(
+                    createDiagnostic(
+                      "NEG-PARSE-008",
+                      "warning",
+                      `Blocked unsafe image URL '${img.url}'.`,
+                      loc,
+                      "Use a relative path inside the deck root or an https: image URL.",
+                    ),
+                  );
+                  break;
+                }
+                const id = makeId("img");
+                const imgEl: ImageElement = {
+                  id,
+                  kind: "image",
+                  src: safeUrl,
+                  alt: img.alt ?? "",
+                  location: loc,
+                  ...(attrs.animation ? { animation: attrs.animation } : {}),
+                };
+                recordAnimation(id, attrs.animation);
+                result.push(imgEl);
+                break;
+              }
+            }
+
+            const rawSpans = convertPhrasing(pNode.children, chunk, entryFile, diagnostics);
+            const { spans, attrs } = stripAttrsFromSpans(rawSpans, loc, diagnostics);
+            // If paragraph was solely slide-level attrs like `{transition=fade}`:
+            if (spans.length === 0 && attrs) {
+              if (attrs.transition) {
+                slideTransition = attrs.transition;
+              }
+              if (attrs.layout) {
+                explicitLayout = attrs.layout;
+              }
+              if (attrs.dir && attrs.dir !== "auto") {
+                slideDir = attrs.dir;
+              }
+              break;
+            }
+            const id = makeId("text");
+            const paragraph: Paragraph = {
+              id: makeId("p"),
+              spans,
+              dir: attrs?.dir ?? slideDir,
+            };
+            const el: TextElement = {
+              id,
+              kind: "text",
+              paragraphs: [paragraph],
+              location: loc,
+              ...(attrs?.animation ? { animation: attrs.animation } : {}),
+            };
+            recordAnimation(id, attrs?.animation);
+            result.push(el);
+            break;
+          }
+          case "list": {
+            result.push(convertList(node as List, chunk, slideDir));
+            break;
+          }
+          case "code": {
+            const cNode = node as Code;
+            const loc = mapMdastLocation(chunk, cNode.position, entryFile);
+            let attrs: ParsedAttrs | null = null;
+            if (cNode.meta) {
+              const stripped = stripTrailingAttrs(cNode.meta);
+              if (stripped.rawAttrs !== null) {
+                const parsedMeta = parseAttrs(stripped.rawAttrs, loc);
+                attrs = parsedMeta.attrs;
+                diagnostics.push(...parsedMeta.diagnostics);
+              }
+            }
+            const normalizedCode = normalizeNewlines(cNode.value);
+            const language = cNode.lang ?? "";
+            const id = makeId("code");
+            const codeEl: CodeElement = {
+              id,
+              kind: "code",
+              language,
+              code: normalizedCode,
+              lines: buildCodeLines(normalizedCode, language),
+              dir: "ltr",
+              location: loc,
+              ...(attrs?.highlightLines ? { highlightLines: attrs.highlightLines } : {}),
+              ...(attrs?.animation ? { animation: attrs.animation } : {}),
+            };
+            recordAnimation(id, attrs?.animation);
+            result.push(codeEl);
+            break;
+          }
+          case "table": {
+            const tNode = node as Table;
+            const loc = mapMdastLocation(chunk, tNode.position, entryFile);
+            const aligns = tNode.align ?? [];
+            const convertRow = (cells: readonly MdastTableCell[], isHeader: boolean): TableCell[] =>
+              cells.map((cell, colIdx) => {
+                const align = parseTableAlign(aligns[colIdx]);
+                return {
+                  paragraphs: [
+                    {
+                      id: makeId("p"),
+                      spans: convertPhrasing(cell.children, chunk, entryFile, diagnostics),
+                      dir: slideDir,
+                    },
+                  ],
+                  isHeader,
+                  ...(align ? { align } : {}),
+                };
+              });
+
+            const headerRow = tNode.children[0];
+            const headers = headerRow ? convertRow(headerRow.children, true) : [];
+            const rows = tNode.children.slice(1).map((row) => convertRow(row.children, false));
+            const tableEl: TableElement = {
+              id: makeId("table"),
+              kind: "table",
+              headers,
+              rows,
+              dir: slideDir,
+              location: loc,
+            };
+            result.push(tableEl);
+            break;
+          }
+          case "blockquote": {
+            // Convert blockquote paragraphs into indented text elements for Phase 1.
+            const inner = convertNodes(node.children, chunk);
+            result.push(...inner);
+            break;
+          }
+          case "thematicBreak": {
+            result.push({
+              id: makeId("divider"),
+              kind: "shape",
+              shape: "divider",
+              location: mapMdastLocation(chunk, node.position, entryFile),
+            });
+            break;
+          }
+          case "html": {
+            diagnostics.push(
+              createDiagnostic(
+                "NEG-PARSE-008",
+                "warning",
+                "Raw HTML block is ignored for security.",
+                mapMdastLocation(chunk, node.position, entryFile),
+                "Use standard Markdown or Negar directives instead of raw HTML.",
+              ),
+            );
+            break;
+          }
+          default: {
+            // Ignore definitions/footnotes not supported in Phase 1.
+            break;
+          }
+        }
+      }
+      return result;
+    };
+
+    const { segments, diagnostics: blockDiags } = parseDirectiveBlocks(rawSlide.lines);
+    diagnostics.push(...blockDiags);
+
+    for (const seg of segments) {
+      if (seg.kind === "notes") {
+        noteParts.push(
+          seg.lines
+            .map((l) => l.text)
+            .join("\n")
+            .trim(),
+        );
+      } else if (seg.kind === "markdown") {
+        const tree = parseMarkdownChunk(seg.lines);
+        elements.push(...convertNodes(tree.children, seg.lines));
+      } else if (seg.kind === "columns") {
+        columnRatios = seg.ratios;
+        for (const colLines of seg.columns) {
+          const tree = parseMarkdownChunk(colLines);
+          const colEls = convertNodes(tree.children, colLines);
+          columnElements.push(colEls);
+          elements.push(...colEls);
+        }
+      }
+    }
+
+    const layout = inferLayout(
+      elements,
+      columnElements.length >= 2,
+      explicitLayout,
+      rawSlide.index,
+    );
+    const notes = noteParts.filter((p) => p.length > 0).join("\n\n");
+
+    const parsedSlide: ParsedSlide = {
+      id: slideId,
+      index: rawSlide.index,
+      layout,
+      dir: slideDir,
+      elements,
+      animations,
+      location: rawSlide.location,
+      ...(slideTransition ? { transition: slideTransition } : {}),
+      ...(notes.length > 0 ? { notes } : {}),
+      ...(columnRatios ? { columnRatios } : {}),
+      ...(columnElements.length > 0 ? { columnElements } : {}),
+    };
+    return parsedSlide;
+  });
+
+  return {
+    metadata: frontmatter.metadata,
+    slides,
+    diagnostics: sortDiagnostics(diagnostics),
+  };
+}

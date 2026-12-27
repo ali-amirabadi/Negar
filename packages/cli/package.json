@@ -1,0 +1,32 @@
+{
+  "name": "@negar/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Command-line compiler for Negar Persian-first Markdown presentations (PPTX & offline HTML).",
+  "bin": {
+    "negar": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "clean": "node -e \"import('node:fs').then(f=>f.rmSync('dist',{recursive:true,force:true}))\""
+  },
+  "dependencies": {
+    "@negar/bidi": "workspace:*",
+    "@negar/core": "workspace:*",
+    "@negar/html": "workspace:*",
+    "@negar/pptx": "workspace:*",
+    "@negar/themes": "workspace:*",
+    "commander": "15.1.0"
+  }
+}

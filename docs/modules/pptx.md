@@ -1,0 +1,69 @@
+# PPTX Writer, Highlighter, and Validator (`@negar/pptx`)
+
+## Purpose
+
+Compiles a `DeckIR` into a deterministic, editable OOXML `.pptx` file using Approach B (`fflate`, ADR-0001) and ADR-0002 BiDi rules, with Shiki syntax highlighting and a cross-platform structural OOXML validator.
+
+## Public API
+
+Exported from `packages/pptx/src/index.ts`:
+
+- `renderPptx(deck, options?)`: synchronously converts a `DeckIR` into a deterministic `Uint8Array` `.pptx` archive (zero `node:` imports).
+  - `options.codeFont`: explicit code font written into OOXML (default: `theme.typography.codeFont` or `"Courier New"`).
+  - `options.codeFontAdvanceRatio`: monospace advance width ratio (default: `0.6001` for `Courier New`).
+  - `options.codePersianAdvanceRatio`: advance ratio for Persian glyphs inside code literals before inline comments (default: same as `codeFontAdvanceRatio`, measured as `0.6001` in `Courier New`).
+  - `options.tabSize`: tab-stop width for expanding `\t` in emitted code runs and comment offset math (default: `4`).
+- `highlightDeckCode(deck, options?)`: async Shiki highlighter helper that populates `CodeLine.tokens` colors while preserving `CodeLine.comment` metadata intact.
+- `buildTransitionXml(transition)`: emits ECMA-376 `<p:transition>` for `fade`, `push`, `wipe`, `split`, `cut` (omitted for `none`).
+- `buildSlideTimingXml(steps, targets)`: emits ECMA-376 `<p:timing>` with `clickEffect`, `withEffect`, and `afterEffect` sequencing, exact `delayMs`/`durationMs`, `appear`/`fade`/Float In (`presetID="42"` for directional `fade-*`)/`fly` (`presetID="2"`), paragraph-by-paragraph bullet builds (`<p:txEl><p:pRg st="i" end="i"/></p:txEl>` + `<p:bldP build="p"/>`), and safe `<p:grpSp>` animation targeting without `<p:bldP>` on groups.
+- `validateOoxmlBuffer(zipBytes, label)`: browser-safe structural validator checking ZIP integrity, XML well-formedness, `[Content_Types].xml`, relationship integrity/traversal, ECMA-376 ordering, unique `cNvPr`/`cTn` IDs, `a:blip` embeds, `<p:grpSp>` IDs, `<p:bldP>` restricted to `<p:sp>` text shapes only, and forbidding `U+2066..U+2069` isolates and standalone BiDi-control-only `<a:t>` runs as hard **errors**. Also reports `withEffectCount`, `afterEffectCount`, `paragraphRangeCount`, and `floatPresetCount`.
+- `expandTabsInCode`, `computeCodePartWidthIn`, `inToEmu`, `ptToEmu`, `ptToHundredths`, `escapeXml`, `fixedZipDate`.
+
+## Usage
+
+```ts
+import { applyBidiToDeck } from "@negar/bidi";
+import { layoutDeck, parseDeck } from "@negar/core";
+import { highlightDeckCode, renderPptx, validateOoxmlBuffer } from "@negar/pptx";
+
+const ir = layoutDeck(applyBidiToDeck(parseDeck(markdown)), { theme, assets });
+const highlighted = await highlightDeckCode(ir);
+const pptxBytes = renderPptx(highlighted);
+const check = validateOoxmlBuffer(pptxBytes, "deck.pptx");
+```
+
+## Design Notes
+
+- **Explicit Windows code font (`Courier New`):** PowerPoint ignores CSS-style font fallback lists. Direct `hmtx` measurements on `C:\Windows\Fonts\` showed:
+  - `Courier New`: `adv('M') = 0.6001`, **`meanPersian = 0.6001` (`31/31` glyphs)** — matches `JetBrains Mono` (`0.6000`) within `+0.001 in` at 60 characters and is preinstalled across Windows and macOS.
+  - `Consolas`: `adv('M') = 0.5498`, `meanPersian = 0` (`0/31` glyphs — falls back to proportional `Tahoma` `0.6986`).
+  Therefore `Courier New` is written explicitly on `<a:latin>`, `<a:ea>`, and `<a:cs>` for code runs until `JetBrains Mono` embedding is verified on a clean machine.
+- **Method 3 grouping (`<p:grpSp>`):** every code line with a Persian inline comment groups its LTR `CodePart` (`code + // `) and RTL `CommentBox` (`rtl="1" algn="l"`, zero hidden BiDi controls) inside a `<p:grpSp>` using matching `off`/`chOff` coordinates. When an animation targets a `CodeElement`, the entire code block (card, highlight strips, plain lines, and commented-line groups) is wrapped in an outer `<p:grpSp>` so code and comments move together as one object.
+- **Animations & transitions (`src/timing.ts`, P1-7):**
+  - `fade` without `from` maps to plain Fade (`presetID="10"`).
+  - Directional `fade-*` (e.g. `fade-up` -> `{ effect: "fade", from: "bottom" }`) maps to PowerPoint **Float In** (`presetID="42"` with fade filter + `0.08` linear `ppt_y`/`ppt_x` drift), never degrading to plain Fade.
+  - `fly` maps to PowerPoint Fly In (`presetID="2"`, subtypes `top=1`, `right=2`, `bottom=4`, `left=8`).
+  - Bullet animations target individual `<a:p>` indices via `<p:txEl><p:pRg st="i" end="i"/></p:txEl>` with one `<p:bldP build="p"/>` per animated list shape.
+  - `click` starts a new outer click group; `with` joins the current beat with relative delay; `after` adds a new beat inside the current click group starting at the preceding effect's end offset. If the first animation on a slide is `with`/`after`, it auto-starts on `mainSeq` `onBegin`.
+  - `<p:bldP>` is never emitted for `<p:grpSp>`, `<p:pic>`, or `<p:graphicFrame>` shapes (enforced as a validator error to prevent PowerPoint Repair).
+- **Tab and Persian-in-string offsets:** tabs (`\t`) are expanded to spaces on a 4-column grid in both emitted `<a:t>` runs and width math; Persian characters inside strings *before* a comment use `codePersianAdvanceRatio` and are explicitly tested.
+- **ADR-0001/ADR-0002 compliance:** omits `altLang` on `<a:rPr>`, uses `marR` (not `marL`) on RTL bullets, strips any `U+2066..U+2069` isolates before writing XML, sorts ZIP entry names, and uses a fixed UTC `mtime`.
+- **Dependencies:** `@negar/core`, `@negar/bidi`, `fflate@0.8.4` (MIT), `fast-xml-parser@5.12.2` (MIT), `shiki@4.8.2` (MIT).
+
+## Limitations
+
+- Font embedding (`p:embeddedFontLst` + `.fntdata`) remains disabled pending clean-machine verification of `spike-font-embed.pptx`.
+- Joined Arabic/Persian shaping inside `Courier New` can differ slightly from isolated `0.6001` glyph advance widths; `stop2-sample.pptx` was confirmed correct by the owner in Windows PowerPoint.
+- Transition XML uses ECMA-376 `spd="fast|med|slow"` buckets (`<=300ms`, `301–699ms`, `>=700ms`) instead of vendor-specific `p14:dur` extensions.
+- Visual playback of P1-7 animations (`Float In`, bullet `pRg`, nested `<p:grpSp>` code+comment motion, `with`/`after` delays) is **unverified** until confirmed by the repository owner in Windows PowerPoint (Stop #3 checklist).
+
+## How to Test
+
+```bash
+pnpm lint
+pnpm typecheck
+pnpm build
+pnpm test:coverage
+```
+
+`packages/pptx/src/pptx.test.ts` tests tab expansion, Persian-in-string offsets, full `.md → PPTX → validateOoxmlBuffer` with PNG media/table/notes/RTL bullets/Shiki/`<p:grpSp>`, determinism, XML snapshot, missing-asset fallback, and negative validator rules.

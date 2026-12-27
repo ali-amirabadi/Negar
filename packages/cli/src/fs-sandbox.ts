@@ -1,0 +1,242 @@
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { extname, isAbsolute, join, relative, resolve } from "node:path";
+import {
+  createDiagnostic,
+  type Diagnostic,
+  type ImageElement,
+  type IncludeResolver,
+  type ParsedSlide,
+  type ResolvedAsset,
+  type SlideElement,
+  validateRelativePath,
+} from "@negar/core";
+
+const IMAGE_MIME_BY_EXT: Readonly<Record<string, string>> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+};
+
+/**
+ * Verify `realTarget` stays strictly within `realRoot` after symlink resolution.
+ * Handles POSIX and Windows paths (including Unicode/Persian directory names and spaces).
+ */
+export function isPathInsideRoot(realTarget: string, realRoot: string): boolean {
+  const rel = relative(realRoot, realTarget);
+  if (rel === "") {
+    return true;
+  }
+  return !rel.startsWith("..") && !isAbsolute(rel);
+}
+
+function toCanonicalPosix(realTarget: string, realRoot: string): string {
+  return relative(realRoot, realTarget).replaceAll("\\", "/");
+}
+
+/**
+ * Build a sandboxed Node.js `IncludeResolver` bound to `rootDir`.
+ * Rejects path traversal, escaping symlinks/junctions, and non-file targets.
+ */
+export function createOsIncludeResolver(rootDir: string): IncludeResolver {
+  const realRoot = realpathSync(resolve(rootDir));
+
+  return {
+    resolveCanonical(specifier: string, fromFile: string): string | null {
+      const checked = validateRelativePath(specifier, fromFile);
+      if (!checked.ok) {
+        return null;
+      }
+      const candidate = resolve(realRoot, ...checked.normalized.split("/"));
+      if (!existsSync(candidate)) {
+        // Return normalized relative path so parser reports NEG-INCLUDE-005 (missing file)
+        // instead of misreporting it as a symlink escape (NEG-INCLUDE-002).
+        return checked.normalized;
+      }
+      let realTarget: string;
+      try {
+        realTarget = realpathSync(candidate);
+      } catch {
+        return null;
+      }
+      if (!isPathInsideRoot(realTarget, realRoot)) {
+        return null;
+      }
+      return toCanonicalPosix(realTarget, realRoot);
+    },
+
+    readText(canonicalPath: string): string | null {
+      const candidate = join(realRoot, ...canonicalPath.split("/"));
+      if (!existsSync(candidate)) {
+        return null;
+      }
+      let realTarget: string;
+      try {
+        realTarget = realpathSync(candidate);
+        if (!isPathInsideRoot(realTarget, realRoot)) {
+          return null;
+        }
+        if (!statSync(realTarget).isFile()) {
+          return null;
+        }
+        return readFileSync(realTarget, "utf8");
+      } catch {
+        return null;
+      }
+    },
+  };
+}
+
+function readPngDimensions(bytes: Uint8Array): { widthPx: number; heightPx: number } | undefined {
+  // PNG signature (8 bytes) + IHDR length (4) + "IHDR" (4) + width (4 BE) + height (4 BE).
+  if (bytes.length < 24) {
+    return undefined;
+  }
+  const isPng =
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[12] === 0x49 &&
+    bytes[13] === 0x48 &&
+    bytes[14] === 0x44 &&
+    bytes[15] === 0x52;
+  if (!isPng) {
+    return undefined;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const widthPx = view.getUint32(16, false);
+  const heightPx = view.getUint32(20, false);
+  if (widthPx === 0 || heightPx === 0) {
+    return undefined;
+  }
+  return { widthPx, heightPx };
+}
+
+function collectImageElements(elements: readonly SlideElement[], out: ImageElement[]): void {
+  for (const el of elements) {
+    if (el.kind === "image") {
+      out.push(el);
+    }
+  }
+}
+
+/**
+ * Safely resolve local relative image files referenced by parsed slides.
+ * Blocks path traversal and escaping symlinks; emits `NEG-ASSET-001` warnings on failure.
+ */
+export function collectLocalImageAssets(
+  slides: readonly ParsedSlide[],
+  rootDir: string,
+  diagnostics: Diagnostic[],
+): ResolvedAsset[] {
+  const realRoot = realpathSync(resolve(rootDir));
+  const images: ImageElement[] = [];
+  for (const slide of slides) {
+    collectImageElements(slide.elements, images);
+  }
+
+  const assetsByPath = new Map<string, ResolvedAsset>();
+  let nextIdx = 1;
+
+  for (const img of images) {
+    if (/^https?:\/\//i.test(img.src) || img.src.startsWith("data:")) {
+      continue;
+    }
+    const existing = assetsByPath.get(img.src);
+    if (existing) {
+      img.resolvedAssetId = existing.id;
+      continue;
+    }
+
+    const checked = validateRelativePath(img.src, img.location.file ?? "");
+    if (!checked.ok) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-ASSET-001",
+          "warning",
+          `Blocked unsafe image path '${img.src}': ${checked.reason}.`,
+          img.location,
+          "Keep images inside the deck root directory and use relative paths without '..'.",
+        ),
+      );
+      continue;
+    }
+
+    const candidate = resolve(realRoot, ...checked.normalized.split("/"));
+    if (!existsSync(candidate)) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-ASSET-001",
+          "warning",
+          `Image file '${img.src}' was not found; a placeholder will be rendered.`,
+          img.location,
+          "Verify the relative path exists next to your Markdown file.",
+        ),
+      );
+      continue;
+    }
+
+    let realTarget: string;
+    try {
+      realTarget = realpathSync(candidate);
+    } catch {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-ASSET-001",
+          "warning",
+          `Could not resolve image file '${img.src}'.`,
+          img.location,
+          "Verify file permissions and path.",
+        ),
+      );
+      continue;
+    }
+
+    if (!isPathInsideRoot(realTarget, realRoot) || !statSync(realTarget).isFile()) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-ASSET-001",
+          "warning",
+          `Blocked image '${img.src}': resolved path escapes the deck root or is not a file.`,
+          img.location,
+          "Keep image files and symlink targets inside the deck root directory.",
+        ),
+      );
+      continue;
+    }
+
+    const mimeType = IMAGE_MIME_BY_EXT[extname(realTarget).toLowerCase()];
+    if (!mimeType) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-ASSET-001",
+          "warning",
+          `Unsupported image format for '${img.src}' (${extname(realTarget) || "no extension"}).`,
+          img.location,
+          "Use PNG, JPEG, GIF, or WebP images.",
+        ),
+      );
+      continue;
+    }
+
+    const buf = readFileSync(realTarget);
+    const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+    const dims = readPngDimensions(bytes);
+    const id = `asset-${nextIdx}`;
+    nextIdx += 1;
+
+    const asset: ResolvedAsset = {
+      id,
+      sourcePath: img.src,
+      mimeType,
+      bytes,
+      ...(dims ? { widthPx: dims.widthPx, heightPx: dims.heightPx } : {}),
+    };
+    assetsByPath.set(img.src, asset);
+    img.resolvedAssetId = id;
+  }
+
+  return [...assetsByPath.values()];
+}
