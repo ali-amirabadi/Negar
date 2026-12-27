@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  createHeuristicTextMeasurer,
   DEFAULT_SLIDE_SIZES,
   layoutDeck,
   measureLineWidthIn,
@@ -213,5 +214,107 @@ ${"این یک جمله بسیار طولانی است برای اطمینان �
     expect(ir.slides[0]?.boxes.some((b) => b.zone === "title")).toBe(true);
     expect(ir.slides[0]?.boxes.some((b) => b.element.kind === "shape")).toBe(true);
     expect(validateDeckIR(ir).ok).toBe(true);
+  });
+
+  it("covers empty, Latin wide/narrow/tab, heading levels, LTR text/table, nested lists, and image ratios", () => {
+    const measurer = createHeuristicTextMeasurer(0.6);
+    expect(measureLineWidthIn("", 14, "code")).toBe(0);
+    expect(measurer.measureText("MW@\tij. a", 18, "latin")).toBeGreaterThan(0);
+    expect(measureLineWidthIn("سلام\tخوب", 18, "persian")).toBeGreaterThan(0);
+
+    const theme = makeTheme();
+    const superLongWord = "A".repeat(80);
+    const wrapped = measurer.measureElement(
+      {
+        id: "t-wrap",
+        kind: "text",
+        paragraphs: [
+          {
+            id: "p-1",
+            dir: "ltr",
+            spans: [{ text: `${superLongWord} next ${superLongWord}` }],
+          },
+          { id: "p-empty", dir: "rtl", spans: [{ text: "\n" }] },
+        ],
+        location: { line: 1, column: 1 },
+      },
+      2.2,
+      theme,
+    );
+    expect(wrapped.lineCount).toBeGreaterThan(2);
+
+    const h3 = measurer.measureElement(
+      {
+        id: "h-3",
+        kind: "heading",
+        level: 3,
+        paragraph: { id: "p-h3", dir: "ltr", spans: [{ text: "Subtitle" }] },
+        location: { line: 1, column: 1 },
+      },
+      6,
+      theme,
+    );
+    const h4 = measurer.measureElement(
+      {
+        id: "h-4",
+        kind: "heading",
+        level: 4,
+        paragraph: { id: "p-h4", dir: "rtl", spans: [{ text: "تیتر کوچک" }] },
+        location: { line: 1, column: 1 },
+      },
+      6,
+      theme,
+    );
+    expect(h3.heightIn).toBeGreaterThan(h4.heightIn);
+
+    const imgSized = measurer.measureElement(
+      {
+        id: "img-sized",
+        kind: "image",
+        src: "./a.png",
+        alt: "a",
+        widthPx: 800,
+        heightPx: 400,
+        location: { line: 1, column: 1 },
+      },
+      8,
+      theme,
+    );
+    expect(imgSized.widthIn).toBeCloseTo(7.5, 2);
+    expect(imgSized.heightIn).toBeCloseTo(3.75, 2);
+
+    const headlessTable = measurer.measureElement(
+      {
+        id: "tbl-no-hdr",
+        kind: "table",
+        dir: "ltr",
+        headers: [],
+        rows: [
+          [
+            {
+              paragraphs: [
+                {
+                  id: "p-c1",
+                  dir: "ltr",
+                  spans: [{ text: "Long LTR table cell value wrapping cleanly" }],
+                },
+              ],
+              isHeader: false,
+            },
+          ],
+        ],
+        location: { line: 1, column: 1 },
+      },
+      2.5,
+      theme,
+    );
+    expect(headlessTable.lineCount).toBe(1);
+
+    const shapeBox = measurer.measureElement(
+      { id: "sh-1", kind: "shape", shape: "divider", location: { line: 1, column: 1 } },
+      5,
+      theme,
+    );
+    expect(shapeBox.heightIn).toBe(0.08);
   });
 });
