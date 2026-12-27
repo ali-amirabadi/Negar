@@ -7,14 +7,17 @@ import { highlightDeckCode, renderPptxWithDiagnostics } from "@negar/pptx";
 import { DEFAULT_THEME_ID, getTheme, listThemes } from "@negar/themes";
 import { collectLocalImageAssets, createOsIncludeResolver } from "./fs-sandbox.ts";
 import { fixArabicCharsOutsideProtected } from "./lint-fix.ts";
+import { exportPdfFromHtml, type PdfExporter } from "./pdf.ts";
 
-export type OutputFormat = "pptx" | "html";
+export type OutputFormat = "pptx" | "html" | "pdf";
 
 export interface BuildOptions {
   readonly formats?: readonly OutputFormat[];
   readonly outDir?: string;
   readonly themeId?: string;
   readonly noHighlight?: boolean;
+  readonly pdfSteps?: boolean;
+  readonly pdfExporter?: PdfExporter;
 }
 
 export interface BuiltOutput {
@@ -49,7 +52,7 @@ export function parseFormatsFlag(raw: string | undefined): OutputFormat[] | null
   const seen = new Set<OutputFormat>();
   for (const part of raw.split(",")) {
     const token = part.trim().toLowerCase();
-    if (token === "pptx" || token === "html") {
+    if (token === "pptx" || token === "html" || token === "pdf") {
       seen.add(token);
     } else if (token.length > 0) {
       return null;
@@ -162,7 +165,15 @@ export async function buildDeck(
   const outputs: BuiltOutput[] = [];
 
   const pptxDiagnostics: Diagnostic[] = [];
+  const pdfDiagnostics: Diagnostic[] = [];
   const pendingWrites: Array<{ format: OutputFormat; path: string; bytes: Uint8Array }> = [];
+  let cachedHtml: string | null = null;
+  const getHtml = (): string => {
+    if (cachedHtml === null) {
+      cachedHtml = renderHtml(ir, { codeFont: theme.typography.codeFont });
+    }
+    return cachedHtml;
+  };
 
   for (const format of formats) {
     if (format === "pptx") {
@@ -179,17 +190,37 @@ export async function buildDeck(
         bytes: rendered.bytes,
       });
     } else if (format === "html") {
-      const html = renderHtml(ir, { codeFont: theme.typography.codeFont });
-      const buf = Buffer.from(html, "utf8");
+      const buf = Buffer.from(getHtml(), "utf8");
       pendingWrites.push({
         format: "html",
         path: join(outDir, `${stem}.html`),
         bytes: buf,
       });
+    } else if (format === "pdf") {
+      // Abort PDF launch early if earlier stages (e.g. PPTX math) already reported errors.
+      if (hasErrors([...deduped, ...pptxDiagnostics])) {
+        continue;
+      }
+      const exporter = options.pdfExporter ?? exportPdfFromHtml;
+      const pdfRes = await exporter(getHtml(), {
+        widthIn: ir.theme.slideSize.widthIn,
+        heightIn: ir.theme.slideSize.heightIn,
+        steps: options.pdfSteps === true,
+        file: entryFile,
+      });
+      if (!pdfRes.ok) {
+        pdfDiagnostics.push(pdfRes.diagnostic);
+      } else {
+        pendingWrites.push({
+          format: "pdf",
+          path: join(outDir, `${stem}.pdf`),
+          bytes: pdfRes.bytes,
+        });
+      }
     }
   }
 
-  const finalDiags = sortDiagnostics([...deduped, ...pptxDiagnostics]);
+  const finalDiags = sortDiagnostics([...deduped, ...pptxDiagnostics, ...pdfDiagnostics]);
   if (hasErrors(finalDiags)) {
     return {
       outputs: [],

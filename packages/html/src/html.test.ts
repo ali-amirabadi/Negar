@@ -218,6 +218,9 @@ transition: fade
 
     // Offline PNG data URI embedded + missing asset placeholder rendered.
     expect(html1).toContain("data:image/png;base64,");
+    // Print stylesheet & step-mode hook for P2-6 PDF export.
+    expect(html1).toContain("@media print{");
+    expect(html1).toContain('body.negar-pdf-step-mode [data-anim-state="hidden"]');
     expect(html1).toContain("negar-image-placeholder");
 
     // Tabs expanded inside code block and bullet animations wired per <li>.
