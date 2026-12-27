@@ -31,6 +31,8 @@ pnpm.cmd spike:direct
 pnpm.cmd spike:fonts
 pnpm.cmd spike:bidi
 pnpm.cmd spike:bidi-algo
+pnpm.cmd spike:bidi-verified
+pnpm.cmd test:bidi
 pnpm.cmd validate
 ```
 

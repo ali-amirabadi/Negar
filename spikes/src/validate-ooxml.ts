@@ -312,6 +312,15 @@ export function validateOoxmlBuffer(zipBytes: Uint8Array, label: string): Valida
         if (t === "p:bldP" && a["@_spid"]) {
           bldTargets.push(a["@_spid"]);
         }
+        if (t === "a:t" && typeof node["#text"] === "string") {
+          const txt = node["#text"];
+          if (/[\u2066-\u2069]/.test(txt)) {
+            errors.push(`${sName}: forbidden Unicode directional isolate (U+2066..U+2069) in <a:t>`);
+          }
+          if (txt.length > 0 && /^[\u200E\u200F\u202A-\u202E]+$/.test(txt)) {
+            warnings.push(`${sName}: standalone BiDi-control-only <a:t> run detected (suspected PowerPoint Repair trigger)`);
+          }
+        }
 
         walk(kids, insideSp || t === "p:sp");
       }

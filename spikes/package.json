@@ -13,6 +13,8 @@
     "spike:fonts": "node src/run-font-embed.ts",
     "spike:bidi": "node src/run-bidi-matrix.ts",
     "spike:bidi-algo": "node src/run-bidi-algo.ts",
+    "spike:bidi-verified": "node src/run-bidi-verified.ts",
+    "test:bidi": "node src/test-bidi-segment.ts",
     "validate": "node src/run-validate.ts"
   },
   "dependencies": {
@@ -23,6 +25,7 @@
   },
   "devDependencies": {
     "@types/node": "24.10.0",
+    "fast-check": "5.0.1",
     "typescript": "7.1.2"
   }
 }
