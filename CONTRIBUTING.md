@@ -38,7 +38,3 @@ If PowerShell blocks `npm.ps1` or `pnpm.ps1` due to execution policy, use `npm.c
 - **Fonts**: source only from official repositories under verified open licenses (e.g., SIL OFL 1.1) and ship license files alongside fonts.
 - **Normalization**: automatic Persian normalization runs on the IR only; source `.md` files are modified only when the user explicitly runs `negar lint --fix`. Code, math, and URLs are never rewritten.
 - **PowerPoint verification**: structural OOXML tests are necessary but not sufficient. Real rendering and animation checks require confirmation in Microsoft PowerPoint on Windows (primary target; PowerPoint Web is secondary).
-
-## Repository Note (SHA-256)
-
-This repository uses Git's `sha256` object format (64-character commit hashes). Contributors need Git 2.30+ (Git 2.41+ recommended).
