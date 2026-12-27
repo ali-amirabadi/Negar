@@ -269,6 +269,12 @@ importers:
         specifier: 4.8.2
         version: 4.8.2
 
+  packages/themes:
+    dependencies:
+      '@negar/core':
+        specifier: workspace:*
+        version: link:../core
+
 packages:
 
   '@babel/helper-string-parser@7.29.20':
