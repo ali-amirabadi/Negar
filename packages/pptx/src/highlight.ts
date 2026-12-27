@@ -1,5 +1,5 @@
 import type { CodeElement, CodeLine, CodeToken, DeckIR } from "@negar/core";
-import { type BundledLanguage, createHighlighter } from "shiki";
+import type { BundledLanguage } from "shiki";
 
 const DEFAULT_DARK_THEME = "github-dark";
 const DEFAULT_LIGHT_THEME = "github-light";
@@ -63,6 +63,7 @@ export async function highlightDeckCode(
     return deck;
   }
 
+  const { createHighlighter } = await import("shiki");
   const highlighter = await createHighlighter({
     themes: [codeTheme],
     langs: [...langs],
