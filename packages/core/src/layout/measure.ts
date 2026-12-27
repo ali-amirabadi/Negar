@@ -88,10 +88,31 @@ export function measureLineWidthIn(
   return widthEm * emIn * safetyMargin;
 }
 
+function unwrapLatexTextCommands(latex: string): string {
+  const token = "\\text{";
+  let out = "";
+  let i = 0;
+  while (i < latex.length) {
+    const start = latex.indexOf(token, i);
+    if (start === -1) {
+      out += latex.slice(i);
+      break;
+    }
+    const close = latex.indexOf("}", start + token.length);
+    if (close === -1) {
+      out += latex.slice(i);
+      break;
+    }
+    out += latex.slice(i, start);
+    out += latex.slice(start + token.length, close);
+    i = close + 1;
+  }
+  return out;
+}
+
 function estimateLatexVisibleText(latex: string): string {
   // Replace LaTeX commands with rough visual symbol length while keeping Persian text intact.
-  return latex
-    .replace(/\\text\{([^}]*)\}/g, "$1")
+  return unwrapLatexTextCommands(latex)
     .replace(/\\(frac|dfrac|tfrac|left|right|begin|end|mathrm|mathbf|mathit)\b/g, "")
     .replace(/\\[a-zA-Z]+/g, "M")
     .replace(/[{}^_]/g, "");

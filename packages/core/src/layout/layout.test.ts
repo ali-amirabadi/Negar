@@ -357,5 +357,29 @@ $$
       makeTheme(),
     );
     expect(tallCases.heightIn).toBeGreaterThan(2.5);
+
+    const persianTextMath = measurer.measureElement(
+      {
+        id: "m-text",
+        kind: "math",
+        latex: String.raw`x \text{ اگر } y > 0`,
+        location: { line: 1, column: 1 },
+      },
+      6,
+      makeTheme(),
+    );
+    expect(persianTextMath.widthIn).toBeGreaterThan(0.5);
+
+    const unclosedTextMath = measurer.measureElement(
+      {
+        id: "m-unclosed",
+        kind: "math",
+        latex: "\\text{{|".repeat(500),
+        location: { line: 1, column: 1 },
+      },
+      6,
+      makeTheme(),
+    );
+    expect(unclosedTextMath.widthIn).toBeGreaterThan(0.5);
   });
 });
