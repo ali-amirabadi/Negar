@@ -17,6 +17,7 @@ const IMAGE_MIME_BY_EXT: Readonly<Record<string, string>> = {
   ".jpeg": "image/jpeg",
   ".gif": "image/gif",
   ".webp": "image/webp",
+  ".svg": "image/svg+xml",
 };
 
 /**
@@ -120,6 +121,137 @@ function collectImageElements(elements: readonly SlideElement[], out: ImageEleme
       out.push(el);
     }
   }
+}
+
+function readSvgDimensions(bytes: Uint8Array): { widthPx: number; heightPx: number } | undefined {
+  const text = Buffer.from(bytes.subarray(0, 4096)).toString("utf8");
+  const viewBoxMatch = /viewBox\s*=\s*["']\s*[-\d.]+\s+[-\d.]+\s+([\d.]+)\s+([\d.]+)\s*["']/i.exec(
+    text,
+  );
+  if (viewBoxMatch) {
+    const w = Number(viewBoxMatch[1]);
+    const h = Number(viewBoxMatch[2]);
+    if (w > 0 && h > 0) return { widthPx: w, heightPx: h };
+  }
+  const wMatch = /\bwidth\s*=\s*["']\s*([\d.]+)/i.exec(text);
+  const hMatch = /\bheight\s*=\s*["']\s*([\d.]+)/i.exec(text);
+  if (wMatch && hMatch) {
+    const w = Number(wMatch[1]);
+    const h = Number(hMatch[1]);
+    if (w > 0 && h > 0) return { widthPx: w, heightPx: h };
+  }
+  return undefined;
+}
+
+/**
+ * Safely resolve a deck frontmatter `logo` path inside `rootDir` (PNG/JPEG/GIF/WebP/SVG).
+ * Blocks path traversal and escaping symlinks; emits `NEG-ASSET-001` warning on failure.
+ */
+export function collectLogoAsset(
+  logoPath: string | undefined,
+  rootDir: string,
+  diagnostics: Diagnostic[],
+  file = "<input>",
+): ResolvedAsset | null {
+  const trimmed = logoPath?.trim();
+  if (!trimmed) return null;
+  const loc = { file, line: 1, column: 1 };
+
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith("data:")) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-ASSET-001",
+        "warning",
+        `Blocked external or inline logo URL '${trimmed}'; use a local relative PNG or SVG file.`,
+        loc,
+        "Place the logo file inside the deck directory and reference it via a relative path like `./logo.png`.",
+      ),
+    );
+    return null;
+  }
+
+  const realRoot = realpathSync(resolve(rootDir));
+  const checked = validateRelativePath(trimmed, file);
+  if (!checked.ok) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-ASSET-001",
+        "warning",
+        `Blocked unsafe logo path '${trimmed}': ${checked.reason}.`,
+        loc,
+        "Keep the logo inside the deck root directory and use a relative path without '..'.",
+      ),
+    );
+    return null;
+  }
+
+  const candidate = resolve(realRoot, ...checked.normalized.split("/"));
+  if (!existsSync(candidate)) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-ASSET-001",
+        "warning",
+        `Logo file '${trimmed}' was not found; slides will render without a logo.`,
+        loc,
+        "Verify the relative `logo:` path exists next to your Markdown file.",
+      ),
+    );
+    return null;
+  }
+
+  let realTarget: string;
+  try {
+    realTarget = realpathSync(candidate);
+  } catch {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-ASSET-001",
+        "warning",
+        `Could not resolve logo file '${trimmed}'.`,
+        loc,
+        "Verify file permissions and path.",
+      ),
+    );
+    return null;
+  }
+
+  if (!isPathInsideRoot(realTarget, realRoot) || !statSync(realTarget).isFile()) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-ASSET-001",
+        "warning",
+        `Blocked logo '${trimmed}': resolved path escapes the deck root or is not a file.`,
+        loc,
+        "Keep logo files and symlink targets inside the deck root directory.",
+      ),
+    );
+    return null;
+  }
+
+  const mimeType = IMAGE_MIME_BY_EXT[extname(realTarget).toLowerCase()];
+  if (!mimeType) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-ASSET-001",
+        "warning",
+        `Unsupported logo format for '${trimmed}' (${extname(realTarget) || "no extension"}).`,
+        loc,
+        "Use a PNG, JPEG, GIF, WebP, or SVG logo file.",
+      ),
+    );
+    return null;
+  }
+
+  const buf = readFileSync(realTarget);
+  const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  const dims = mimeType === "image/svg+xml" ? readSvgDimensions(bytes) : readPngDimensions(bytes);
+  return {
+    id: "deck-logo",
+    sourcePath: trimmed,
+    mimeType,
+    bytes,
+    ...(dims ? { widthPx: dims.widthPx, heightPx: dims.heightPx } : {}),
+  };
 }
 
 /**

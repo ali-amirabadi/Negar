@@ -198,6 +198,8 @@ export function applyBidiToDeck(deck: ParsedDeck, options: ApplyBidiOptions = {}
   const metadataTitle = normalizeMetadataText(deck.metadata.title, isRtl);
   const metadataSubtitle = normalizeMetadataText(deck.metadata.subtitle, isRtl);
   const metadataAuthor = normalizeMetadataText(deck.metadata.author, isRtl);
+  const metadataHeader = normalizeMetadataText(deck.metadata.header, isRtl);
+  const metadataFooter = normalizeMetadataText(deck.metadata.footer, isRtl);
   const metadataDate = resolveDeckDate(
     deck.metadata.date,
     deck.metadata.lang,
@@ -213,6 +215,8 @@ export function applyBidiToDeck(deck: ParsedDeck, options: ApplyBidiOptions = {}
       ...(metadataTitle !== undefined ? { title: metadataTitle } : {}),
       ...(metadataSubtitle !== undefined ? { subtitle: metadataSubtitle } : {}),
       ...(metadataAuthor !== undefined ? { author: metadataAuthor } : {}),
+      ...(metadataHeader !== undefined ? { header: metadataHeader } : {}),
+      ...(metadataFooter !== undefined ? { footer: metadataFooter } : {}),
       ...(metadataDate !== undefined ? { date: metadataDate } : {}),
     },
     slides: deck.slides.map((slide, idx) => {

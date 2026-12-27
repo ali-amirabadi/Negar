@@ -368,4 +368,45 @@ $$
     const badHtml = renderHtml(badIr);
     expect(badHtml).toContain("negar-math-error");
   });
+
+  it("renders header, footer, logo, and directional progress bar respecting chrome overrides", () => {
+    const md = `---
+lang: en
+dir: ltr
+digits: latin
+header: "Course Header"
+footer: "Slide {{slide}} of {{total}}"
+logo: ./logo.svg
+progressBar: true
+---
+
+# Title {.title-slide}
+
+---
+
+## Body
+
+---
+
+## Clean {chrome=false}
+`;
+    const ir = layoutDeck(applyBidiToDeck(parseDeck(md, { file: "chrome-en.md" })), {
+      theme: makeTheme(),
+      assets: [
+        {
+          id: "deck-logo",
+          sourcePath: "./logo.svg",
+          mimeType: "image/svg+xml",
+          bytes: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>'),
+        },
+      ],
+    });
+    const html = renderHtml(ir);
+    expect(html).toContain("Course Header");
+    expect(html).toContain("Slide 2 of 3");
+    expect(html).toContain("data:image/svg+xml;base64,");
+    expect(html).toContain("left:0;width:66.67%");
+    expect(html.match(/class="negar-progress-track"/g)).toHaveLength(1);
+    expect(html.match(/class="negar-header"/g)).toHaveLength(1);
+  });
 });

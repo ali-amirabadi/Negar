@@ -79,8 +79,13 @@ const ATTR_KEY_ITEMS = [
   { label: "layout", insertText: "layout=" },
   { label: "transition", insertText: "transition=" },
   { label: "highlight", insertText: 'highlight="1"' },
+  { label: "chrome", insertText: "chrome=false" },
+  { label: "header", insertText: "header=false" },
+  { label: "footer", insertText: "footer=false" },
+  { label: "logo", insertText: "logo=false" },
+  { label: "progress", insertText: "progress=false" },
 ];
-const ATTR_FLAG_ITEMS = ["click", "with"];
+const ATTR_FLAG_ITEMS = ["click", "with", "no-chrome"];
 const TEMPLATE_VAR_ITEMS = [
   { label: "title", detail: "Deck title from frontmatter" },
   { label: "subtitle", detail: "Deck subtitle from frontmatter" },
@@ -285,7 +290,11 @@ function isInsideFrontmatter(lines: readonly string[], cursorLine: number): bool
   return cursorLine > 0;
 }
 
-function collectMarkdownFiles(rootDir: string, limit: number): string[] {
+function collectMarkdownFiles(
+  rootDir: string,
+  limit: number,
+  exts: readonly string[] = [".md"],
+): string[] {
   const realRoot = realpathSync(rootDir);
   const out: string[] = [];
   const walk = (dir: string, depth: number): void => {
@@ -311,7 +320,7 @@ function collectMarkdownFiles(rootDir: string, limit: number): string[] {
       if (!isPathInsideRoot(realFull, realRoot)) continue;
       if (entry.isDirectory()) {
         walk(full, depth + 1);
-      } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) {
+      } else if (entry.isFile() && exts.some((e) => entry.name.toLowerCase().endsWith(e))) {
         out.push(`./${relative(realRoot, realFull).replaceAll("\\", "/")}`);
       }
     }
@@ -367,6 +376,18 @@ export function getCompletions(
         },
       ];
     }
+    if (/^\s*progressBar\s*:\s*\S*$/.test(prefix)) {
+      return listItems(["true", "false"], CompletionItemKind.Value);
+    }
+    if (/^\s*logo\s*:\s*["']?[^"']*$/.test(prefix) && options.rootDir) {
+      const files = collectMarkdownFiles(options.rootDir, options.maxIncludeFiles ?? 50, [
+        ".png",
+        ".svg",
+        ".jpg",
+        ".jpeg",
+      ]);
+      return files.map((f) => ({ label: f, kind: CompletionItemKind.File }));
+    }
     if (/^\s*transition\s*:\s*\S*$/.test(prefix)) {
       return listItems(TRANSITION_VALUES, CompletionItemKind.Value);
     }
@@ -375,6 +396,18 @@ export function getCompletions(
         { label: "title", insertText: "title: ", kind: CompletionItemKind.Property },
         { label: "author", insertText: "author: ", kind: CompletionItemKind.Property },
         { label: "date", insertText: "date: jalali", kind: CompletionItemKind.Property },
+        { label: "header", insertText: 'header: ""', kind: CompletionItemKind.Property },
+        {
+          label: "footer",
+          insertText: 'footer: "{{author}} | {{slide}}/{{total}}"',
+          kind: CompletionItemKind.Property,
+        },
+        { label: "logo", insertText: 'logo: "./logo.png"', kind: CompletionItemKind.Property },
+        {
+          label: "progressBar",
+          insertText: "progressBar: true",
+          kind: CompletionItemKind.Property,
+        },
         { label: "lang", insertText: "lang: fa", kind: CompletionItemKind.Property },
         { label: "digits", insertText: "digits: persian", kind: CompletionItemKind.Property },
         { label: "theme", insertText: "theme: negar-light", kind: CompletionItemKind.Property },

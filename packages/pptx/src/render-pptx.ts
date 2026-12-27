@@ -1,11 +1,13 @@
-import { segmentBidiRuns, stripIsolates } from "@negar/bidi";
+import { expandTemplateVars, segmentBidiRuns, stripIsolates } from "@negar/bidi";
 import {
   type BidiRun,
+  CHROME_PROGRESS_HEIGHT_IN,
   type CodeElement,
   createDiagnostic,
   type DeckIR,
   type Diagnostic,
   type HeadingElement,
+  hasAnyDeckChrome,
   type ImageElement,
   type LayoutBox,
   type ListElement,
@@ -15,6 +17,7 @@ import {
   type ResolvedAsset,
   type ResolvedDirection,
   type ShapeElement,
+  type SlideChrome,
   type SlideIR,
   type SourceLocation,
   type TableCell,
@@ -1025,8 +1028,206 @@ function renderShape(el: ShapeElement, box: LayoutBox, ctx: SlideRenderContext):
   });
 }
 
-function buildSlideXml(slide: SlideIR, ctx: SlideRenderContext, accentBarHex: string): string {
+function resolveLogoAsset(
+  deck: DeckIR,
+  assetsById: ReadonlyMap<string, ResolvedAsset>,
+  assetsByPath: ReadonlyMap<string, ResolvedAsset>,
+): ResolvedAsset | undefined {
+  const logoPath = deck.metadata.logo?.trim();
+  if (!logoPath) return undefined;
+  const asset = assetsById.get("deck-logo") ?? assetsByPath.get(logoPath);
+  if (!asset?.bytes) return undefined;
+  const ext = MIME_TO_EXT.get(asset.mimeType);
+  if (!ext) return undefined;
+  return asset;
+}
+
+function buildTemplateParagraphXml(
+  template: string,
+  deck: DeckIR,
+  sizePt: number,
+  color: string,
+  dir: ResolvedDirection,
+  algn: "l" | "r" | "ctr",
+  nextFieldId: () => string,
+): string {
+  const baseLang = dir === "rtl" ? "fa-IR" : "en-US";
+  const rtlAttr = dir === "rtl" ? ' rtl="1"' : ' rtl="0"';
+  // Split around `{{slide}}` before expanding other variables so PPTX emits a native slidenum field.
+  const sentinel = "\uE000SLIDENUM\uE001";
+  const withSentinel = template.replaceAll("{{slide}}", sentinel);
+  const expandedTemplate = expandTemplateVars(withSentinel, {
+    ...(deck.metadata.title !== undefined ? { title: deck.metadata.title } : {}),
+    ...(deck.metadata.subtitle !== undefined ? { subtitle: deck.metadata.subtitle } : {}),
+    ...(deck.metadata.author !== undefined ? { author: deck.metadata.author } : {}),
+    ...(deck.metadata.date !== undefined ? { date: deck.metadata.date } : {}),
+    slide: 0,
+    total: deck.slides.length,
+  });
+  const segments = expandedTemplate.split(sentinel);
+  const parts: string[] = [];
+  for (let s = 0; s < segments.length; s += 1) {
+    const seg = segments[s] ?? "";
+    if (seg.length > 0) {
+      const runs = segmentBidiRuns(stripIsolates(seg), baseLang);
+      for (const run of runs) {
+        parts.push(
+          buildTextRunXml(run.text, {
+            sizePt,
+            color,
+            lang: run.lang,
+            latinFont:
+              run.lang === "fa-IR"
+                ? deck.theme.typography.persianFont
+                : deck.theme.typography.latinFont,
+            csFont: deck.theme.typography.persianFont,
+          }),
+        );
+      }
+    }
+    if (s + 1 < segments.length) {
+      const sz = ptToHundredths(sizePt);
+      const font = escapeXml(deck.theme.typography.persianFont);
+      parts.push(
+        `<a:fld id="${nextFieldId()}" type="slidenum">` +
+          `<a:rPr lang="${baseLang}" sz="${sz}" dirty="0">` +
+          `${solidFillXml(color)}` +
+          `<a:latin typeface="${font}"/><a:ea typeface="${font}"/><a:cs typeface="${font}"/>` +
+          `</a:rPr><a:t>‹#›</a:t></a:fld>`,
+      );
+    }
+  }
+  return `<a:p><a:pPr algn="${algn}"${rtlAttr}/>${parts.join("")}<a:endParaRPr lang="${baseLang}"/></a:p>`;
+}
+
+function buildLogoPicXml(
+  id: number,
+  relId: string,
+  asset: ResolvedAsset,
+  xIn: number,
+  yIn: number,
+  boxWIn: number,
+  boxHIn: number,
+): string {
+  const natW = asset.widthPx ?? boxWIn;
+  const natH = asset.heightPx ?? boxHIn;
+  const aspect = natW / natH;
+  let wIn = boxWIn;
+  let hIn = boxHIn;
+  if (aspect > boxWIn / boxHIn) {
+    hIn = boxWIn / aspect;
+  } else {
+    wIn = boxHIn * aspect;
+  }
+  const dy = (boxHIn - hIn) / 2;
+  return (
+    `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="DeckLogo"/>` +
+    `<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>` +
+    `<p:blipFill><a:blip r:embed="${relId}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
+    `<p:spPr><a:xfrm><a:off x="${inToEmu(xIn)}" y="${inToEmu(yIn + dy)}"/>` +
+    `<a:ext cx="${inToEmu(wIn)}" cy="${inToEmu(hIn)}"/></a:xfrm>` +
+    `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`
+  );
+}
+
+function buildChromeShapesXml(
+  deck: DeckIR,
+  chrome: SlideChrome,
+  logoAsset: ResolvedAsset | undefined,
+  logoRelId: string | undefined,
+  allocId: () => number,
+  nextFieldId: () => string,
+): string[] {
+  const { theme } = deck;
+  const { widthIn, heightIn } = theme.slideSize;
+  const { marginLeftIn, marginRightIn } = theme.spacing;
+  const dir = deck.metadata.dir;
+  const isRtl = dir === "rtl";
   const shapes: string[] = [];
+
+  const logoBoxW = 1.1;
+  const logoBoxH = 0.36;
+  const logoGap = logoAsset && chrome.logo && logoRelId ? logoBoxW + 0.16 : 0;
+
+  if (chrome.logo && logoAsset && logoRelId) {
+    const logoX = isRtl ? marginLeftIn : widthIn - marginRightIn - logoBoxW;
+    shapes.push(buildLogoPicXml(allocId(), logoRelId, logoAsset, logoX, 0.13, logoBoxW, logoBoxH));
+  }
+
+  const headerText = deck.metadata.header?.trim();
+  if (chrome.header && headerText) {
+    const hX = isRtl ? marginLeftIn + logoGap : marginLeftIn;
+    const hW = Math.max(1, widthIn - marginLeftIn - marginRightIn - logoGap);
+    shapes.push(
+      rectShapeXml({
+        id: allocId(),
+        name: "DeckHeader",
+        xIn: hX,
+        yIn: 0.14,
+        wIn: hW,
+        hIn: 0.34,
+        anchor: "ctr",
+        paragraphsXml: buildTemplateParagraphXml(
+          headerText,
+          deck,
+          10,
+          theme.colors.inkMuted,
+          dir,
+          isRtl ? "r" : "l",
+          nextFieldId,
+        ),
+      }),
+    );
+  }
+
+  const footerText = deck.metadata.footer?.trim();
+  if (chrome.footer && footerText) {
+    const footerY = heightIn - 0.54;
+    shapes.push(
+      rectShapeXml({
+        id: allocId(),
+        name: "FooterRule",
+        xIn: marginLeftIn,
+        yIn: footerY - 0.04,
+        wIn: Math.max(1, widthIn - marginLeftIn - marginRightIn),
+        hIn: 0.012,
+        fill: theme.colors.border,
+        paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
+      }),
+    );
+    shapes.push(
+      rectShapeXml({
+        id: allocId(),
+        name: "DeckFooter",
+        xIn: marginLeftIn,
+        yIn: footerY,
+        wIn: Math.max(1, widthIn - marginLeftIn - marginRightIn),
+        hIn: 0.34,
+        anchor: "ctr",
+        paragraphsXml: buildTemplateParagraphXml(
+          footerText,
+          deck,
+          10,
+          theme.colors.inkMuted,
+          dir,
+          isRtl ? "r" : "l",
+          nextFieldId,
+        ),
+      }),
+    );
+  }
+
+  return shapes;
+}
+
+function buildSlideXml(
+  slide: SlideIR,
+  ctx: SlideRenderContext,
+  accentBarHex: string,
+  extraShapes: readonly string[] = [],
+  progressOverlayXml = "",
+): string {
+  const shapes: string[] = [...extraShapes];
 
   // Top accent bar matching Negar visual identity.
   shapes.push(
@@ -1070,6 +1271,10 @@ function buildSlideXml(slide: SlideIR, ctx: SlideRenderContext, accentBarHex: st
         shapes.push(renderShape(el, box, ctx));
         break;
     }
+  }
+
+  if (progressOverlayXml) {
+    shapes.push(progressOverlayXml);
   }
 
   const transitionXml = buildTransitionXml(slide.transition);
@@ -1188,8 +1393,51 @@ export function renderPptxWithDiagnostics(
   ];
   const sldIdEntries: string[] = [];
 
+  const deckHasChrome = hasAnyDeckChrome(deck.metadata);
+  const fullChrome: SlideChrome = {
+    header: Boolean(deck.metadata.header?.trim()),
+    footer: Boolean(deck.metadata.footer?.trim()),
+    logo: Boolean(deck.metadata.logo?.trim()),
+    progress: deck.metadata.progressBar === true,
+  };
+  const rasterLogoAsset = resolveLogoAsset(deck, assetsById, assetsByPath);
+  let logoMediaEntry: MediaEntry | undefined;
+  const ensureLogoMedia = (): MediaEntry | undefined => {
+    if (!rasterLogoAsset?.bytes) return undefined;
+    if (!logoMediaEntry) {
+      const ext = MIME_TO_EXT.get(rasterLogoAsset.mimeType) ?? "png";
+      logoMediaEntry = {
+        ext,
+        mimeType: rasterLogoAsset.mimeType,
+        fileName: `media${mediaEntries.length + 1}.${ext}`,
+        bytes: rasterLogoAsset.bytes,
+      };
+      mediaEntries.push(logoMediaEntry);
+    }
+    return logoMediaEntry;
+  };
+  let nextFieldNum = 1;
+  const nextFieldId = (): string => {
+    const id = `{4B6E1C00-0000-4000-8000-${String(nextFieldNum).padStart(12, "0")}}`;
+    nextFieldNum += 1;
+    return id;
+  };
+  const useContentLayoutFor = (chrome: SlideChrome | undefined): boolean => {
+    if (!deckHasChrome || !chrome) return false;
+    return (
+      chrome.header === fullChrome.header &&
+      chrome.footer === fullChrome.footer &&
+      chrome.logo === fullChrome.logo &&
+      chrome.progress === fullChrome.progress &&
+      (chrome.header || chrome.footer || chrome.logo || chrome.progress)
+    );
+  };
+  const needsContentLayout =
+    deckHasChrome && deck.slides.some((s) => useContentLayoutFor(s.chrome));
+
   let nextNotesIdx = 1;
   const accentPalette = [theme.colors.primary, theme.colors.secondary, theme.colors.accent];
+  const totalSlides = Math.max(1, deck.slides.length);
 
   for (let i = 0; i < deck.slides.length; i += 1) {
     const slide = deck.slides[i];
@@ -1204,6 +1452,11 @@ export function renderPptxWithDiagnostics(
       `<Override PartName="/ppt/slides/slide${slideNum}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`,
     );
 
+    const onContentLayout = useContentLayoutFor(slide.chrome);
+    const layoutTarget = onContentLayout
+      ? "../slideLayouts/slideLayout2.xml"
+      : "../slideLayouts/slideLayout1.xml";
+
     const ctx: SlideRenderContext = {
       theme,
       slideDir: slide.dir,
@@ -1215,7 +1468,7 @@ export function renderPptxWithDiagnostics(
       assetsByPath,
       mediaEntries,
       slideRels: [
-        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>',
+        `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="${layoutTarget}"/>`,
       ],
       animatedTargets: new Set(slide.animations.map((a) => a.targetId)),
       animationTargets: new Map<string, ResolvedAnimationTarget>(),
@@ -1235,8 +1488,71 @@ export function renderPptxWithDiagnostics(
       },
     };
 
+    const extraShapes: string[] = [];
+    if (
+      !onContentLayout &&
+      slide.chrome &&
+      (slide.chrome.header || slide.chrome.footer || slide.chrome.logo)
+    ) {
+      let slideLogoRelId: string | undefined;
+      if (slide.chrome.logo) {
+        const entry = ensureLogoMedia();
+        if (entry) {
+          slideLogoRelId = ctx.allocSlideRelId();
+          ctx.slideRels.push(
+            `<Relationship Id="${slideLogoRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${entry.fileName}"/>`,
+          );
+        }
+      }
+      extraShapes.push(
+        ...buildChromeShapesXml(
+          deck,
+          slide.chrome,
+          rasterLogoAsset,
+          slideLogoRelId,
+          () => ctx.allocShapeId(),
+          nextFieldId,
+        ),
+      );
+    }
+
+    let progressOverlayXml = "";
+    if (slide.chrome?.progress) {
+      const progressRatio = (i + 1) / totalSlides;
+      const barW = theme.slideSize.widthIn * progressRatio;
+      const barY = theme.slideSize.heightIn - CHROME_PROGRESS_HEIGHT_IN;
+      const barX = slide.dir === "rtl" ? theme.slideSize.widthIn - barW : 0;
+      if (!onContentLayout) {
+        extraShapes.push(
+          rectShapeXml({
+            id: ctx.allocShapeId(),
+            name: "ProgressTrack",
+            xIn: 0,
+            yIn: barY,
+            wIn: theme.slideSize.widthIn,
+            hIn: CHROME_PROGRESS_HEIGHT_IN,
+            fill: theme.colors.border,
+            paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
+          }),
+        );
+      }
+      progressOverlayXml = rectShapeXml({
+        id: ctx.allocShapeId(),
+        name: "ProgressBarFill",
+        xIn: barX,
+        yIn: barY,
+        wIn: barW,
+        hIn: CHROME_PROGRESS_HEIGHT_IN,
+        fill: theme.colors.primary,
+        paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
+      });
+    }
+
     const accent = accentPalette[i % accentPalette.length] ?? theme.colors.primary;
-    addXml(`ppt/slides/slide${slideNum}.xml`, buildSlideXml(slide, ctx, accent));
+    addXml(
+      `ppt/slides/slide${slideNum}.xml`,
+      buildSlideXml(slide, ctx, accent, extraShapes, progressOverlayXml),
+    );
 
     if (slide.notes && slide.notes.trim().length > 0) {
       const notesNum = nextNotesIdx;
@@ -1264,6 +1580,53 @@ export function renderPptxWithDiagnostics(
     );
   }
 
+  // Build Slide Layout 2 (Content with Chrome) only when configured, keeping lean decks byte-identical.
+  const layout2Rels: string[] = [
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/>',
+  ];
+  let layout2ShapesXml = "";
+  if (needsContentLayout) {
+    let layoutShapeId = 2;
+    const allocLayoutId = (): number => {
+      const id = layoutShapeId;
+      layoutShapeId += 1;
+      return id;
+    };
+    let layoutLogoRelId: string | undefined;
+    if (fullChrome.logo) {
+      const entry = ensureLogoMedia();
+      if (entry) {
+        layoutLogoRelId = "rId2";
+        layout2Rels.push(
+          `<Relationship Id="${layoutLogoRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${entry.fileName}"/>`,
+        );
+      }
+    }
+    const shapes = buildChromeShapesXml(
+      deck,
+      fullChrome,
+      rasterLogoAsset,
+      layoutLogoRelId,
+      allocLayoutId,
+      nextFieldId,
+    );
+    if (fullChrome.progress) {
+      shapes.push(
+        rectShapeXml({
+          id: allocLayoutId(),
+          name: "ProgressTrack",
+          xIn: 0,
+          yIn: theme.slideSize.heightIn - CHROME_PROGRESS_HEIGHT_IN,
+          wIn: theme.slideSize.widthIn,
+          hIn: CHROME_PROGRESS_HEIGHT_IN,
+          fill: theme.colors.border,
+          paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
+        }),
+      );
+    }
+    layout2ShapesXml = shapes.join("");
+  }
+
   // Register media files and Content_Types defaults.
   const mediaDefaults = new Map<string, string>();
   for (const media of mediaEntries) {
@@ -1283,6 +1646,9 @@ export function renderPptxWithDiagnostics(
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([ext, mime]) => `<Default Extension="${ext}" ContentType="${mime}"/>`)
     .join("");
+  const layout2Override = needsContentLayout
+    ? `<Override PartName="/ppt/slideLayouts/slideLayout2.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>`
+    : "";
 
   addXml(
     "[Content_Types].xml",
@@ -1292,6 +1658,7 @@ export function renderPptxWithDiagnostics(
       `<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>` +
       `<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>` +
       `<Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>` +
+      `${layout2Override}` +
       `<Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>` +
       `<Override PartName="/ppt/presProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presProps+xml"/>` +
       `<Override PartName="/ppt/viewProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.viewProps+xml"/>` +
@@ -1340,13 +1707,20 @@ export function renderPptxWithDiagnostics(
     `${XML_HEADER}<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>`,
   );
   addXml("ppt/theme/theme1.xml", buildThemeXml(theme));
+  const masterLayoutIds = needsContentLayout
+    ? '<p:sldLayoutId id="2147483649" r:id="rId1"/><p:sldLayoutId id="2147483650" r:id="rId3"/>'
+    : '<p:sldLayoutId id="2147483649" r:id="rId1"/>';
+  const masterLayoutRel2 = needsContentLayout
+    ? '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout2.xml"/>'
+    : "";
+
   addXml(
     "ppt/slideMasters/slideMaster1.xml",
-    `${XML_HEADER}<p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle/><p:bodyStyle/><p:otherStyle/></p:txStyles></p:sldMaster>`,
+    `${XML_HEADER}<p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst>${masterLayoutIds}</p:sldLayoutIdLst><p:txStyles><p:titleStyle/><p:bodyStyle/><p:otherStyle/></p:txStyles></p:sldMaster>`,
   );
   addXml(
     "ppt/slideMasters/_rels/slideMaster1.xml.rels",
-    `${XML_HEADER}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/></Relationships>`,
+    `${XML_HEADER}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/>${masterLayoutRel2}</Relationships>`,
   );
   addXml(
     "ppt/slideLayouts/slideLayout1.xml",
@@ -1356,6 +1730,16 @@ export function renderPptxWithDiagnostics(
     "ppt/slideLayouts/_rels/slideLayout1.xml.rels",
     `${XML_HEADER}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/></Relationships>`,
   );
+  if (needsContentLayout) {
+    addXml(
+      "ppt/slideLayouts/slideLayout2.xml",
+      `${XML_HEADER}<p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="obj" preserve="1"><p:cSld name="Content with Chrome"><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>${layout2ShapesXml}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`,
+    );
+    addXml(
+      "ppt/slideLayouts/_rels/slideLayout2.xml.rels",
+      `${XML_HEADER}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${layout2Rels.join("")}</Relationships>`,
+    );
+  }
 
   // Sort keys strictly for deterministic ZIP bytes across runs and platforms.
   const ordered: Record<string, Uint8Array> = {};

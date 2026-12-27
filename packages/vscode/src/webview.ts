@@ -1,5 +1,5 @@
 import { applyBidiToDeck } from "@negar/bidi";
-import { collectLocalImageAssets, createOsIncludeResolver } from "@negar/cli";
+import { collectLocalImageAssets, collectLogoAsset, createOsIncludeResolver } from "@negar/cli";
 import {
   type Diagnostic,
   extractFrontmatter,
@@ -203,6 +203,17 @@ export async function renderLivePreviewHtml(
   const assets = opts.rootDir
     ? collectLocalImageAssets(parsed.slides, opts.rootDir, diagnostics)
     : [];
+  if (opts.rootDir) {
+    const logoAsset = collectLogoAsset(
+      parsed.metadata.logo,
+      opts.rootDir,
+      diagnostics,
+      opts.fileName,
+    );
+    if (logoAsset) {
+      assets.push(logoAsset);
+    }
+  }
   const bidi = applyBidiToDeck(parsed);
   let ir = layoutDeck(bidi, { theme, assets });
   const allDiags = [...ir.diagnostics, ...diagnostics];

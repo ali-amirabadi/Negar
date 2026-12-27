@@ -30,6 +30,7 @@ import type {
   MathElement,
   Paragraph,
   ResolvedDirection,
+  SlideChrome,
   SlideElement,
   SlideLayoutType,
   SlideTransition,
@@ -71,6 +72,7 @@ export interface ParsedSlide {
   readonly transition?: SlideTransition;
   readonly notes?: string;
   readonly columnRatios?: number[];
+  readonly chrome?: Partial<SlideChrome>;
   readonly elements: SlideElement[];
   readonly columnElements?: SlideElement[][];
   readonly animations: AnimationStep[];
@@ -652,21 +654,28 @@ function convertPhrasing(
   return mergeAdjacentPlainSpans(spans);
 }
 
-type AttrFeature = "animation" | "dir" | "layout" | "transition" | "highlight";
+type AttrFeature = "animation" | "dir" | "layout" | "transition" | "highlight" | "chrome";
 type AttrContext =
   "heading" | "paragraph" | "image" | "list-item" | "code" | "math" | "table" | "slide";
 
 const KNOWN_CLASSES = new Set(["title-slide"]);
 const ANIM_MODIFIER_KEYS = new Set(["after", "delay", "duration"]);
+const CHROME_KEYS = new Set(["chrome", "header", "footer", "logo", "progress"]);
 
-const HEADING_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir", "layout", "transition"]);
+const HEADING_SUPPORTED_ATTRS = new Set<AttrFeature>([
+  "animation",
+  "dir",
+  "layout",
+  "transition",
+  "chrome",
+]);
 const PARAGRAPH_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
 const LIST_ITEM_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
 const IMAGE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation"]);
 const CODE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "highlight"]);
 const MATH_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation"]);
 const TABLE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
-const SLIDE_SUPPORTED_ATTRS = new Set<AttrFeature>(["dir", "layout", "transition"]);
+const SLIDE_SUPPORTED_ATTRS = new Set<AttrFeature>(["dir", "layout", "transition", "chrome"]);
 
 function warnUnsupportedAttrs(
   attrs: ParsedAttrs,
@@ -708,6 +717,15 @@ function warnUnsupportedAttrs(
         `Unknown attribute flag '${flag}' on ${context}.`,
         `Supported flags: ${[...KNOWN_ATTR_FLAGS].join(", ")}.`,
       );
+      continue;
+    }
+    if (flag === "no-chrome") {
+      if (!supported.has("chrome")) {
+        pushWarn(
+          `Flag 'no-chrome' is only supported on slide headings or standalone slide attributes (not ${context}).`,
+          "Move 'no-chrome' to the slide heading or a standalone '{no-chrome}' line.",
+        );
+      }
       continue;
     }
     if (!supported.has("animation")) {
@@ -766,6 +784,14 @@ function warnUnsupportedAttrs(
       `Attribute 'highlight' is only supported on fenced code blocks (not ${context}).`,
       "Remove 'highlight=' or move it to a code fence header.",
     );
+  }
+  for (const chromeKey of CHROME_KEYS) {
+    if (attrs.entries[chromeKey] !== undefined && !supported.has("chrome")) {
+      pushWarn(
+        `Attribute '${chromeKey}' is only supported on slide headings or standalone slide attributes (not ${context}).`,
+        `Move '${chromeKey}=...' to the slide heading or a standalone attribute line.`,
+      );
+    }
   }
 }
 
@@ -942,6 +968,7 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
     let slideTransition: SlideTransition | undefined = frontmatter.metadata.transition;
     let explicitLayout: SlideLayoutType | undefined;
     let columnRatios: number[] | undefined;
+    let slideChrome: Partial<SlideChrome> | undefined;
 
     const recordAnimation = (targetId: string, spec: ElementAnimationSpec | undefined): void => {
       if (!spec) {
@@ -1045,6 +1072,9 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
             if (attrs?.dir && attrs.dir !== "auto") {
               slideDir = attrs.dir;
             }
+            if (attrs?.chromeOverride) {
+              slideChrome = { ...(slideChrome ?? {}), ...attrs.chromeOverride };
+            }
             const id = makeId("heading");
             const el: HeadingElement = {
               id,
@@ -1147,7 +1177,8 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
                 (isAdjacentToTable ||
                   (attrs.animation !== undefined &&
                     attrs.transition === undefined &&
-                    attrs.layout === undefined));
+                    attrs.layout === undefined &&
+                    attrs.chromeOverride === undefined));
               if (attachToTable && prev?.kind === "table") {
                 warnUnsupportedAttrs(attrs, TABLE_SUPPORTED_ATTRS, "table", loc, diagnostics);
                 const updatedTable: TableElement = {
@@ -1168,6 +1199,9 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
               }
               if (attrs.dir && attrs.dir !== "auto") {
                 slideDir = attrs.dir;
+              }
+              if (attrs.chromeOverride) {
+                slideChrome = { ...(slideChrome ?? {}), ...attrs.chromeOverride };
               }
               break;
             }
@@ -1420,6 +1454,7 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
       ...(slideTransition ? { transition: slideTransition } : {}),
       ...(notes.length > 0 ? { notes } : {}),
       ...(columnRatios ? { columnRatios } : {}),
+      ...(slideChrome ? { chrome: slideChrome } : {}),
       ...(columnElements.length > 0 ? { columnElements } : {}),
     };
     return parsedSlide;

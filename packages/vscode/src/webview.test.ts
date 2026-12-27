@@ -141,5 +141,24 @@ not a break
     expect(typo.html).toContain("۷ دی ۱۴۰۵");
     expect(typo.html).toContain("تیم نگار");
     expect(typo.html).toContain("اسلاید ۱ از ۱");
+
+    // P2-3: header, footer, local PNG logo, and RTL/LTR progress bar inside live preview.
+    const chromePreview = await renderLivePreviewHtml(
+      "---\nheader: درس\nfooter: اسلاید {{slide}}/{{total}}\nlogo: ./examples/assets/mock-logo.png\nprogressBar: true\ndigits: persian\n---\n\n# عنوان {.title-slide}\n\n---\n\n## دوم\n\n---\n\n## سوم {dir=ltr}\n",
+      {
+        fileName: "chrome.md",
+        rootDir: process.cwd(),
+        nonce: "n8",
+        highlight: false,
+      },
+    );
+    expect(chromePreview.hasErrors).toBe(false);
+    expect(chromePreview.html).toContain("negar-header");
+    expect(chromePreview.html).toContain("negar-footer");
+    expect(chromePreview.html).toContain("data:image/png;base64,");
+    expect(chromePreview.html).toContain('data-dir="rtl"');
+    expect(chromePreview.html).toContain('data-dir="ltr"');
+    expect(chromePreview.html).toContain("right:0;width:66.67%");
+    expect(chromePreview.html).toContain("left:0;width:100.00%");
   });
 });

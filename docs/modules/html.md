@@ -27,6 +27,7 @@ const html = renderHtml(ir);
 ## Design Notes
 
 - **Completely offline:** inlines all CSS, runtime navigation script, JSON deck schedule/notes, and base64 `data:` image URIs (validated against `image/*` MIME types). Emits zero `<link>`, `<script src>`, or external `http(s)` asset requests.
+- **Slide chrome & progress bar (`P2-3`):** renders `header`, `footer` (expanding `{{title}}`/`{{author}}`/`{{date}}`/`{{slide}}`/`{{total}}` with `digits` policy and BiDi isolates), base64 PNG/SVG `logo`, and bottom progress bar (`right: 0` growing right-to-left on RTL slides, `left: 0` on LTR slides), honoring title-slide default hiding and per-slide overrides (`{chrome=false}`, `{no-chrome}`, `{header=false}`, etc.).
 - **ADR-0002 BiDi isolates:** unlike PPTX, HTML retains Unicode `LRI`/`RLI` + `PDI` isolates via `wrapHtmlIsolates` from `@negar/bidi` so mixed Persian/English prose, inline code, and Persian inline code comments render accurately.
 - **PPTX animation parity (`src/schedule.ts`):**
   - `click` begins a new click group at `delayMs`.

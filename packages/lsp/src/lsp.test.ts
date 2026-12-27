@@ -173,6 +173,21 @@ $$
     expect(varItems.find((i) => i.label === "{{slide}}")?.insertText).toBe("slide}}");
     const varClosed = getCompletions("اسلاید {{}}", { line: 0, character: 9 });
     expect(varClosed.find((i) => i.label === "{{slide}}")?.insertText).toBe("slide");
+    expect(
+      getCompletions("---\nprogressBar: \n---", { line: 1, character: 13 }).map((i) => i.label),
+    ).toEqual(["true", "false"]);
+    writeFileSync(join(root, "fake-logo.png"), "png", "utf8");
+    expect(
+      getCompletions('---\nlogo: "./\n---', { line: 1, character: 9 }, { rootDir: root }).map(
+        (i) => i.label,
+      ),
+    ).toEqual(["./fake-logo.png"]);
+    expect(getCompletions("x {", { line: 0, character: 3 }).map((i) => i.label)).toContain(
+      "no-chrome",
+    );
+    expect(getCompletions("x {", { line: 0, character: 3 }).map((i) => i.label)).toContain(
+      "chrome",
+    );
     expect(getCompletions("x {layout=", { line: 0, character: 10 }).map((i) => i.label)).toContain(
       "two-column",
     );
