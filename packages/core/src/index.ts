@@ -93,6 +93,56 @@ export {
   validateDeckIR,
 } from "./ir.ts";
 export {
+  type ParsedAttrs,
+  parseAttrs,
+  type StripAttrsResult,
+  stripTrailingAttrs,
+} from "./parser/attrs.ts";
+export {
+  parseDirectiveBlocks,
+  type RawSlide,
+  type SlideSegment,
+  splitSlides,
+} from "./parser/blocks.ts";
+export { buildCodeLines } from "./parser/code-lines.ts";
+export {
+  DEFAULT_TRANSITION_DURATION_MS,
+  defaultMetadata,
+  extractFrontmatter,
+  type FrontmatterResult,
+  parseTransitionString,
+} from "./parser/frontmatter.ts";
+export {
+  DEFAULT_MAX_INCLUDE_DEPTH,
+  type ExpandIncludesOptions,
+  type ExpandIncludesResult,
+  expandIncludes,
+} from "./parser/include.ts";
+export {
+  type ParseDeckOptions,
+  type ParsedDeck,
+  type ParsedSlide,
+  parseDeck,
+} from "./parser/parse-deck.ts";
+export {
+  type IncludeResolver,
+  isSafeCanonicalPath,
+  type PathCheckResult,
+  sanitizeHref,
+  validateRelativePath,
+} from "./parser/security.ts";
+export {
+  type FenceState,
+  isFenceClose,
+  isSlideSeparator,
+  lineLocation,
+  mapMdastLocation,
+  matchFenceOpen,
+  type NodePosition,
+  type SourceLine,
+  toSourceLines,
+} from "./parser/source-lines.ts";
+export {
   type AspectRatio,
   AspectRatioSchema,
   type CodePalette,
