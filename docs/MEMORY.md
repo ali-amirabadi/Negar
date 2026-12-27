@@ -1,50 +1,52 @@
 # Project Memory
 
 ## Current state
-- Phase: Step 0 (repository setup planning). No `.git` directory locally; no product code written.
-- Remote `https://github.com/ali-amirabadi/Negar.git` checked via `git ls-remote`: reachable and empty (exit 0, no refs).
-- Docs reviewed: `AGENTS.md`, `Project-Description.md`, `BRAND.md`, `docs/IMPLEMENTATION.md`, `docs/GIT_WORKFLOW.md`, `docs/DEPLOYMENT.md`, `docs/MEMORY.md`, `.github/pull_request_template.md`, `.editorconfig`, `.gitattributes`, `.gitignore`, and all 5 reference JPEGs in `Logo/`.
-- Environment snapshot: Windows, Git `2.56.0.windows.3`, Node `v24.22.1`, npm `11.19.1`, Corepack `0.36.0` (resolved pnpm `12.31.0`), Python `3.14.7`, `.NET` and `rustc`/`cargo` present, Microsoft PowerPoint `16.0.20625.20254` installed, LibreOffice not installed, `gh` CLI not installed.
-- PowerShell execution policy is `Undefined` (blocks `.ps1` shims; use `npm.cmd`/`pnpm.cmd` unless owner adjusts policy).
-- Font check: `Vazirmatn Medium (TrueType)` is already installed on this machine (false-positive risk for font-embedding tests).
+- Phase: Step 0 complete (pending owner review and approval to start Phase 0). No product code yet.
+- Repository initialized locally and pushed to `https://github.com/ali-amirabadi/Negar.git` (private, Git `sha256` object format).
+- Original Persian source docs (`Project-Description.md`, `BRAND.fa.md`) are kept locally outside Git via `.git/info/exclude` and were never committed.
+- Branches: `main` holds the initial baseline commit only (`2698063`); `develop` integrates Step 0 via PRs:
+  - PR #1 (`ci/repo-github-setup`, merged): `.github/` issue templates, Dependabot (`github-actions`), CODEOWNERS, cross-platform CI hygiene workflow (`actions/checkout v7.0.1` SHA-pinned, Ubuntu/Windows/macOS).
+  - PR #2 (`chore/repo-community-files`, merged): MIT `LICENSE`, `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `.gitattributes`/`.gitignore` updates.
+  - PR #3 (`docs/repo-translate-specs`, Step 0 docs): `docs/SPEC.md`, English `BRAND.md`, aligned `docs/IMPLEMENTATION.md`, `README.md` doc links, and this memory update.
+- Environment: Windows, Git `2.56.0.windows.3`, `gh` `2.108.0` (authenticated), Node `v24.22.1`, npm `11.19.1`, Corepack `0.36.0` (pnpm `12.31.0`), Python `3.14.7`, `.NET`, `rustc`/`cargo`, Microsoft PowerPoint `16.0.20625.20254`, no LibreOffice.
+- PowerShell execution policy left untouched (`Undefined`); always use `npm.cmd` and `pnpm.cmd`.
+- Local font warning: `Vazirmatn Medium (TrueType)` is already installed on this machine (false-positive risk during font-embedding verification).
+
+## Owner decisions locked in (2026-12-27)
+1. License: MIT, copyright 2026 Ali Amirabadizadeh.
+2. Git identity and `gh` configured by owner (verified before first commit; never store email/tokens in repo or memory).
+3. Keep PowerShell execution policy unchanged; use `npm.cmd` / `pnpm.cmd`.
+4. Phase order follows `docs/IMPLEMENTATION.md`. Font embedding in Phase 0 is a time-boxed experiment (must not block Phase 0); promote to Phase 1 only if it succeeds. LaTeX math and PDF move to Phase 2.
+5. Keep Phase 1 lean: extra v1 items from original spec (header/footer/logo, progress bar, TOC, extra layouts, guillemet normalization) moved to Phase 2.
+6. Normalization runs on `Deck IR` only; `.md` files modified only via `negar lint --fix`; code, math, and URLs never touched.
+7. Primary PowerPoint target: Windows desktop PowerPoint. Secondary: PowerPoint Web. Others later.
+8. Changesets starts in Phase 1; CodeQL activates after TypeScript source lands.
+9. Vector SVG brand assets created before Phase 2; npm/marketplace name finalized before first publish.
+10. Math rendering engine decided via ADR before Phase 2.
+11. Collecting 20 sample slides and 5 student/TA interviews is owner-led and does not block Phase 0.
 
 ## Next step
-- Wait for owner approval of:
-  1. Prerequisites (real git email, license confirmation, `gh` CLI setup or manual PR flow).
-  2. Document conflict resolutions and ambiguities reported in review.
-  3. Step 0 tasks (S0-1 through S0-6) and Phase 0 feasibility plan (P0-1 through P0-8).
-- After approval, begin Step 0 task S0-1 (`git init`, remote setup, identity verification).
+- Stop at end of Step 0 and wait for owner approval to begin Phase 0 (`spikes/`).
+- Once approved, start Phase 0 task P0-1 (download official Vazirmatn TTFs + verify `OFL.txt` / `OS/2.fsType`, check JetBrains Mono) and isolated `spikes/` setup.
 
 ## Unverified (needs owner check)
-- PowerPoint opening/rendering/animation tests not yet performed (Phase 0).
-- Package/name availability (`negar` and npm scope, GitHub org, VS Code Marketplace) not yet authoritatively verified; `@1irani/negar` exists on npm.
-- Exact Vazirmatn release/license/OS2 `fsType` and JetBrains Mono files not yet downloaded or audited.
+- PowerPoint opening/rendering/animation tests not yet run (Phase 0).
+- Repository is currently private on GitHub Free, so branch protection / rulesets return HTTP 403 until made public or upgraded to GitHub Pro (owner action).
+- Final npm/GitHub/Marketplace name availability (`negar` vs scoped; `@1irani/negar` already exists on npm) must be checked before first publish.
+- Vazirmatn and JetBrains Mono files/licenses not yet downloaded or audited.
 
-## Open questions
-- License: confirm MIT and copyright holder/year for `LICENSE`.
-- Git identity: global `user.name` is set, but global `user.email` is a placeholder (`YOUR_GITHUB_EMAIL`). Needs owner's real email (or GitHub noreply email) before first commit.
-- `gh` CLI: install and authenticate, or use push + GitHub web UI PR workflow?
-- Resolve doc conflicts:
-  - Font embedding priority (`SPEC` v1 vs later vs `IMPLEMENTATION.md` Phase 0 best-effort).
-  - LaTeX math and PDF priority (`SPEC` v1 vs `IMPLEMENTATION.md` Phase 2).
-  - Dual math engines (`KaTeX` for HTML + `MathJax SVG` for PPTX) vs unified rendering.
-  - Scope of Phase 1 Persian transforms (`ی`/`ک`, `<< >>` → `«»`, half-space) — compile-time IR only vs opt-in `--fix`.
-  - Phase 1 feature deltas (`SPEC` v1 items like progress bar, header/footer, TOC, extra layouts vs leaner `IMPLEMENTATION.md` Phase 1 list).
-  - Approval to delete `Project-Description.md` and Persian `BRAND.md` after English translation review.
-  - Timing of SVG vector logo creation (end of Step 0 vs later) and npm scope choice.
-  - Confirm PowerPoint versions treated as compatibility targets (desktop Windows 16.x, macOS, Web, LibreOffice, Google Slides).
-
-## Key risks noted
-- PPTX BiDi/shaping quirks: verify `LRI`/`PDI` (U+2066-2069) vs `LRM` (U+200E) in PowerPoint, plus `a:cs`, `lang="fa-IR"`, RTL bullets, and Persian comments in LTR code blocks.
-- PptxGenJS does not natively author `p:timing` animations or `p:transition`; invalid timing XML triggers PowerPoint Repair dialogs.
-- Font embedding (`p:embeddedFontLst` + EOT `.fntdata`) risks broken Arabic shaping if subsetting strips GSUB/GPOS tables, and local Vazirmatn install risks false-positive verification.
-- Cross-platform OOXML validation and deterministic ZIP snapshots needed for Ubuntu/Windows/macOS CI.
-- CodeQL workflow should wait until JS/TS source exists; Changesets starts with Phase 1 monorepo.
+## Open issues / risks
+- GitHub Free private repo blocks rulesets/branch protection (HTTP 403).
+- PPTX BiDi/shaping (`FSI`/`LRI`+`PDI` vs `LRM`, `a:cs`, `lang="fa-IR"`, RTL bullets, Persian comments in LTR code) must be empirically tested in Windows PowerPoint.
+- PptxGenJS lacks native `p:timing` and `p:transition`; Phase 0 compares post-processing vs direct OOXML writer (`fflate`).
+- Font embedding (`p:embeddedFontLst` + EOT `.fntdata`) risks broken Arabic shaping if subsetting strips `GSUB`/`GPOS`, plus false positives from locally installed `Vazirmatn Medium`.
+- Repository uses `sha256` Git object format (requires Git 2.30+ and `actions/checkout` v6.0.3+; currently pinned to `v7.0.1`).
 
 ## Lessons learned
-- `AGENTS.md` forbids inventing git identity and writing personal data into `MEMORY.md`.
-- Always check locally installed fonts before claiming embedded-font tests pass.
-- Windows PowerShell execution policy can block `npm`/`pnpm` `.ps1` shims; invoke `.cmd` or document policy option.
+- Always verify remote `object-format` capability when initializing an empty GitHub repo; this remote uses `sha256`.
+- In PowerShell, never pass Markdown backticks inside double-quoted here-strings (`@"..."@`); use single-quoted here-strings (`@'...'@`) and `--body-file`.
+- Keep original Persian files out of Git via `.git/info/exclude` before the first commit so they never enter history.
 
 ## Session log (newest first, keep short)
-- 2026-12-27: Initial audit completed (all docs, `Logo/` refs, environment, empty remote, conflicts/risks, Step 0 + Phase 0 plan). Awaiting owner approval; no product code or git init yet.
+- 2026-12-27: Completed Step 0 — initialized `sha256` Git repo with local exclusions for Persian originals, pushed baseline `main` and `develop`, merged PR #1 (`.github/` + 3-OS CI) and PR #2 (MIT license + community files), opened PR #3 (`docs/SPEC.md`, English `BRAND.md`, aligned `docs/IMPLEMENTATION.md`, memory). Awaiting owner approval for Phase 0.
+- 2026-12-27: Initial audit of docs, `Logo/` refs, environment, empty remote, conflicts/risks, and Step 0 + Phase 0 plan.

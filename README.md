@@ -55,9 +55,9 @@ Typography: **Vazirmatn** (Persian & UI), **Sora** (Latin brand name), **JetBrai
 
 ## Documentation
 
-- Product specification: `docs/SPEC.md`
+- Product specification: [docs/SPEC.md](docs/SPEC.md)
 - Implementation order & stack: [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md)
-- Visual identity: `BRAND.md`
+- Visual identity: [BRAND.md](BRAND.md)
 - Git workflow & commits: [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md)
 - CI/CD & release checklist: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
 - Project memory: [docs/MEMORY.md](docs/MEMORY.md)
