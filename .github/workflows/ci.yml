@@ -41,7 +41,7 @@ jobs:
 
   hygiene-macos:
     name: Hygiene (macos-latest)
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' || github.base_ref == 'main' || startsWith(github.head_ref, 'release/')
     runs-on: macos-latest
     timeout-minutes: 5
 
@@ -100,7 +100,7 @@ jobs:
 
   checks-macos:
     name: Checks (macos-latest)
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' || github.base_ref == 'main' || startsWith(github.head_ref, 'release/')
     runs-on: macos-latest
     timeout-minutes: 15
 

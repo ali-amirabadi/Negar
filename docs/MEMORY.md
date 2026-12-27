@@ -1,11 +1,11 @@
 # Project Memory
 
 ## Current state
-- Phase: **Phase 1 complete on `develop`** (P1-1..P1-11 done; awaiting owner approval before Phase 2, merge to `main`, release, or publish).
+- Phase: **Releasing `v0.1.0`** (`release/0.1.0` -> `main`, tag `v0.1.0`, GitHub Release, merge back to `develop`). **Owner confirmed real course presentation worked in PPTX (both `negar-light` and `negar-dark`) and offline HTML.** No npm or Marketplace publish in `v0.1.0`.
 - Repository: `https://github.com/ali-amirabadi/Negar.git` (public, Git `sha1`, migrated from `Negar-old` with owner's GitHub noreply email).
 - Original Persian source docs (`Project-Description.md`, `BRAND.fa.md`) remain local-only in `.git/info/exclude` (never committed). `spikes/out/powerpoint-reference.pptx` remains local-only/gitignored (never commit raw).
-- Merged PRs on `develop`: PR #1–#25 (Step 0, Phase 0 spikes/ADRs, P1-1..P1-10, Stop #1 parser fixes, ≥85% CI coverage gate on `core`/`bidi`). **`stop2-sample.pptx` and `stop3-sample.pptx` verified by owner in Windows PowerPoint.**
-- Current task: **P1-11** (`docs/examples-quickstart`) — `README.md` quickstart, `examples/mergesort-lecture.md`, `examples/README.md`, and fresh `git clone` verification from GitHub `develop`.
+- Merged PRs on `develop`: PR #1–#26 (Step 0, Phase 0 spikes/ADRs, P1-1..P1-11, Stop #1 parser fixes, ≥85% CI coverage gate on `core`/`bidi`).
+- Current task: `release/0.1.0` — versioned all 6 workspace packages to `0.1.0` via Changesets, updated `CHANGELOG.md`/`README.md`/CLI dynamic version, enabled macOS CI on release/`main` PRs.
 - Environment: Windows, Git `2.56.0.windows.3`, `gh` at `C:\Program Files\GitHub CLI\gh.exe`, Node `v24.22.1`, pnpm `12.31.0` (`pnpm.cmd`), PowerPoint `16.0.20625.20254`, no LibreOffice. `Vazirmatn Medium` is installed locally; `JetBrains Mono` is **not** installed locally.
 
 ## Locked decisions & verified findings
@@ -22,7 +22,7 @@
 - Owner Phase 1 directives: 3 stops (P1-3, P1-6, P1-7); P1-6 writes explicit installed Windows code font + matching comment offset math until `JetBrains Mono` embedding is verified; **P1-6 must handle & test Tab (`\t`) and Persian text inside string literals *before* an inline comment** (offset shift); **P1-7 must map `fade-up` (directional `fade-*`) to PowerPoint Float In (not plain Fade)**; IR `from` = entry origin, syntax suffix = motion direction; test code+comment grouping with animations; migrate spike code cleanly with tests; module doc + concise Persian decision notes per task.
 
 ## Next step
-- Stop at **Phase 1 Exit Gate** after P1-11 merges and fresh-clone test passes. Wait for owner confirmation before merging into `main`, publishing/releasing, or starting **Phase 2**.
+- Merge `release/0.1.0` into `main` after all 3 OS CI matrices + CodeQL + E2E pass, tag `v0.1.0`, create GitHub Release, merge `main` back into `develop`, then present the **Phase 2 plan** and wait for owner approval.
 
 ## Unverified (needs owner check)
 - **Font embedding (`spike-font-embed.pptx`):** **unverified** on a clean machine without any local `Vazirmatn` installed (`Vazirmatn Medium` is installed here). Also optionally test embedding `JetBrains Mono` for code blocks.
@@ -36,7 +36,8 @@
 - Measure actual `hmtx` advance widths of OS fallback fonts before trusting monospace offset math.
 
 ## Session log (newest first, keep short)
-- 2026-12-27: Merged PR #25 (P1-10 `@negar/cli`). Completed P1-11 (`README.md` quickstart, `examples/mergesort-lecture.md`, `examples/README.md`).
+- 2026-12-27: Owner confirmed real course presentation in PPTX (both themes) and HTML; approved `v0.1.0` GitHub Release (no npm/Marketplace). Created `release/0.1.0` and bumped all packages to `0.1.0`.
+- 2026-12-27: Merged PR #26 (P1-11); verified fresh GitHub `develop` clone build (`mergesort-lecture.pptx` valid, offline HTML OK).
 - 2026-12-27: Merged PR #24 (P1-9 `@negar/themes` light/dark). Implemented P1-10 (`@negar/cli` with sandboxed `@include`/images, `lint --fix`, `new`, `watch`, Windows space+Persian path tests).
 - 2026-12-27: Merged PR #23 (≥85% CI coverage gates on `core` and `bidi`). Implemented P1-9 (`@negar/themes` light/dark).
 - 2026-12-27: Merged PR #22 (P1-8 `@negar/html` + Playwright E2E). Enforced ≥85% per-glob coverage thresholds for `packages/core` and `packages/bidi` in `vitest.config.ts`.
