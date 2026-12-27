@@ -93,6 +93,17 @@ export {
   validateDeckIR,
 } from "./ir.ts";
 export {
+  type LayoutDeckOptions,
+  layoutDeck,
+} from "./layout/layout-deck.ts";
+export {
+  createHeuristicTextMeasurer,
+  type FontKind,
+  measureLineWidthIn,
+  type TextMeasurement,
+  type TextMeasurer,
+} from "./layout/measure.ts";
+export {
   type ParsedAttrs,
   parseAttrs,
   type StripAttrsResult,
