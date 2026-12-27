@@ -1,5 +1,11 @@
-import { segmentBidiRuns, wrapHtmlIsolates } from "@negar/bidi";
 import {
+  convertDigitsForRuns,
+  expandTemplateVars,
+  segmentBidiRuns,
+  wrapHtmlIsolates,
+} from "@negar/bidi";
+import {
+  CHROME_PROGRESS_HEIGHT_IN,
   type CodeElement,
   type DeckIR,
   type HeadingElement,
@@ -472,6 +478,11 @@ html,body{width:100%;height:100%;overflow:hidden;background:#09090f;color:var(--
 .negar-slide[data-transition="wipe"].is-entering{animation:trWipe var(--tr-dur,400ms) ease both}
 .negar-slide[data-transition="split"].is-entering{animation:trSplit var(--tr-dur,400ms) ease both}
 .negar-accent-bar{position:absolute;left:0;top:0;right:0;height:9px;z-index:100}
+.negar-header{position:absolute;top:${Math.round(0.14 * PX_PER_INCH)}px;height:${Math.round(0.34 * PX_PER_INCH)}px;display:flex;align-items:center;font-size:${ptToPx(10)}px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:90}
+.negar-logo{position:absolute;top:${Math.round(0.13 * PX_PER_INCH)}px;max-width:${Math.round(1.1 * PX_PER_INCH)}px;max-height:${Math.round(0.36 * PX_PER_INCH)}px;object-fit:contain;z-index:90}
+.negar-footer{position:absolute;bottom:${Math.round(0.2 * PX_PER_INCH)}px;height:${Math.round(0.34 * PX_PER_INCH)}px;display:flex;align-items:center;border-top:1px solid var(--border);font-size:${ptToPx(10)}px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:90}
+.negar-progress-track{position:absolute;left:0;right:0;bottom:0;height:${Math.round(CHROME_PROGRESS_HEIGHT_IN * PX_PER_INCH)}px;background:var(--border);z-index:95}
+.negar-progress-fill{position:absolute;top:0;bottom:0;background:var(--primary)}
 .negar-box{position:absolute;overflow:visible}
 .negar-heading{font-weight:800;line-height:1.25;color:var(--ink)}
 .negar-h1{font-size:${ptToPx(t.titleSizePt)}px}
@@ -804,6 +815,36 @@ export function renderHtml(deck: DeckIR, options: RenderHtmlOptions = {}): strin
   const schedules: ScheduledClickGroup[][] = [];
   const notes: string[] = [];
 
+  const usePersianDigits =
+    deck.metadata.digits === "persian" ||
+    (deck.metadata.digits === "auto" && deck.metadata.lang === "fa");
+  const totalSlides = Math.max(1, deck.slides.length);
+  const logoAsset = deck.metadata.logo?.trim()
+    ? (assetsById.get("deck-logo") ?? assetsByPath.get(deck.metadata.logo.trim()))
+    : undefined;
+  const logoDataUri =
+    logoAsset?.bytes && SAFE_IMAGE_MIME_RE.test(logoAsset.mimeType)
+      ? `data:${escapeHtml(logoAsset.mimeType)};base64,${bytesToBase64(logoAsset.bytes)}`
+      : undefined;
+  const isDeckRtl = deck.metadata.dir === "rtl";
+  const marginLpx = Math.round(theme.spacing.marginLeftIn * PX_PER_INCH);
+  const marginRpx = Math.round(theme.spacing.marginRightIn * PX_PER_INCH);
+  const logoReservePx = Math.round(1.26 * PX_PER_INCH);
+
+  const renderChromeText = (template: string, slideNum: number): string => {
+    const expanded = expandTemplateVars(template, {
+      ...(deck.metadata.title !== undefined ? { title: deck.metadata.title } : {}),
+      ...(deck.metadata.subtitle !== undefined ? { subtitle: deck.metadata.subtitle } : {}),
+      ...(deck.metadata.author !== undefined ? { author: deck.metadata.author } : {}),
+      ...(deck.metadata.date !== undefined ? { date: deck.metadata.date } : {}),
+      slide: slideNum,
+      total: totalSlides,
+    });
+    const baseLang = isDeckRtl ? "fa-IR" : "en-US";
+    const runs = convertDigitsForRuns(segmentBidiRuns(expanded, baseLang), deck.metadata.digits);
+    return escapeHtml(wrapHtmlIsolates(runs, baseLang));
+  };
+
   const slideSections = deck.slides.map((slide: SlideIR, i: number) => {
     const schedule = buildHtmlAnimationSchedule(slide.animations);
     schedules.push(schedule);
@@ -820,12 +861,36 @@ export function renderHtml(deck: DeckIR, options: RenderHtmlOptions = {}): strin
       )
       .join("");
 
+    let chromeHtml = "";
+    if (slide.chrome) {
+      const hasLogo = slide.chrome.logo && Boolean(logoDataUri);
+      if (hasLogo && logoDataUri) {
+        const logoPos = isDeckRtl ? `left:${marginLpx}px` : `right:${marginRpx}px`;
+        chromeHtml += `<img class="negar-logo" src="${logoDataUri}" alt="Logo" style="${logoPos}">`;
+      }
+      const headerText = deck.metadata.header?.trim();
+      if (slide.chrome.header && headerText) {
+        const hLeft = isDeckRtl ? marginLpx + (hasLogo ? logoReservePx : 0) : marginLpx;
+        const hRight = isDeckRtl ? marginRpx : marginRpx + (hasLogo ? logoReservePx : 0);
+        chromeHtml += `<div class="negar-header" dir="${deck.metadata.dir}" style="left:${hLeft}px;right:${hRight}px">${renderChromeText(headerText, i + 1)}</div>`;
+      }
+      const footerText = deck.metadata.footer?.trim();
+      if (slide.chrome.footer && footerText) {
+        chromeHtml += `<div class="negar-footer" dir="${deck.metadata.dir}" style="left:${marginLpx}px;right:${marginRpx}px">${renderChromeText(footerText, i + 1)}</div>`;
+      }
+      if (slide.chrome.progress) {
+        const pct = (((i + 1) / totalSlides) * 100).toFixed(2);
+        const fillAnchor = slide.dir === "rtl" ? "right:0" : "left:0";
+        chromeHtml += `<div class="negar-progress-track" data-dir="${slide.dir}"><div class="negar-progress-fill" style="${fillAnchor};width:${pct}%"></div></div>`;
+      }
+    }
+
     return (
       `<section class="negar-slide" data-index="${i}" dir="${slide.dir}" ` +
       `data-transition="${escapeHtml(trType)}" data-tr-dir="${escapeHtml(trDir)}" ` +
       `style="--tr-dur:${trDur}ms">` +
       `<div class="negar-accent-bar" style="background:${escapeHtml(accent)}"></div>` +
-      `${boxesHtml}</section>`
+      `${chromeHtml}${boxesHtml}</section>`
     );
   });
 
@@ -833,10 +898,6 @@ export function renderHtml(deck: DeckIR, options: RenderHtmlOptions = {}): strin
     slideSections.length > 0
       ? slideSections.join("")
       : `<section class="negar-slide is-active" data-index="0" dir="${deck.metadata.dir}"><div class="negar-box" style="left:60px;top:60px"><p class="negar-para">Empty deck</p></div></section>`;
-
-  const usePersianDigits =
-    deck.metadata.digits === "persian" ||
-    (deck.metadata.digits === "auto" && deck.metadata.lang === "fa");
   const initialSlide = Math.max(
     0,
     Math.min(Math.max(0, deck.slides.length - 1), options.initialSlide ?? 0),

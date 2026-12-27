@@ -1,18 +1,47 @@
 import { createDiagnostic, type Diagnostic } from "../diagnostics.ts";
 import type {
   DeckIR,
+  DeckMetadata,
   FontRef,
   LayoutBox,
   LayoutRect,
   LayoutZone,
   OverflowInfo,
   ResolvedAsset,
+  SlideChrome,
   SlideElement,
   SlideIR,
 } from "../ir.ts";
 import type { ParsedDeck, ParsedSlide } from "../parser/parse-deck.ts";
 import type { ThemeTokens } from "../theme.ts";
 import { createHeuristicTextMeasurer, type TextMeasurer } from "./measure.ts";
+
+/** Reserved vertical height for the top header/logo chrome band (in inches). */
+export const CHROME_HEADER_BAND_IN = 0.52;
+/** Reserved vertical height for the bottom footer chrome band (in inches). */
+export const CHROME_FOOTER_BAND_IN = 0.44;
+/** Height of the bottom progress bar (in inches). */
+export const CHROME_PROGRESS_HEIGHT_IN = 0.08;
+
+export function hasAnyDeckChrome(metadata: DeckMetadata): boolean {
+  return Boolean(
+    metadata.header?.trim() ||
+      metadata.footer?.trim() ||
+      metadata.logo?.trim() ||
+      metadata.progressBar === true,
+  );
+}
+
+export function resolveSlideChrome(slide: ParsedSlide, metadata: DeckMetadata): SlideChrome {
+  const defaultEnabled = slide.layout !== "title";
+  const ov = slide.chrome;
+  return {
+    header: Boolean(metadata.header?.trim()) && (ov?.header ?? defaultEnabled),
+    footer: Boolean(metadata.footer?.trim()) && (ov?.footer ?? defaultEnabled),
+    logo: Boolean(metadata.logo?.trim()) && (ov?.logo ?? defaultEnabled),
+    progress: metadata.progressBar === true && (ov?.progress ?? defaultEnabled),
+  };
+}
 
 export interface LayoutDeckOptions {
   readonly theme: ThemeTokens;
@@ -167,17 +196,32 @@ function stackElementsInRect(
 
 function layoutSlide(
   slide: ParsedSlide,
+  metadata: DeckMetadata,
   theme: ThemeTokens,
   measurer: TextMeasurer,
   diagnostics: Diagnostic[],
 ): SlideIR {
   const { widthIn, heightIn } = theme.slideSize;
   const { marginTopIn, marginRightIn, marginBottomIn, marginLeftIn, gapIn } = theme.spacing;
+  const includeChrome = hasAnyDeckChrome(metadata);
+  const chrome = includeChrome ? resolveSlideChrome(slide, metadata) : undefined;
+  const effectiveTopIn =
+    chrome && (chrome.header || chrome.logo)
+      ? Math.max(marginTopIn, CHROME_HEADER_BAND_IN + 0.2)
+      : marginTopIn;
+  const effectiveBottomIn = chrome?.footer
+    ? Math.max(
+        marginBottomIn,
+        CHROME_FOOTER_BAND_IN + (chrome.progress ? CHROME_PROGRESS_HEIGHT_IN + 0.1 : 0.1) + 0.18,
+      )
+    : chrome?.progress
+      ? Math.max(marginBottomIn, CHROME_PROGRESS_HEIGHT_IN + 0.18)
+      : marginBottomIn;
   const contentRect: LayoutRect = {
     x: marginLeftIn,
-    y: marginTopIn,
+    y: effectiveTopIn,
     w: Math.max(1, widthIn - marginLeftIn - marginRightIn),
-    h: Math.max(1, heightIn - marginTopIn - marginBottomIn),
+    h: Math.max(1, heightIn - effectiveTopIn - effectiveBottomIn),
   };
 
   const boxes: LayoutBox[] = [];
@@ -371,6 +415,7 @@ function layoutSlide(
     ...(slide.transition ? { transition: slide.transition } : {}),
     ...(slide.notes ? { notes: slide.notes } : {}),
     ...(slide.columnRatios ? { columnRatios: slide.columnRatios } : {}),
+    ...(chrome ? { chrome } : {}),
   };
 }
 
@@ -385,7 +430,7 @@ export function layoutDeck(deck: ParsedDeck, options: LayoutDeckOptions): DeckIR
   const diagnostics: Diagnostic[] = [...deck.diagnostics];
 
   const slides: SlideIR[] = deck.slides.map((slide) =>
-    layoutSlide(slide, theme, measurer, diagnostics),
+    layoutSlide(slide, deck.metadata, theme, measurer, diagnostics),
   );
 
   const fonts: FontRef[] = [

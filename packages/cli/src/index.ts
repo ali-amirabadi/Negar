@@ -1,5 +1,6 @@
 export {
   collectLocalImageAssets,
+  collectLogoAsset,
   createOsIncludeResolver,
   isPathInsideRoot,
 } from "./fs-sandbox.ts";

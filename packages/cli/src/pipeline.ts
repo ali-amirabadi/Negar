@@ -5,7 +5,11 @@ import { createDiagnostic, type Diagnostic, hasErrors, layoutDeck, parseDeck } f
 import { renderHtml } from "@negar/html";
 import { highlightDeckCode, renderPptxWithDiagnostics } from "@negar/pptx";
 import { DEFAULT_THEME_ID, getTheme, listThemes } from "@negar/themes";
-import { collectLocalImageAssets, createOsIncludeResolver } from "./fs-sandbox.ts";
+import {
+  collectLocalImageAssets,
+  collectLogoAsset,
+  createOsIncludeResolver,
+} from "./fs-sandbox.ts";
 import { fixArabicCharsOutsideProtected, lintZwnjOutsideProtected } from "./lint-fix.ts";
 import { exportPdfFromHtml, type PdfExporter } from "./pdf.ts";
 
@@ -131,6 +135,21 @@ export async function buildDeck(
   }
 
   const assets = collectLocalImageAssets(parsed.slides, rootDir, diagnostics);
+  const logoAsset = collectLogoAsset(parsed.metadata.logo, rootDir, diagnostics, entryFile);
+  if (logoAsset) {
+    assets.push(logoAsset);
+    if (logoAsset.mimeType === "image/svg+xml" && formats.includes("pptx")) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-ASSET-002",
+          "warning",
+          `SVG logo '${logoAsset.sourcePath}' renders in HTML/PDF/Preview, but PowerPoint requires a PNG/JPEG logo for reliable display.`,
+          { file: entryFile, line: 1, column: 1 },
+          "Supply a `.png` logo file in frontmatter `logo:` so PowerPoint displays it cleanly.",
+        ),
+      );
+    }
+  }
   const bidiDeck = applyBidiToDeck(parsed);
   let ir = layoutDeck(bidiDeck, { theme, assets });
 

@@ -5,6 +5,7 @@ import {
   type AnimationTrigger,
   type Direction,
   type ElementAnimationSpec,
+  type SlideChrome,
   type SlideLayoutType,
   SlideLayoutTypeSchema,
   type SlideTransition,
@@ -20,6 +21,7 @@ export interface ParsedAttrs {
   readonly dir?: Direction;
   readonly layout?: SlideLayoutType;
   readonly highlightLines?: number[];
+  readonly chromeOverride?: Partial<SlideChrome>;
 }
 
 export interface StripAttrsResult {
@@ -40,9 +42,14 @@ export const KNOWN_ATTR_KEYS = new Set([
   "layout",
   "transition",
   "highlight",
+  "chrome",
+  "header",
+  "footer",
+  "logo",
+  "progress",
 ]);
 
-export const KNOWN_ATTR_FLAGS = new Set(["click", "with"]);
+export const KNOWN_ATTR_FLAGS = new Set(["click", "with", "no-chrome"]);
 const KNOWN_CLASS_TOKEN_RE = /^\.[A-Za-z][A-Za-z0-9_-]*$/;
 
 function levenshtein(a: string, b: string): number {
@@ -74,7 +81,8 @@ function findClosestKeyword(token: string, candidates: ReadonlySet<string>): str
   let bestDist = 3;
   for (const candidate of candidates) {
     const dist = levenshtein(lower, candidate);
-    if (dist > 0 && dist < bestDist) {
+    const maxAllowed = lower.length <= 3 ? 1 : 2;
+    if (dist > 0 && dist <= maxAllowed && dist < bestDist) {
       bestDist = dist;
       best = candidate;
     }
@@ -672,6 +680,41 @@ export function parseAttrs(
     }
   }
 
+  let chromeOverride: Partial<SlideChrome> | undefined;
+  const setChromeField = (key: keyof SlideChrome, value: boolean): void => {
+    chromeOverride = { ...(chromeOverride ?? {}), [key]: value };
+  };
+  if (flags.includes("no-chrome")) {
+    chromeOverride = { header: false, footer: false, logo: false, progress: false };
+  }
+  const parseBoolKey = (key: string): boolean | undefined => {
+    const raw = entries[key];
+    if (raw === undefined) return undefined;
+    const lower = raw.toLowerCase();
+    if (lower === "true") return true;
+    if (lower === "false") return false;
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-PARSE-005",
+        "error",
+        `Invalid boolean value '${raw}' for attribute '${key}'.`,
+        location,
+        `Use ${key}=true or ${key}=false.`,
+      ),
+    );
+    return undefined;
+  };
+  const chromeAll = parseBoolKey("chrome");
+  if (chromeAll !== undefined) {
+    chromeOverride = { header: chromeAll, footer: chromeAll, logo: chromeAll, progress: chromeAll };
+  }
+  for (const field of ["header", "footer", "logo", "progress"] as const) {
+    const val = parseBoolKey(field);
+    if (val !== undefined) {
+      setChromeField(field, val);
+    }
+  }
+
   const attrs: ParsedAttrs = {
     classes,
     flags,
@@ -681,6 +724,7 @@ export function parseAttrs(
     ...(dir !== undefined ? { dir } : {}),
     ...(layout !== undefined ? { layout } : {}),
     ...(highlightLines !== undefined ? { highlightLines } : {}),
+    ...(chromeOverride !== undefined ? { chromeOverride } : {}),
   };
 
   return { attrs, diagnostics };

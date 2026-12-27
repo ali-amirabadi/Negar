@@ -344,6 +344,14 @@ export interface LayoutBox {
   overflow?: OverflowInfo;
 }
 
+export const SlideChromeSchema = z.strictObject({
+  header: z.boolean(),
+  footer: z.boolean(),
+  logo: z.boolean(),
+  progress: z.boolean(),
+});
+export type SlideChrome = z.infer<typeof SlideChromeSchema>;
+
 export const SlideIRSchema = z.strictObject({
   id: z.string().min(1),
   index: z.number().int().nonnegative(),
@@ -352,6 +360,7 @@ export const SlideIRSchema = z.strictObject({
   transition: z.exactOptional(SlideTransitionSchema),
   notes: z.exactOptional(z.string()),
   columnRatios: z.exactOptional(z.array(z.number().finite().positive()).min(2)),
+  chrome: z.exactOptional(SlideChromeSchema),
   boxes: z.array(LayoutBoxSchema),
   animations: z.array(AnimationStepSchema),
   location: SourceLocationSchema,
@@ -364,6 +373,7 @@ export interface SlideIR {
   transition?: SlideTransition;
   notes?: string;
   columnRatios?: number[];
+  chrome?: SlideChrome;
   boxes: LayoutBox[];
   animations: AnimationStep[];
   location: SourceLocation;
@@ -393,6 +403,10 @@ export const DeckMetadataSchema = z.strictObject({
   subtitle: z.exactOptional(z.string()),
   author: z.exactOptional(z.string()),
   date: z.exactOptional(z.string()),
+  header: z.exactOptional(z.string()),
+  footer: z.exactOptional(z.string()),
+  logo: z.exactOptional(z.string()),
+  progressBar: z.exactOptional(z.boolean()),
   lang: z.enum(["fa", "en"]),
   dir: ResolvedDirectionSchema,
   digits: DigitsModeSchema,

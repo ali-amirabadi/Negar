@@ -72,6 +72,8 @@ export {
   ResolvedDirectionSchema,
   type ShapeElement,
   ShapeElementSchema,
+  type SlideChrome,
+  SlideChromeSchema,
   type SlideElement,
   SlideElementSchema,
   type SlideIR,
@@ -95,8 +97,13 @@ export {
   validateDeckIR,
 } from "./ir.ts";
 export {
+  CHROME_FOOTER_BAND_IN,
+  CHROME_HEADER_BAND_IN,
+  CHROME_PROGRESS_HEIGHT_IN,
+  hasAnyDeckChrome,
   type LayoutDeckOptions,
   layoutDeck,
+  resolveSlideChrome,
 } from "./layout/layout-deck.ts";
 export {
   createHeuristicTextMeasurer,
