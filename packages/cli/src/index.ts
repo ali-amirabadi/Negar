@@ -5,6 +5,12 @@ export {
 } from "./fs-sandbox.ts";
 export { fixArabicCharsOutsideProtected, type LintFixResult } from "./lint-fix.ts";
 export {
+  exportPdfFromHtml,
+  type PdfExporter,
+  type PdfExportOptions,
+  type PdfExportResult,
+} from "./pdf.ts";
+export {
   type BuildOptions,
   type BuildResult,
   type BuiltOutput,
