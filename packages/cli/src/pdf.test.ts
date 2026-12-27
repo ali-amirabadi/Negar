@@ -60,10 +60,17 @@ describe("@negar/cli pdf system browser fallback", () => {
       expect(Buffer.from(res.bytes.subarray(0, 7)).toString("ascii")).toMatch(/^%PDF-1\./);
       expect(res.pageCount).toBeGreaterThanOrEqual(1);
     }
+  }, 30_000);
 
-    // Exercise `exportPdfFromHtml` end-to-end (Playwright path + steps + external block).
+  it("renders multi-page step PDFs and blocks external URLs via exportPdfFromHtml and system browser", async () => {
     const stepHtml =
-      '<!doctype html><html><body><div class="negar-stage"><section class="negar-slide"><div data-anim-id="a">1</div></section></div><script id="negar-deck-data" type="application/json">{"schedules":[[{"autoStart":false,"effects":[{"targetId":"a"}]}]]}</script></body></html>';
+      '<!doctype html><html><head><style>@media print{.negar-slide{page-break-after:always;break-after:page}.negar-slide:last-child{page-break-after:auto;break-after:auto}}</style></head><body><div class="negar-stage"><section class="negar-slide"><div data-anim-id="a">1</div></section></div><script id="negar-deck-data" type="application/json">{"schedules":[[{"autoStart":false,"effects":[{"targetId":"a"}]}]]}</script></body></html>';
+    const sys = findSystemBrowser();
+    if (!sys) {
+      expect(sys).toBeNull();
+      return;
+    }
+
     const viaPw = await exportPdfFromHtml(stepHtml, {
       widthIn: 13.333,
       heightIn: 7.5,
@@ -80,7 +87,7 @@ describe("@negar/cli pdf system browser fallback", () => {
     expect(viaPwExt.ok).toBe(false);
     if (!viaPwExt.ok) expect(viaPwExt.diagnostic.code).toBe("NEG-PDF-002");
 
-    // Also verify `steps: true` works via system browser fallback.
+    // Also verify `steps: true` produces 2 real PDF pages via system browser fallback.
     const viaSysSteps = await exportWithSystemBrowser(sys, stepHtml, {
       widthIn: 13.333,
       heightIn: 7.5,
@@ -88,6 +95,6 @@ describe("@negar/cli pdf system browser fallback", () => {
       file: "sys-steps.md",
     });
     expect(viaSysSteps.ok).toBe(true);
-    if (viaSysSteps.ok) expect(viaSysSteps.pageCount).toBeGreaterThanOrEqual(1);
-  });
+    if (viaSysSteps.ok) expect(viaSysSteps.pageCount).toBe(2);
+  }, 60_000);
 });
