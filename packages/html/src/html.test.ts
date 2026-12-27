@@ -221,6 +221,19 @@ transition: fade
     // Print stylesheet & step-mode hook for P2-6 PDF export.
     expect(html1).toContain("@media print{");
     expect(html1).toContain('body.negar-pdf-step-mode [data-anim-state="hidden"]');
+    // Scaling, counter isolation/Persian digits, and initialSlide/gotoSlide API.
+    expect(html1).toContain(".negar-stage{flex:0 0 auto;");
+    expect(html1).toContain("ResizeObserver");
+    expect(html1).toContain('id="negar-counter" dir="ltr" style="unicode-bidi:isolate"');
+    expect(html1).toContain("۱ /");
+    expect(html1).toContain("__negarGoToSlide");
+    const slide2Start = renderHtml(ir, { initialSlide: 1 });
+    expect(slide2Start).toContain('"initialSlide":1');
+    const latinIr = {
+      ...ir,
+      metadata: { ...ir.metadata, digits: "latin" as const, lang: "en" as const },
+    };
+    expect(renderHtml(latinIr)).toContain(">1 / ");
     expect(html1).toContain("negar-image-placeholder");
 
     // Tabs expanded inside code block and bullet animations wired per <li>.

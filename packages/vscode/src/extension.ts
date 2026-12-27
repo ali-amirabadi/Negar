@@ -8,12 +8,15 @@ import {
   type ServerOptions,
   TransportKind,
 } from "vscode-languageclient/node";
-import { renderLivePreviewHtml } from "./webview.ts";
+import { getSlideIndexAtLine, renderLivePreviewHtml } from "./webview.ts";
 
 let client: LanguageClient | undefined;
 let previewPanel: vscode.WebviewPanel | undefined;
 let previewDocUri: string | undefined;
+let previewFsPath: string | undefined;
+let lastSlideIndex = 0;
 let updateTimer: ReturnType<typeof setTimeout> | undefined;
+let cursorTimer: ReturnType<typeof setTimeout> | undefined;
 
 function activeMarkdownDocument(): vscode.TextDocument | undefined {
   const editor = vscode.window.activeTextEditor;
@@ -23,17 +26,40 @@ function activeMarkdownDocument(): vscode.TextDocument | undefined {
   return undefined;
 }
 
-function updatePreview(doc: vscode.TextDocument): void {
+function cursorSlideForDoc(doc: vscode.TextDocument): number {
+  const editor = vscode.window.activeTextEditor;
+  if (editor && editor.document.uri.toString() === doc.uri.toString()) {
+    return getSlideIndexAtLine(doc.getText(), editor.selection.active.line + 1);
+  }
+  return lastSlideIndex;
+}
+
+async function resolveTargetDocument(
+  targetUri?: vscode.Uri,
+): Promise<vscode.TextDocument | undefined> {
+  if (targetUri) {
+    if (targetUri.scheme !== "file") return undefined;
+    return vscode.workspace.openTextDocument(targetUri);
+  }
+  return activeMarkdownDocument();
+}
+
+async function updatePreview(doc: vscode.TextDocument): Promise<void> {
   if (!previewPanel) return;
   const isFile = doc.uri.scheme === "file";
   const fileName = isFile ? basename(doc.uri.fsPath) : "deck.md";
   const rootDir = isFile ? dirname(doc.uri.fsPath) : undefined;
+  const slideIdx = cursorSlideForDoc(doc);
+  lastSlideIndex = slideIdx;
   const nonce = randomBytes(16).toString("hex");
-  const result = renderLivePreviewHtml(doc.getText(), {
+  const result = await renderLivePreviewHtml(doc.getText(), {
     fileName,
     ...(rootDir ? { rootDir } : {}),
     nonce,
+    initialSlide: slideIdx,
+    highlight: true,
   });
+  if (!previewPanel || doc.uri.toString() !== previewDocUri) return;
   previewPanel.title = `Negar: ${fileName}`;
   previewPanel.webview.html = result.html;
 }
@@ -43,14 +69,45 @@ function schedulePreviewUpdate(doc: vscode.TextDocument): void {
   if (updateTimer) clearTimeout(updateTimer);
   updateTimer = setTimeout(() => {
     updateTimer = undefined;
-    updatePreview(doc);
+    void updatePreview(doc);
   }, 150);
 }
 
-async function runExport(format: "pptx" | "html" | "pdf"): Promise<void> {
-  const doc = activeMarkdownDocument();
+function scheduleCursorSync(editor: vscode.TextEditor): void {
+  if (!previewPanel || editor.document.uri.toString() !== previewDocUri) return;
+  if (cursorTimer) clearTimeout(cursorTimer);
+  cursorTimer = setTimeout(() => {
+    cursorTimer = undefined;
+    if (!previewPanel || editor.document.uri.toString() !== previewDocUri) return;
+    const idx = getSlideIndexAtLine(editor.document.getText(), editor.selection.active.line + 1);
+    if (idx !== lastSlideIndex) {
+      lastSlideIndex = idx;
+      void previewPanel.webview.postMessage({ type: "gotoSlide", index: idx });
+    }
+  }, 80);
+}
+
+async function runExport(
+  format: "pptx" | "html" | "pdf",
+  targetUri?: vscode.Uri,
+  notifyWebview = false,
+): Promise<void> {
+  const fsPath = targetUri?.scheme === "file" ? targetUri.fsPath : previewFsPath;
+  let doc: vscode.TextDocument | undefined;
+  if (targetUri) {
+    doc = await resolveTargetDocument(targetUri);
+  } else {
+    doc = activeMarkdownDocument();
+    if (!doc && fsPath) {
+      doc = await vscode.workspace.openTextDocument(vscode.Uri.file(fsPath));
+    }
+  }
   if (doc?.uri.scheme !== "file") {
-    void vscode.window.showWarningMessage("Open a saved Markdown (.md) file to export.");
+    const msg = "Open or select a saved Markdown (.md) file to export.";
+    void vscode.window.showWarningMessage(msg);
+    if (notifyWebview) {
+      void previewPanel?.webview.postMessage({ type: "exportStatus", ok: false, message: msg });
+    }
     return;
   }
   if (doc.isDirty) {
@@ -58,22 +115,33 @@ async function runExport(format: "pptx" | "html" | "pdf"): Promise<void> {
   }
   const result = await buildDeck(doc.uri.fsPath, {
     formats: [format],
-    noHighlight: true,
+    noHighlight: false,
   });
   if (result.hasErrors) {
     const first = result.diagnostics.find((d) => d.severity === "error") ?? result.diagnostics[0];
     const msg = first ? formatDiagnostic(first) : `Export to ${format.toUpperCase()} failed.`;
     void vscode.window.showErrorMessage(`Negar export failed: ${msg}`);
+    if (notifyWebview) {
+      void previewPanel?.webview.postMessage({ type: "exportStatus", ok: false, message: msg });
+    }
     return;
   }
   const built = result.outputs[0];
   if (built) {
+    const okMsg = `Negar exported ${built.format.toUpperCase()}: ${basename(built.path)} (${built.bytes} B)`;
+    if (notifyWebview) {
+      void previewPanel?.webview.postMessage({ type: "exportStatus", ok: true, message: okMsg });
+    }
     const action = await vscode.window.showInformationMessage(
-      `Negar exported ${built.format.toUpperCase()}: ${basename(built.path)} (${built.bytes} B)`,
-      "Reveal File",
+      okMsg,
+      "Open File",
+      "Reveal in Folder",
     );
-    if (action === "Reveal File") {
-      await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(built.path));
+    const outUri = vscode.Uri.file(built.path);
+    if (action === "Open File") {
+      await vscode.env.openExternal(outUri);
+    } else if (action === "Reveal in Folder") {
+      await vscode.commands.executeCommand("revealFileInOS", outUri);
     }
   }
 }
@@ -91,13 +159,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   await client.start();
 
   context.subscriptions.push(
-    vscode.commands.registerCommand("negar.openPreview", () => {
-      const doc = activeMarkdownDocument();
+    vscode.commands.registerCommand("negar.openPreview", async (targetUri?: vscode.Uri) => {
+      const doc = await resolveTargetDocument(targetUri);
       if (!doc) {
-        void vscode.window.showWarningMessage("Open a Markdown (.md) file to preview.");
+        void vscode.window.showWarningMessage("Open or select a Markdown (.md) file to preview.");
         return;
       }
       previewDocUri = doc.uri.toString();
+      previewFsPath = doc.uri.scheme === "file" ? doc.uri.fsPath : undefined;
       if (!previewPanel) {
         previewPanel = vscode.window.createWebviewPanel(
           "negarPreview",
@@ -105,21 +174,42 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           vscode.ViewColumn.Beside,
           { enableScripts: true, localResourceRoots: [] },
         );
+        previewPanel.webview.onDidReceiveMessage((msg: unknown) => {
+          if (
+            typeof msg === "object" &&
+            msg !== null &&
+            (msg as { type?: unknown }).type === "export"
+          ) {
+            const fmt = (msg as { format?: unknown }).format;
+            if (fmt === "pptx" || fmt === "html" || fmt === "pdf") {
+              const uri = previewFsPath ? vscode.Uri.file(previewFsPath) : undefined;
+              void runExport(fmt, uri, true);
+            }
+          }
+        });
         previewPanel.onDidDispose(() => {
           previewPanel = undefined;
           previewDocUri = undefined;
+          previewFsPath = undefined;
           if (updateTimer) clearTimeout(updateTimer);
+          if (cursorTimer) clearTimeout(cursorTimer);
         });
       } else {
         previewPanel.reveal(vscode.ViewColumn.Beside);
       }
-      updatePreview(doc);
+      await updatePreview(doc);
     }),
-    vscode.commands.registerCommand("negar.exportPptx", () => runExport("pptx")),
-    vscode.commands.registerCommand("negar.exportHtml", () => runExport("html")),
-    vscode.commands.registerCommand("negar.exportPdf", () => runExport("pdf")),
-    vscode.commands.registerCommand("negar.lintFix", async () => {
-      const doc = activeMarkdownDocument();
+    vscode.commands.registerCommand("negar.exportPptx", (targetUri?: vscode.Uri) =>
+      runExport("pptx", targetUri),
+    ),
+    vscode.commands.registerCommand("negar.exportHtml", (targetUri?: vscode.Uri) =>
+      runExport("html", targetUri),
+    ),
+    vscode.commands.registerCommand("negar.exportPdf", (targetUri?: vscode.Uri) =>
+      runExport("pdf", targetUri),
+    ),
+    vscode.commands.registerCommand("negar.lintFix", async (targetUri?: vscode.Uri) => {
+      const doc = await resolveTargetDocument(targetUri);
       if (doc?.uri.scheme !== "file") {
         void vscode.window.showWarningMessage("Open a saved Markdown (.md) file to lint-fix.");
         return;
@@ -137,10 +227,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         schedulePreviewUpdate(event.document);
       }
     }),
+    vscode.window.onDidChangeTextEditorSelection((event) => {
+      if (event.textEditor.document.languageId === "markdown") {
+        scheduleCursorSync(event.textEditor);
+      }
+    }),
     vscode.window.onDidChangeActiveTextEditor((editor) => {
       if (editor?.document.languageId === "markdown" && previewPanel) {
         previewDocUri = editor.document.uri.toString();
-        updatePreview(editor.document);
+        previewFsPath =
+          editor.document.uri.scheme === "file" ? editor.document.uri.fsPath : undefined;
+        void updatePreview(editor.document);
       }
     }),
   );
@@ -148,6 +245,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
 export async function deactivate(): Promise<void> {
   if (updateTimer) clearTimeout(updateTimer);
+  if (cursorTimer) clearTimeout(cursorTimer);
   if (client) {
     await client.stop();
   }

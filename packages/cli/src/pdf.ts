@@ -1,4 +1,12 @@
+import { execFile } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { createDiagnostic, type Diagnostic } from "@negar/core";
+
+const execFileAsync = promisify(execFile);
 
 export interface PdfExportOptions {
   readonly widthIn: number;
@@ -57,122 +65,252 @@ const EXPAND_STEPS_SCRIPT = `(() => {
 
 const COUNT_SLIDES_SCRIPT = `document.querySelectorAll(".negar-slide").length`;
 
+const EXTERNAL_RESOURCE_RE =
+  /<(?:img|script|iframe|embed|source|video|audio)\b[^>]*\bsrc\s*=\s*["']?(https?:|\/\/)|<link\b[^>]*\bhref\s*=\s*["']?(https?:|\/\/)/gi;
+
+/** Detect external (`http://`, `https://`, protocol-relative) resource URLs inside HTML. */
+export function findExternalResourceUrls(html: string): string[] {
+  const hits: string[] = [];
+  for (const match of html.matchAll(EXTERNAL_RESOURCE_RE)) {
+    const raw = match[0];
+    if (raw) hits.push(raw.slice(0, 120));
+  }
+  return hits;
+}
+
+/** Locate a system-installed Chromium-based browser (Edge, Chrome, or Chromium). */
+export function findSystemBrowser(): string | null {
+  const candidates: string[] = [];
+  if (process.platform === "win32") {
+    const localAppData = process.env["LOCALAPPDATA"] ?? "";
+    candidates.push(
+      "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+      "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+      "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+      ...(localAppData
+        ? [
+            join(localAppData, "Microsoft", "Edge", "Application", "msedge.exe"),
+            join(localAppData, "Google", "Chrome", "Application", "chrome.exe"),
+          ]
+        : []),
+    );
+  } else if (process.platform === "darwin") {
+    candidates.push(
+      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+      "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    );
+  } else {
+    candidates.push(
+      "/usr/bin/google-chrome",
+      "/usr/bin/chromium",
+      "/usr/bin/chromium-browser",
+      "/usr/bin/microsoft-edge",
+      "/snap/bin/chromium",
+    );
+  }
+  for (const p of candidates) {
+    if (existsSync(p)) return p;
+  }
+  return null;
+}
+
+function countPdfPages(bytes: Uint8Array): number {
+  const latin = Buffer.from(bytes).toString("latin1");
+  const matches = latin.match(/\/Type\s*\/Page(?![sA-Za-z])/g);
+  return matches ? matches.length : 0;
+}
+
+/** Export offline HTML using a system-installed Chromium browser (used inside standalone `.vsix`). */
+export async function exportWithSystemBrowser(
+  browserPath: string,
+  html: string,
+  options: PdfExportOptions,
+): Promise<PdfExportResult> {
+  const file = options.file ?? "<input>";
+  const external = findExternalResourceUrls(html);
+  if (external.length > 0) {
+    return {
+      ok: false,
+      diagnostic: createDiagnostic(
+        "NEG-PDF-002",
+        "error",
+        `Blocked external network request(s) during offline PDF export: ${external.join(", ")}.`,
+        { file, line: 1, column: 1 },
+        "Embed all images and assets locally inside the deck directory so PDF export runs offline.",
+      ),
+    };
+  }
+
+  const tempDir = mkdtempSync(join(tmpdir(), "negar-syspdf-"));
+  try {
+    const htmlPath = join(tempDir, "deck.html");
+    const pdfPath = join(tempDir, "deck.pdf");
+    const profileDir = join(tempDir, "profile");
+    mkdirSync(profileDir, { recursive: true });
+
+    const preparedHtml = options.steps
+      ? html.replace("</body>", `<script>${EXPAND_STEPS_SCRIPT}</script>\n</body>`)
+      : html;
+    writeFileSync(htmlPath, preparedHtml, "utf8");
+
+    const args = [
+      "--headless=new",
+      "--disable-gpu",
+      "--no-pdf-header-footer",
+      "--host-resolver-rules=MAP * ~NOTFOUND",
+      `--user-data-dir=${profileDir}`,
+      `--print-to-pdf=${pdfPath}`,
+      ...(process.platform === "linux" ? ["--no-sandbox"] : []),
+      pathToFileURL(htmlPath).href,
+    ];
+
+    await execFileAsync(browserPath, args, { timeout: 60_000 });
+    if (!existsSync(pdfPath)) {
+      throw new Error(`Browser exited without writing PDF output (${browserPath}).`);
+    }
+    const bytes = readFileSync(pdfPath);
+    return { ok: true, bytes, pageCount: countPdfPages(bytes) };
+  } catch (err) {
+    return {
+      ok: false,
+      diagnostic: createDiagnostic(
+        "NEG-PDF-001",
+        "error",
+        `Failed to render PDF via system browser (${browserPath}): ${String(err)}.`,
+        { file, line: 1, column: 1 },
+        "Ensure Microsoft Edge, Google Chrome, or Playwright Chromium is installed and accessible.",
+      ),
+    };
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
 /**
- * Render an offline single-file Negar HTML presentation to a vector PDF buffer
- * using Playwright Chromium. Aborts any non-local (`http:`, `https:`, etc.) network
- * request so PDF export stays strictly offline.
+ * Render an offline single-file Negar HTML presentation to a vector PDF buffer.
+ *
+ * 1. Uses Playwright Chromium when available (strict `page.route` blocking + `--pdf-steps`).
+ * 2. Falls back to a system-installed Microsoft Edge / Google Chrome / Chromium executable
+ *    (so installed `.vsix` packages export PDF with zero repository `node_modules`) while
+ *    enforcing offline isolation (`--host-resolver-rules=MAP * ~NOTFOUND` + URL pre-check).
+ * 3. Returns a clear `NEG-PDF-001` error with install instructions if neither is available.
  */
+interface PlaywrightRoute {
+  request: () => { url: () => string };
+  abort: () => Promise<void>;
+  continue: () => Promise<void>;
+}
+
+interface PlaywrightModule {
+  chromium: {
+    launch: (opts?: { headless?: boolean }) => Promise<{
+      newContext: () => Promise<{
+        newPage: () => Promise<{
+          setViewportSize: (size: { width: number; height: number }) => Promise<void>;
+          route: (url: string, handler: (route: PlaywrightRoute) => Promise<void>) => Promise<void>;
+          setContent: (content: string, opts?: { waitUntil?: "load" }) => Promise<void>;
+          evaluate: <T>(expression: string) => Promise<T>;
+          pdf: (opts: {
+            width: string;
+            height: string;
+            printBackground: boolean;
+            preferCSSPageSize: boolean;
+          }) => Promise<Uint8Array>;
+        }>;
+      }>;
+      close: () => Promise<void>;
+    }>;
+  };
+}
+
+async function tryLoadPlaywright(): Promise<PlaywrightModule | null> {
+  try {
+    return (await import("playwright")) as unknown as PlaywrightModule;
+  } catch {
+    return null;
+  }
+}
+
 export async function exportPdfFromHtml(
   html: string,
   options: PdfExportOptions,
 ): Promise<PdfExportResult> {
   const file = options.file ?? "<input>";
-  let playwrightMod: {
-    chromium: {
-      launch: (opts?: { headless?: boolean }) => Promise<{
-        newContext: () => Promise<{
-          newPage: () => Promise<{
-            setViewportSize: (size: { width: number; height: number }) => Promise<void>;
-            route: (
-              url: string,
-              handler: (route: {
-                request: () => { url: () => string };
-                abort: () => Promise<void>;
-                continue: () => Promise<void>;
-              }) => Promise<void>,
-            ) => Promise<void>;
-            setContent: (content: string, opts?: { waitUntil?: "load" }) => Promise<void>;
-            evaluate: <T>(expression: string) => Promise<T>;
-            pdf: (opts: {
-              width: string;
-              height: string;
-              printBackground: boolean;
-              preferCSSPageSize: boolean;
-            }) => Promise<Uint8Array>;
-          }>;
-        }>;
-        close: () => Promise<void>;
-      }>;
-    };
-  };
+  const playwrightMod = await tryLoadPlaywright();
 
-  try {
-    playwrightMod = (await import("playwright")) as unknown as typeof playwrightMod;
-  } catch (err) {
-    return {
-      ok: false,
-      diagnostic: createDiagnostic(
-        "NEG-PDF-001",
-        "error",
-        `Playwright is required for PDF export but could not be loaded: ${String(err)}.`,
-        { file, line: 1, column: 1 },
-        "Install Playwright and Chromium with: pnpm add -D playwright && pnpm exec playwright install chromium",
-      ),
-    };
-  }
+  if (playwrightMod) {
+    const widthPx = Math.max(100, Math.round(options.widthIn * 96));
+    const heightPx = Math.max(100, Math.round(options.heightIn * 96));
+    const blockedUrls: string[] = [];
 
-  const widthPx = Math.max(100, Math.round(options.widthIn * 96));
-  const heightPx = Math.max(100, Math.round(options.heightIn * 96));
-  const blockedUrls: string[] = [];
+    let browser: Awaited<ReturnType<typeof playwrightMod.chromium.launch>> | null = null;
+    try {
+      browser = await playwrightMod.chromium.launch({ headless: true });
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      await page.setViewportSize({ width: widthPx, height: heightPx });
 
-  let browser: Awaited<ReturnType<typeof playwrightMod.chromium.launch>> | null = null;
-  try {
-    browser = await playwrightMod.chromium.launch({ headless: true });
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    await page.setViewportSize({ width: widthPx, height: heightPx });
+      await page.route("**/*", async (route) => {
+        const url = route.request().url();
+        if (url.startsWith("data:") || url.startsWith("about:")) {
+          await route.continue();
+          return;
+        }
+        blockedUrls.push(url);
+        await route.abort();
+      });
 
-    await page.route("**/*", async (route) => {
-      const url = route.request().url();
-      if (url.startsWith("data:") || url.startsWith("about:")) {
-        await route.continue();
-        return;
+      await page.setContent(html, { waitUntil: "load" });
+
+      if (blockedUrls.length > 0) {
+        return {
+          ok: false,
+          diagnostic: createDiagnostic(
+            "NEG-PDF-002",
+            "error",
+            `Blocked external network request(s) during offline PDF export: ${blockedUrls.join(", ")}.`,
+            { file, line: 1, column: 1 },
+            "Embed all images and assets locally inside the deck directory so PDF export runs offline.",
+          ),
+        };
       }
-      blockedUrls.push(url);
-      await route.abort();
-    });
 
-    await page.setContent(html, { waitUntil: "load" });
+      const pageCount = options.steps
+        ? await page.evaluate<number>(EXPAND_STEPS_SCRIPT)
+        : await page.evaluate<number>(COUNT_SLIDES_SCRIPT);
 
-    if (blockedUrls.length > 0) {
-      return {
-        ok: false,
-        diagnostic: createDiagnostic(
-          "NEG-PDF-002",
-          "error",
-          `Blocked external network request(s) during offline PDF export: ${blockedUrls.join(", ")}.`,
-          { file, line: 1, column: 1 },
-          "Embed all images and assets locally inside the deck directory so PDF export runs offline.",
-        ),
-      };
-    }
+      const bytes = await page.pdf({
+        width: `${options.widthIn}in`,
+        height: `${options.heightIn}in`,
+        printBackground: true,
+        preferCSSPageSize: true,
+      });
 
-    const pageCount = options.steps
-      ? await page.evaluate<number>(EXPAND_STEPS_SCRIPT)
-      : await page.evaluate<number>(COUNT_SLIDES_SCRIPT);
-
-    const bytes = await page.pdf({
-      width: `${options.widthIn}in`,
-      height: `${options.heightIn}in`,
-      printBackground: true,
-      preferCSSPageSize: true,
-    });
-
-    return { ok: true, bytes, pageCount };
-  } catch (err) {
-    return {
-      ok: false,
-      diagnostic: createDiagnostic(
-        "NEG-PDF-001",
-        "error",
-        `Failed to render PDF via Playwright Chromium: ${String(err)}.`,
-        { file, line: 1, column: 1 },
-        "Ensure Chromium is installed with: pnpm exec playwright install chromium",
-      ),
-    };
-  } finally {
-    if (browser) {
-      await browser.close();
+      return { ok: true, bytes, pageCount };
+    } catch {
+      // Playwright package exists, but Chromium binary may be missing; try system browser next.
+    } finally {
+      if (browser) {
+        await browser.close();
+      }
     }
   }
+
+  const systemBrowser = findSystemBrowser();
+  if (systemBrowser) {
+    return exportWithSystemBrowser(systemBrowser, html, options);
+  }
+
+  return {
+    ok: false,
+    diagnostic: createDiagnostic(
+      "NEG-PDF-001",
+      "error",
+      "PDF export requires Microsoft Edge, Google Chrome, or Playwright Chromium, none of which were found.",
+      { file, line: 1, column: 1 },
+      "Install Google Chrome or Microsoft Edge, or run: npx playwright install chromium",
+    ),
+  };
 }

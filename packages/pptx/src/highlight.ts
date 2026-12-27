@@ -35,10 +35,47 @@ function normalizeLang(raw: string): string {
   return SUPPORTED_LANG_ALIASES.get(lower) ?? lower;
 }
 
+let cachedHighlighterPromise: Promise<
+  Awaited<ReturnType<typeof import("shiki").createHighlighter>>
+> | null = null;
+
+async function getSharedHighlighter(
+  themeName: string,
+  langs: Iterable<string>,
+): Promise<Awaited<ReturnType<typeof import("shiki").createHighlighter>>> {
+  if (!cachedHighlighterPromise) {
+    cachedHighlighterPromise = (async () => {
+      const { bundledLanguages, createHighlighter } = await import("shiki");
+      const validInitLangs = [...langs].filter((lang) => lang in bundledLanguages);
+      return createHighlighter({
+        themes: [themeName],
+        langs: validInitLangs,
+      });
+    })();
+  }
+  const highlighter = await cachedHighlighterPromise;
+  const loadedThemes = new Set(highlighter.getLoadedThemes());
+  if (!loadedThemes.has(themeName)) {
+    await highlighter.loadTheme(themeName as Parameters<typeof highlighter.loadTheme>[0]);
+  }
+  const loadedLangs = new Set(highlighter.getLoadedLanguages());
+  for (const lang of langs) {
+    if (!loadedLangs.has(lang)) {
+      try {
+        await highlighter.loadLanguage(lang as BundledLanguage);
+      } catch {
+        // Leave unsupported fence languages unhighlighted instead of crashing preview/export.
+      }
+    }
+  }
+  return highlighter;
+}
+
 /**
  * Tokenize every `CodeElement` in a `DeckIR` with Shiki so PPTX and HTML share
  * exact TextMate syntax colors. Preserves `CodeLine.comment` metadata intact
- * for Method 3 Persian inline-comment grouping.
+ * for Method 3 Persian inline-comment grouping. Reuses a cached highlighter so
+ * repeated live-preview edits remain fast.
  */
 export async function highlightDeckCode(
   deck: DeckIR,
@@ -63,12 +100,7 @@ export async function highlightDeckCode(
     return deck;
   }
 
-  const { createHighlighter } = await import("shiki");
-  const highlighter = await createHighlighter({
-    themes: [codeTheme],
-    langs: [...langs],
-  });
-
+  const highlighter = await getSharedHighlighter(codeTheme, langs);
   const loadedLangs = new Set(highlighter.getLoadedLanguages());
 
   const highlightElement = (el: CodeElement): CodeElement => {

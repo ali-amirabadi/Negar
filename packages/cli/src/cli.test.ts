@@ -15,6 +15,8 @@ import { validateOoxmlBuffer } from "@negar/pptx";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   buildDeck,
+  findExternalResourceUrls,
+  findSystemBrowser,
   fixArabicCharsOutsideProtected,
   formatDiagnostic,
   isPathInsideRoot,
@@ -310,5 +312,11 @@ String s = "كتاب"; // يادداشت
     expect(badMathRes.hasErrors).toBe(true);
     expect(badMathRes.diagnostics.some((d) => d.code === "NEG-MATH-001")).toBe(true);
     expect(pdfCalled).toBe(false);
+
+    // Offline external URL pre-check & system browser discovery helpers.
+    expect(findExternalResourceUrls('<img src="https://example.com/x.png">')).toHaveLength(1);
+    expect(findExternalResourceUrls('<img src="data:image/png;base64,AA==">')).toEqual([]);
+    const sysBrowser = findSystemBrowser();
+    expect(sysBrowser === null || typeof sysBrowser === "string").toBe(true);
   });
 });

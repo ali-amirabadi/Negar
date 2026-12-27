@@ -6,6 +6,8 @@ export {
 export { fixArabicCharsOutsideProtected, type LintFixResult } from "./lint-fix.ts";
 export {
   exportPdfFromHtml,
+  findExternalResourceUrls,
+  findSystemBrowser,
   type PdfExporter,
   type PdfExportOptions,
   type PdfExportResult,

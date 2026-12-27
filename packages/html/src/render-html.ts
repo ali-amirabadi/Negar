@@ -27,6 +27,8 @@ export interface RenderHtmlOptions {
   readonly codeFont?: string;
   /** Tab stop width for expanding `\t` inside code blocks (default: 4). */
   readonly tabSize?: number;
+  /** Initial 0-based slide index when opening the presentation (default: 0). */
+  readonly initialSlide?: number;
 }
 
 const PX_PER_INCH = 96;
@@ -461,7 +463,7 @@ function buildCss(theme: ThemeTokens, codeFontCss: string, stageW: number, stage
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{width:100%;height:100%;overflow:hidden;background:#09090f;color:var(--ink);font-family:var(--font-fa),var(--font-en)}
 .negar-viewport{position:relative;width:100vw;height:100vh;display:flex;align-items:center;justify-content:center;overflow:hidden}
-.negar-stage{position:relative;width:${stageW}px;height:${stageH}px;transform-origin:center center;background:var(--bg);overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.negar-stage{flex:0 0 auto;position:relative;width:${stageW}px;height:${stageH}px;transform-origin:center center;background:var(--bg);overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.45)}
 .negar-slide{position:absolute;inset:0;background:var(--bg);opacity:0;visibility:hidden;pointer-events:none}
 .negar-slide.is-active{opacity:1;visibility:visible;pointer-events:auto;z-index:2}
 .negar-slide[data-transition="fade"].is-entering{animation:trFade var(--tr-dur,400ms) ease both}
@@ -528,6 +530,7 @@ a{color:var(--primary);text-decoration:underline}
 .negar-controls{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:6px 14px;border-radius:999px;background:rgba(15,14,26,.82);color:#fff;font:500 13px/1 var(--font-fa);z-index:50;backdrop-filter:blur(6px)}
 .negar-controls button{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:5px 12px;cursor:pointer;font:inherit}
 .negar-controls button:hover{background:rgba(109,74,255,.75)}
+#negar-counter{direction:ltr;unicode-bidi:isolate;white-space:nowrap;font-variant-numeric:tabular-nums;min-width:3.5ch;text-align:center}
 .negar-notes{position:fixed;right:18px;bottom:58px;max-width:460px;padding:12px 16px;border-radius:10px;background:rgba(15,14,26,.92);color:#faf7f2;font:14px/1.6 var(--font-fa);z-index:60;display:none;white-space:pre-wrap;direction:rtl}
 .negar-notes.is-open{display:block}
 @media print{
@@ -553,13 +556,21 @@ function buildRuntimeScript(): string {
   const deckData = JSON.parse(dataEl.textContent || "{}");
   const slides = Array.from(document.querySelectorAll(".negar-slide"));
   const stage = document.querySelector(".negar-stage");
+  const viewport = document.querySelector(".negar-viewport");
   const counter = document.getElementById("negar-counter");
   const notesEl = document.getElementById("negar-notes");
   const schedules = deckData.schedules || [];
   const notes = deckData.notes || [];
   const isRtl = deckData.dir === "rtl";
+  const usePersianDigits = Boolean(deckData.usePersianDigits);
   const stageW = deckData.widthPx || 1280;
   const stageH = deckData.heightPx || 720;
+  const persianDigitMap = ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"];
+
+  function fmtNum(n) {
+    if (!usePersianDigits) return String(n);
+    return String(n).replace(/[0-9]/g, (d) => persianDigitMap[Number(d)] || d);
+  }
 
   let slideIdx = 0;
   let stepIdx = 0;
@@ -572,8 +583,12 @@ function buildRuntimeScript(): string {
 
   function resize() {
     if (!stage) return;
-    const scale = Math.min(window.innerWidth / stageW, window.innerHeight / stageH);
-    stage.style.transform = "scale(" + Math.max(0.1, scale) + ")";
+    const vw = (viewport && viewport.clientWidth) || window.innerWidth;
+    const vh = (viewport && viewport.clientHeight) || window.innerHeight;
+    const scale = Math.min(vw / stageW, vh / stageH);
+    stage.style.width = stageW + "px";
+    stage.style.height = stageH + "px";
+    stage.style.transform = "scale(" + Math.max(0.05, scale) + ")";
   }
 
   function effectKey(eff) {
@@ -638,7 +653,7 @@ function buildRuntimeScript(): string {
 
   function updateHud() {
     if (counter) {
-      counter.textContent = (slideIdx + 1) + " / " + slides.length;
+      counter.textContent = fmtNum(slideIdx + 1) + " / " + fmtNum(slides.length);
     }
     if (notesEl) {
       notesEl.textContent = notes[slideIdx] || "—";
@@ -749,9 +764,19 @@ function buildRuntimeScript(): string {
     }
   });
 
+  window.__negarGoToSlide = (idx) => showSlide(Number(idx) || 0, false);
+  window.addEventListener("message", (e) => {
+    const data = e.data;
+    if (data && data.type === "gotoSlide" && typeof data.index === "number") {
+      showSlide(data.index, false);
+    }
+  });
   window.addEventListener("resize", resize);
+  if (typeof ResizeObserver !== "undefined" && viewport) {
+    new ResizeObserver(resize).observe(viewport);
+  }
   resize();
-  showSlide(0, false);
+  showSlide(typeof deckData.initialSlide === "number" ? deckData.initialSlide : 0, false);
 })();
 `;
 }
@@ -809,9 +834,26 @@ export function renderHtml(deck: DeckIR, options: RenderHtmlOptions = {}): strin
       ? slideSections.join("")
       : `<section class="negar-slide is-active" data-index="0" dir="${deck.metadata.dir}"><div class="negar-box" style="left:60px;top:60px"><p class="negar-para">Empty deck</p></div></section>`;
 
+  const usePersianDigits =
+    deck.metadata.digits === "persian" ||
+    (deck.metadata.digits === "auto" && deck.metadata.lang === "fa");
+  const initialSlide = Math.max(
+    0,
+    Math.min(Math.max(0, deck.slides.length - 1), options.initialSlide ?? 0),
+  );
+  const toCounterNum = (n: number): string =>
+    usePersianDigits
+      ? String(n).replace(
+          /[0-9]/g,
+          (d) => ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"][Number(d)] ?? d,
+        )
+      : String(n);
+
   const title = escapeHtml(deck.metadata.title ?? "Negar Presentation");
   const deckDataJson = safeJsonForScript({
     dir: deck.metadata.dir,
+    usePersianDigits,
+    initialSlide,
     widthPx: stageW,
     heightPx: stageH,
     schedules,
@@ -826,7 +868,7 @@ export function renderHtml(deck: DeckIR, options: RenderHtmlOptions = {}): strin
     `<div id="negar-notes" class="negar-notes" aria-live="polite"></div>\n` +
     `<nav class="negar-controls" aria-label="Slide controls">` +
     `<button id="negar-prev" type="button" title="Previous">◀</button>` +
-    `<span id="negar-counter">1 / ${Math.max(1, deck.slides.length)}</span>` +
+    `<span id="negar-counter" dir="ltr" style="unicode-bidi:isolate">${toCounterNum(initialSlide + 1)} / ${toCounterNum(Math.max(1, deck.slides.length))}</span>` +
     `<button id="negar-next" type="button" title="Next">▶</button>` +
     `<button id="negar-notes-btn" type="button" title="Notes (N)">Notes</button>` +
     `</nav>\n` +

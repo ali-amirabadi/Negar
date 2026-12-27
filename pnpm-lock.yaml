@@ -349,6 +349,9 @@ importers:
       '@negar/lsp':
         specifier: workspace:*
         version: link:../lsp
+      '@negar/pptx':
+        specifier: workspace:*
+        version: link:../pptx
       '@negar/themes':
         specifier: workspace:*
         version: link:../themes

@@ -1,30 +1,23 @@
-# VS Code Extension (`P2-8` — `negar-vscode`)
+# VS Code Extension (`P2-8` — `negar-vscode` v0.2.0)
 
 ## Purpose
 
-Provides a lean first version of the Negar VS Code extension focused on the three core workflows: **live offline preview**, **live diagnostics/completions/quick fixes (`@negar/lsp`)**, and **export (PPTX, HTML, PDF)**.
+Provides the Negar VS Code extension with **live offline preview** (scaling, Persian counter, Shiki highlighting, cursor sync, and built-in Export menu), **live diagnostics/completions/quick fixes (`@negar/lsp`)**, and **export (PPTX, HTML, PDF)**.
 
-## Commands
+## Commands & Menus
 
-- `Negar: Open Live Preview` (`negar.openPreview`) — side-by-side CSP-hardened offline Webview preview updating on edit (150 ms debounce).
-- `Negar: Export PPTX` (`negar.exportPptx`) — exports editable PPTX with native OMML math via `@negar/cli`.
-- `Negar: Export Offline HTML` (`negar.exportHtml`) — exports self-contained offline HTML.
-- `Negar: Export PDF` (`negar.exportPdf`) — exports vector offline PDF (requires Playwright Chromium installed).
-- `Negar: Fix Arabic Yeh/Kaf Characters` (`negar.lintFix`) — explicit Arabic `ي`/`ك` normalization outside code, math, frontmatter, and URLs.
+- Editor title icon (`16x16` light/dark SVG derived from `assets/brand/negar-logo-16.svg`, tooltip only): `Negar: Open Live Preview` (`negar.openPreview`).
+- Right-click **`Negar`** submenu (Editor on Markdown + Explorer on `.md` files): `Open Live Preview`, `Export to PowerPoint`, `Export to HTML`, `Export to PDF`.
+- Preview bottom bar **`Export ▾`** menu (`PPTX`, `HTML`, `PDF`) with inline status/error toast and notification actions (`Open File`, `Reveal in Folder`).
+- Explicit normalization command: `Negar: Fix Arabic Yeh/Kaf Characters` (`negar.lintFix`).
 
 ## Packaging & Security
 
-- Bundled with `esbuild@0.28.2` (MIT) into two compact CommonJS entry points (`dist/extension.cjs` and `dist/server.cjs`) with `vscode`, `playwright`, and `shiki` externalized.
-- `packages/pptx/src/highlight.ts` dynamically imports `shiki` only when highlighting is enabled, so lean `noHighlight: true` extension builds never load or bundle Shiki WASM grammars.
-- Webview enforces strict CSP (`default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-<random>'`), `localResourceRoots: []`, and HTML-escapes all error messages.
-- Icon `media/icon.png` (`128x128`) is rasterized directly from the owner-approved `assets/brand/negar-logo-square.svg`.
-- Packaged locally as `out/negar-0.1.0.vsix` (gitignored). **Not published to the VS Code Marketplace.**
-
-## Limitations
-
-- Lean v1 preview/export runs with `noHighlight: true` (no bundled Shiki grammar WASM); use the CLI for Shiki-highlighted decks until Phase 2 polish/Phase 3.
-- Live preview does not yet preserve the currently viewed slide index across edits.
-- `.vsix` runtime testing in a clean VS Code profile awaits owner/tester verification at Phase 2 Stop #3.
+- Bundled with `esbuild@0.28.2` (MIT) into `dist/extension.cjs` (Shiki bundled for CLI-parity syntax highlighting, cached singleton highlighter) and `dist/server.cjs`. Only `vscode` and `playwright` remain external.
+- PDF export inside an installed `.vsix` (zero repository `node_modules`) uses Playwright when present and otherwise falls back to system-installed Microsoft Edge / Google Chrome / Chromium with `--host-resolver-rules=MAP * ~NOTFOUND` and external-URL pre-checks (`NEG-PDF-002`). If none exist, `NEG-PDF-001` prints clear install instructions.
+- Webview enforces strict CSP (`default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-<random>'; font-src data:`), `localResourceRoots: []`, and HTML-escapes all error messages.
+- Live preview tracks editor cursor position (`getSlideIndexAtLine` reusing `splitSlides`) and preserves slide index across edits.
+- Packaged locally as `out/negar-0.2.0.vsix` (gitignored, with Persian install guide beside it in `out/` — never committed). **Not published to the VS Code Marketplace.**
 
 ## How to Test
 
@@ -32,4 +25,5 @@ Provides a lean first version of the Negar VS Code extension focused on the thre
 pnpm build
 pnpm typecheck
 pnpm test:coverage
+pnpm test:e2e
 ```

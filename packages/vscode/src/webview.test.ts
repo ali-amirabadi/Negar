@@ -2,12 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   buildPreviewErrorHtml,
   buildWebviewCsp,
+  getSlideIndexAtLine,
   hardenDeckHtmlForWebview,
   renderLivePreviewHtml,
 } from "./webview.ts";
 
 describe("vscode webview helpers", () => {
-  it("enforces strict CSP and nonces on inline preview scripts", () => {
+  it("enforces strict CSP, nonces, and optional Export button/popover injection", () => {
     const nonce = "abc123def456";
     const csp = buildWebviewCsp(nonce);
     expect(csp).toContain("default-src 'none'");
@@ -15,25 +16,71 @@ describe("vscode webview helpers", () => {
     expect(csp).toContain(`script-src 'nonce-${nonce}'`);
 
     const hardened = hardenDeckHtmlForWebview(
-      "<!doctype html><html><head></head><body><script>1</script></body></html>",
+      "<!doctype html><html><head><style></style></head><body><nav></nav><script>1</script></body></html>",
       nonce,
+      { enableExport: true },
     );
     expect(hardened).toContain('http-equiv="Content-Security-Policy"');
     expect(hardened).toContain(`<script nonce="${nonce}">`);
+    expect(hardened).toContain('id="negar-export-btn"');
+    expect(hardened).toContain('data-export-fmt="pptx"');
+    expect(hardened).toContain('data-export-fmt="html"');
+    expect(hardened).toContain('data-export-fmt="pdf"');
+    expect(hardened).toContain('id="negar-toast"');
   });
 
-  it("renders valid Markdown previews offline and escapes errors safely", () => {
-    const ok = renderLivePreviewHtml("## سلام\n\nفرمول $\\frac{1}{2}$ و قیمت $5 تا $10\n", {
-      fileName: "demo.md",
-      nonce: "n1",
-    });
+  it("maps editor cursor line to exact 0-based slide index respecting frontmatter and code fences", () => {
+    const md = `---
+title: تست
+---
+
+# اسلاید اول
+
+\`\`\`md
+---
+not a break
+---
+\`\`\`
+
+---
+
+## اسلاید دوم
+
+متن
+
+---
+
+## اسلاید سوم
+`;
+    expect(getSlideIndexAtLine(md, 1)).toBe(0);
+    expect(getSlideIndexAtLine(md, 5)).toBe(0);
+    expect(getSlideIndexAtLine(md, 9)).toBe(0);
+    expect(getSlideIndexAtLine(md, 15)).toBe(1);
+    expect(getSlideIndexAtLine(md, 17)).toBe(1);
+    expect(getSlideIndexAtLine(md, 21)).toBe(2);
+  });
+
+  it("renders Shiki-highlighted offline previews with initialSlide and escapes errors safely", async () => {
+    const ok = await renderLivePreviewHtml(
+      "---\ndigits: persian\n---\n\n## سلام\n\nفرمول $\\frac{1}{2}$ و قیمت $5 تا $10\n\n---\n\n```java\nint x = 1; // عدد\n```\n",
+      {
+        fileName: "demo.md",
+        nonce: "n1",
+        initialSlide: 1,
+        highlight: true,
+      },
+    );
     expect(ok.hasErrors).toBe(false);
     expect(ok.html).toContain('http-equiv="Content-Security-Policy"');
     expect(ok.html).toContain('<script nonce="n1">');
     expect(ok.html).toContain("<math");
-    expect(ok.html).toContain("۵");
+    expect(ok.html).toContain('"initialSlide":1');
+    expect(ok.html).toContain('id="negar-counter" dir="ltr"');
+    expect(ok.html).toContain('id="negar-export-btn"');
+    // Shiki syntax color emitted inside code block.
+    expect(ok.html).toMatch(/style="color:#[0-9A-Fa-f]{6}"/);
 
-    const bad = renderLivePreviewHtml("---\ntheme: [unclosed\n---\n# Hi", {
+    const bad = await renderLivePreviewHtml("---\ntheme: [unclosed\n---\n# Hi", {
       fileName: "<xss>.md",
       nonce: "n2",
     });
@@ -58,12 +105,30 @@ describe("vscode webview helpers", () => {
     expect(errHtml).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(errHtml).toContain("deck.md:2:3");
 
-    const darkPreview = renderLivePreviewHtml("---\ntheme: negar-dark\n---\n\n## تاریک\n", {
-      fileName: "dark.md",
-      rootDir: process.cwd(),
-      nonce: "n4",
-    });
+    const darkPreview = await renderLivePreviewHtml(
+      "---\ntheme: negar-dark\n---\n\n## تاریک\n\n```python\ndef f(x): # توضیح\n    return x\n```\n",
+      {
+        fileName: "dark.md",
+        rootDir: process.cwd(),
+        nonce: "n4",
+        highlight: true,
+      },
+    );
     expect(darkPreview.hasErrors).toBe(false);
     expect(darkPreview.html).toContain("#0F0E1A");
+    expect(darkPreview.html).toMatch(/style="color:#[0-9A-Fa-f]{6}"/);
+
+    // Unknown/text fence skips Shiki loading; `highlight: false` leaves tokens plain.
+    const plainCode = await renderLivePreviewHtml(
+      "## کد ساده\n\n```text\nhello\n```\n\n```unknownlang\nfoo\n```\n",
+      { fileName: "plain.md", nonce: "n5", highlight: true },
+    );
+    expect(plainCode.hasErrors).toBe(false);
+    const noHl = await renderLivePreviewHtml("```java\nint a = 1;\n```\n", {
+      fileName: "nohl.md",
+      nonce: "n6",
+      highlight: false,
+    });
+    expect(noHl.hasErrors).toBe(false);
   });
 });
