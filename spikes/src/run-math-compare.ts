@@ -130,7 +130,8 @@ const FIXTURES: MathFixture[] = [
     ommlInner:
       mRun("f(n)=") +
       mDelim(
-        `<m:m><m:mr><m:e>${mRun("1")}</m:e><m:e>${mRun("اگر ", { normal: true, fa: true })}${mRun("n≤1")}</m:e></m:mr>` +
+        `<m:m><m:mPr><m:mcs><m:mc><m:mcPr><m:count m:val="2"/><m:mcJc m:val="left"/></m:mcPr></m:mc></m:mcs></m:mPr>` +
+          `<m:mr><m:e>${mRun("1")}</m:e><m:e>${mRun("اگر ", { normal: true, fa: true })}${mRun("n≤1")}</m:e></m:mr>` +
           `<m:mr><m:e>${mRun("f(n−1)+f(n−2)")}</m:e><m:e>${mRun("در غیر این صورت", { normal: true, fa: true })}</m:e></m:mr></m:m>`,
         "{",
         "",
@@ -153,6 +154,17 @@ function faRun(text: string, sizePt = 15, bold = false, color: string = COLORS.i
     `<a:r><a:rPr lang="fa-IR" sz="${sz}"${b} dirty="0">` +
     `<a:solidFill><a:srgbClr val="${color}"/></a:solidFill>` +
     `<a:latin typeface="${FONTS.persian}"/><a:ea typeface="${FONTS.persian}"/><a:cs typeface="${FONTS.persian}"/>` +
+    `</a:rPr><a:t>${escapeXml(text)}</a:t></a:r>`
+  );
+}
+
+function enRun(text: string, sizePt = 14, bold = false, color: string = COLORS.ink): string {
+  const sz = Math.round(sizePt * 100);
+  const b = bold ? ' b="1"' : "";
+  return (
+    `<a:r><a:rPr lang="en-US" sz="${sz}"${b} dirty="0">` +
+    `<a:solidFill><a:srgbClr val="${color}"/></a:solidFill>` +
+    `<a:latin typeface="Segoe UI"/><a:ea typeface="Segoe UI"/><a:cs typeface="${FONTS.persian}"/>` +
     `</a:rPr><a:t>${escapeXml(text)}</a:t></a:r>`
   );
 }
@@ -303,11 +315,32 @@ async function renderLatexSvgsAndPngs(): Promise<{
   const toSvg = (latex: string, display: boolean): string => {
     const node = doc.convert(latex, { display });
     const inner = adaptor.innerHTML(node);
-    // Ensure standalone SVG XML carries crisp ink color instead of `currentColor`.
-    return inner.replaceAll("currentColor", `#${COLORS.ink}`).replace(
-      "<svg ",
-      '<svg xmlns="http://www.w3.org/2000/svg" ',
-    );
+    const svgStart = inner.indexOf("<svg ");
+    const svgEnd = inner.lastIndexOf("</svg>");
+    if (svgStart === -1 || svgEnd === -1) {
+      throw new Error(`MathJax did not emit <svg> for ${latex}`);
+    }
+    let svg = inner.slice(svgStart, svgEnd + 6).replaceAll("currentColor", `#${COLORS.ink}`);
+    const openEnd = svg.indexOf(">");
+    let openTag = svg.slice(0, openEnd + 1);
+    if (!openTag.includes('xmlns="http://www.w3.org/2000/svg"')) {
+      openTag = openTag.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ');
+    }
+    svg = openTag + svg.slice(openEnd + 1);
+    // Replace ex units with explicit px matching viewBox aspect ratio for PowerPoint SVG importer compatibility.
+    const vbMatch = /viewBox="([^"]+)"/.exec(svg);
+    if (vbMatch?.[1]) {
+      const nums = vbMatch[1].trim().split(/\s+/).map(Number);
+      const vbW = nums[2] ?? 1000;
+      const vbH = nums[3] ?? 400;
+      const pxH = Math.max(24, Math.round(vbH / 16));
+      const pxW = Math.max(24, Math.round((vbW / Math.max(1, vbH)) * pxH));
+      svg = svg
+        .replace(/\bwidth="[^"]+"/, `width="${pxW}"`)
+        .replace(/\bheight="[^"]+"/, `height="${pxH}"`)
+        .replace(/\sstyle="[^"]*"/, "");
+    }
+    return `<?xml version="1.0" encoding="UTF-8"?>${svg}`;
   };
   for (const f of FIXTURES) {
     rawSvgs.set(f.id, toSvg(f.latex, true));
@@ -398,6 +431,11 @@ async function main(): Promise<void> {
     const row = i % 3;
     const xIn = col === 0 ? 6.8 : 0.7;
     const yBase = 1.45 + row * 1.85;
+    const labelRuns1 =
+      f.id === "persian-text"
+        ? faRun("۶) متن فارسی داخل ", 14, true, COLORS.violet) +
+          enRun("\\text{...}", 14, true, COLORS.violet)
+        : faRun(f.labelFa, 14, true, COLORS.violet);
     s1Shapes += shapeXml({
       id: nextId++,
       name: `Lbl_${f.id}`,
@@ -405,7 +443,7 @@ async function main(): Promise<void> {
       yIn: yBase,
       wIn: 5.8,
       hIn: 0.4,
-      paragraphsXml: `<a:p><a:pPr algn="r" rtl="1"/>${faRun(f.labelFa, 14, true, COLORS.violet)}<a:endParaRPr lang="fa-IR"/></a:p>`,
+      paragraphsXml: `<a:p><a:pPr algn="r" rtl="1"/>${labelRuns1}<a:endParaRPr lang="fa-IR"/></a:p>`,
     });
     s1Shapes += ommlDisplayShape({
       id: nextId++,
@@ -446,7 +484,12 @@ async function main(): Promise<void> {
     yIn: 0.88,
     wIn: 11.933,
     hIn: 0.4,
-    paragraphsXml: `<a:p><a:pPr algn="r" rtl="1"/>${faRun("همان ۶ فرمول با کیفیت برداری (asvg:svgBlip + PNG 3x)؛ دقت کنید متن فارسی مورد ۶ چطور رندر می‌شود.", 13, false, COLORS.muted)}<a:endParaRPr lang="fa-IR"/></a:p>`,
+    paragraphsXml:
+      `<a:p><a:pPr algn="r" rtl="1"/>` +
+      faRun("همان ۶ فرمول با کیفیت برداری (", 13, false, COLORS.muted) +
+      enRun("asvg:svgBlip + PNG 3x", 13, false, COLORS.muted) +
+      faRun(")؛ دقت کنید متن فارسی مورد ۶ چطور رندر می‌شود.", 13, false, COLORS.muted) +
+      `<a:endParaRPr lang="fa-IR"/></a:p>`,
   });
 
   const s2Rels: string[] = [
@@ -466,6 +509,10 @@ async function main(): Promise<void> {
     const row = i % 3;
     const xIn = col === 0 ? 6.8 : 0.7;
     const yBase = 1.45 + row * 1.85;
+    const labelRuns =
+      f.id === "persian-text"
+        ? faRun("۶) متن فارسی داخل ", 14, true, COLORS.ink) + enRun("\\text{...}", 14, true, COLORS.ink)
+        : faRun(f.labelFa, 14, true, COLORS.ink);
     s2Shapes += shapeXml({
       id: nextId++,
       name: `SvgLbl_${f.id}`,
@@ -473,7 +520,7 @@ async function main(): Promise<void> {
       yIn: yBase,
       wIn: 5.8,
       hIn: 0.4,
-      paragraphsXml: `<a:p><a:pPr algn="r" rtl="1"/>${faRun(f.labelFa, 14, true, COLORS.ink)}<a:endParaRPr lang="fa-IR"/></a:p>`,
+      paragraphsXml: `<a:p><a:pPr algn="r" rtl="1"/>${labelRuns}<a:endParaRPr lang="fa-IR"/></a:p>`,
     });
     s2Shapes += shapeXml({
       id: nextId++,
@@ -760,6 +807,17 @@ async function main(): Promise<void> {
   const outPath = resolve(outDir, "spike-math-compare.pptx");
   writeFileSync(outPath, pptx);
 
+  const { XMLValidator } = await import("fast-xml-parser");
+  const svgErrors: string[] = [];
+  for (const [k, v] of Object.entries(files)) {
+    if (k.endsWith(".svg")) {
+      const text = Buffer.from(v).toString("utf8");
+      const valid = XMLValidator.validate(text);
+      if (valid !== true) {
+        svgErrors.push(`${k}: ${valid.err.msg}`);
+      }
+    }
+  }
   const { validateOoxmlBuffer } = await import("../../packages/pptx/dist/index.js");
   const check = validateOoxmlBuffer(pptx, "spike-math-compare.pptx");
   console.log(
@@ -771,7 +829,8 @@ async function main(): Promise<void> {
         mathjaxMs,
         totalSvgBytes,
         totalPngBytes,
-        validatorOk: check.ok,
+        svgXmlErrors: svgErrors,
+        validatorOk: check.ok && svgErrors.length === 0,
         errors: check.errors,
         warnings: check.warnings,
         stats: check.stats,

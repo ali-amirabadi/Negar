@@ -14,4 +14,4 @@ These vector assets were traced directly from `Logo/selected-logo.jpeg` (`2048×
 - Play triangle sampled from JPEG: `#F6A629` (`BRAND.md`: `#F5A524`).
 - Background sampled from JPEG: `#FAF7F2` (Paper).
 
-Status: **pending owner visual approval** (side-by-side comparison and 16px preview generated during `P2-0`).
+Status: **approved by owner** at Phase 2 Stop #1 (`2026-12-28`).

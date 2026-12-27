@@ -51,8 +51,9 @@ Tested on 7 fixtures: fraction, summation (`\sum`), limit (`\lim`), `2×2` matri
 
 ## Verification Status (Windows Desktop PowerPoint)
 
-- **Artifact:** `out/spike-math-compare.pptx` (`190,884 B`, `validatorOk: true`, `errors: []`, `warnings: []`, `3` slides, `34` parts, `16` media files).
-- **PowerPoint visual & editability check:** **unverified** — awaiting owner confirmation across all 7 fixtures (fraction, summation, limit, matrix, subscript/superscript, Persian `\text{...}`, and inline formula inside Persian prose).
+- **Artifact:** `out/spike-math-compare.pptx` (`392,856 B`, `validatorOk: true`, `svgXmlErrors: []`, `errors: []`, `warnings: []`, `3` slides, `34` parts, `16` media files).
+- **Round 1 PowerPoint check (owner):** opened with **no Repair**; OMML equations confirmed **editable**; Slide 3a inline OMML rendered inside Persian prose. Slides 2 & 3 showed `"The picture can't be displayed"` because `mathjax-full` already emitted `xmlns="http://www.w3.org/2000/svg"` and the spike injected a duplicate `xmlns` attribute (malformed XML). Fixed + strict `XMLValidator` check added for all `.svg` entries; awaiting Round 2 owner check of Slides 1, 2, and 3.
+- **Note for `P2-1`:** always validate embedded `.svg` parts as strict XML inside `validateOoxmlBuffer`, and note that MathJax SVG splits Persian `\text{...}` into individual `<text>` nodes that depend on viewer font fallback.
 
 ## Proposed Decision
 
