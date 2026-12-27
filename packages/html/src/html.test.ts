@@ -397,7 +397,9 @@ progressBar: true
           id: "deck-logo",
           sourcePath: "./logo.svg",
           mimeType: "image/svg+xml",
-          bytes: new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>'),
+          bytes: Uint8Array.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>', (ch) =>
+            ch.charCodeAt(0),
+          ),
         },
       ],
     });
