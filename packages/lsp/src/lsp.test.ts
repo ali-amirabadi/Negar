@@ -162,6 +162,17 @@ $$
       "ltr",
       "auto",
     ]);
+
+    // P2-2: date: jalali and {{...}} template variable completions.
+    expect(
+      getCompletions("---\ndate: \n---", { line: 1, character: 6 }).map((i) => i.label),
+    ).toEqual(["jalali"]);
+    const varItems = getCompletions("اسلاید {{", { line: 0, character: 9 });
+    expect(varItems.map((i) => i.label)).toContain("{{slide}}");
+    expect(varItems.map((i) => i.label)).toContain("{{total}}");
+    expect(varItems.find((i) => i.label === "{{slide}}")?.insertText).toBe("slide}}");
+    const varClosed = getCompletions("اسلاید {{}}", { line: 0, character: 9 });
+    expect(varClosed.find((i) => i.label === "{{slide}}")?.insertText).toBe("slide");
     expect(getCompletions("x {layout=", { line: 0, character: 10 }).map((i) => i.label)).toContain(
       "two-column",
     );
@@ -193,5 +204,20 @@ $$
         },
       ]),
     ).toEqual([]);
+  });
+
+  it("reports NEG-LINT-002 ZWNJ warnings and offers Insert ZWNJ quick fix", () => {
+    const md = "## نکته ها\n\nاین مثال می گوید اسلاید ها ساده تر است.\n";
+    const uri = "file:///deck/zwnj.md";
+    const diags = diagnoseDocument(md, uri);
+    const zwnjDiags = diags.filter((d) => d.code === "NEG-LINT-002");
+    expect(zwnjDiags.length).toBeGreaterThanOrEqual(4);
+
+    const actions = getCodeActions(md, uri, zwnjDiags);
+    expect(actions.length).toBe(zwnjDiags.length);
+    const firstFix = actions.find((a) => a.title === "Insert ZWNJ (half-space)");
+    expect(firstFix?.edit?.changes?.[uri]?.[0]?.newText).toBe("\u200C");
+    const joinFix = actions.find((a) => a.title === "Remove stray space");
+    expect(joinFix?.edit?.changes?.[uri]?.[0]?.newText).toBe("");
   });
 });

@@ -15,7 +15,10 @@ Exported from `packages/bidi/src/index.ts`:
 - `toPersianDigits(text)`, `toLatinDigits(text)`, `convertDigitsForRuns(runs, mode)`: digit conversion respecting `persian`, `latin`, and `auto` modes (leaving `en-US` technical spans like `O(1)` untouched in `persian`/`auto`).
 - `normalizePersianChars(text)`: converts Arabic Yeh (`ي`, `ى`) → `ی` and Kaf (`ك`) → `ک`, returning `{ text, changes }` (reusable by `negar lint --fix`).
 - `mapOutsideMath(text, transform)`: applies a text transform outside inline/display math (`$...$`, `$$...$$`).
-- `applyBidiToDeck(deck)`: applies IR-only normalization, digit policy, direction resolution, and run segmentation to a `ParsedDeck` while leaving source `.md`, inline code, code blocks, URLs, and math untouched.
+- `normalizeGuillemets(text)`: linear `O(n)` ASCII guillemet conversion (`<<text>>` / `<< text >>` → `«text»`) skipping bare `http(s)://` URLs, empty `<<>>`, and unpaired `<<`.
+- `gregorianToJalali(year, month, day)`, `formatJalaliDate(date, lang, digits, useUtc?)`, `resolveDeckDate(rawDate, lang, digits, now?)`: pure, locale-independent Jalali calendar conversion supporting `date: jalali` and deterministic `date: jalali:YYYY-MM-DD`.
+- `expandTemplateVars(text, vars)`: expands `{{title}}`, `{{subtitle}}`, `{{author}}`, `{{date}}`, `{{slide}}`, and `{{total}}` outside bare URLs while leaving unknown/unset tokens verbatim.
+- `applyBidiToDeck(deck, options?)`: applies IR-only normalization (`ی`/`ک`, `<< >>` → `«»` in RTL prose), Jalali date resolution, template variable expansion, digit policy, direction resolution, and run segmentation to a `ParsedDeck` while leaving source `.md`, inline code, code blocks, raw URLs/autolinks, and math untouched. Accepts optional `{ now?: Date }` for deterministic tests.
 
 ## Usage
 
@@ -38,8 +41,8 @@ const htmlText = isolateForHtml("ساختار std::vector<int> سریع است."
 
 ## Limitations
 
-- ZWNJ suggestions and guillemet (`<< >>` → `«»`) normalization are scheduled for Phase 2 (`negar lint`).
 - `applyBidiToDeck` does not mutate `CodeElement` comment text (even if Arabic `ي`/`ك` appears inside a code comment), strictly honoring the rule that code is never rewritten.
+- `remark-gfm` terminates bare autolinks at `<` or `{`, so literal URLs containing those characters should be written as explicit Markdown links `[label](https://...)` or percent-encoded.
 
 ## How to Test
 

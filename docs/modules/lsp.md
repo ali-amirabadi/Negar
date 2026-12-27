@@ -6,9 +6,9 @@ Provides IDE-agnostic Language Server Protocol support for Negar Markdown decks:
 
 ## Public API
 
-- **`diagnoseDocument(text, uri, options?)`:** parses, applies BiDi + layout overflow checks, validates inline and display LaTeX via `latexToOmml`, and runs `fixArabicCharsOutsideProtected` (skipping code, math, frontmatter, and URLs).
-- **`getCompletions(text, position, options?)`:** completes YAML frontmatter keys/values (dynamic `listThemes()`), `{...}` attribute keys/flags/values, `:::` directive snippets, and sandboxed relative `.md` files inside `rootDir` for `@include`.
-- **`getCodeActions(text, uri, diagnostics)`:** produces surgical `TextEdit` quick fixes for Arabic `ي`/`ى`/`ك` (`NEG-LINT-001`), a document-wide fix-all action outside protected spans, and typo fixes for misspelled `{...}` attributes (`NEG-PARSE-005`).
+- **`diagnoseDocument(text, uri, options?)`:** parses, applies BiDi + layout overflow checks, validates inline and display LaTeX via `latexToOmml`, and runs `fixArabicCharsOutsideProtected` (`NEG-LINT-001`) plus optional ZWNJ checks via `lintZwnjOutsideProtected` (`NEG-LINT-002`) — skipping code, math, frontmatter, and URLs.
+- **`getCompletions(text, position, options?)`:** completes YAML frontmatter keys/values (dynamic `listThemes()`, `date: jalali`), `{{...}}` template variables (`title`, `subtitle`, `author`, `date`, `slide`, `total`), `{...}` attribute keys/flags/values, `:::` directive snippets, and sandboxed relative `.md` files inside `rootDir` for `@include`.
+- **`getCodeActions(text, uri, diagnostics)`:** produces surgical `TextEdit` quick fixes for Arabic `ي`/`ى`/`ك` (`NEG-LINT-001`), a document-wide Arabic fix-all action outside protected spans, `Insert ZWNJ (half-space)` quick fixes (`NEG-LINT-002`), and typo fixes for misspelled `{...}` attributes (`NEG-PARSE-005`).
 - **`negar-lsp` binary (`src/server.ts`):** debounced (120 ms) stdio/IPC LSP server built on `vscode-languageserver@11.0.2` (MIT) and `vscode-languageserver-textdocument@1.0.16` (MIT).
 
 ## Design Notes
@@ -19,7 +19,7 @@ Provides IDE-agnostic Language Server Protocol support for Negar Markdown decks:
 ## Limitations
 
 - Single-file validation only (cross-file diagnostics across `@include` targets follow in Phase 3).
-- `negar-lsp` currently checks syntax, layout, OMML math, and Arabic Yeh/Kaf; ZWNJ hints arrive with `P2-2`.
+- ZWNJ lint (`NEG-LINT-002`) intentionally covers high-precision cases (`می`/`نمی` + verb, plural `ها` family, `تر`/`ترین`) without silent edits.
 
 ## How to Test
 

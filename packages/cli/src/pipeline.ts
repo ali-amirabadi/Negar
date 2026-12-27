@@ -6,7 +6,7 @@ import { renderHtml } from "@negar/html";
 import { highlightDeckCode, renderPptxWithDiagnostics } from "@negar/pptx";
 import { DEFAULT_THEME_ID, getTheme, listThemes } from "@negar/themes";
 import { collectLocalImageAssets, createOsIncludeResolver } from "./fs-sandbox.ts";
-import { fixArabicCharsOutsideProtected } from "./lint-fix.ts";
+import { fixArabicCharsOutsideProtected, lintZwnjOutsideProtected } from "./lint-fix.ts";
 import { exportPdfFromHtml, type PdfExporter } from "./pdf.ts";
 
 export type OutputFormat = "pptx" | "html" | "pdf";
@@ -290,8 +290,13 @@ export function lintDeck(
   const themeId = options.themeId ?? parsed.metadata.theme ?? DEFAULT_THEME_ID;
   const theme = getTheme(themeId) ?? getTheme(DEFAULT_THEME_ID);
   const layoutDiags = theme ? layoutDeck(applyBidiToDeck(parsed), { theme }).diagnostics : [];
+  const zwnjWarnings = lintZwnjOutsideProtected(sourceToCheck, entryFile).warnings;
 
-  const combined = sortDiagnostics([...layoutDiags, ...(fixed ? [] : fixResult.warnings)]);
+  const combined = sortDiagnostics([
+    ...layoutDiags,
+    ...(fixed ? [] : fixResult.warnings),
+    ...zwnjWarnings,
+  ]);
   return {
     diagnostics: combined,
     hasErrors: hasErrors(combined),

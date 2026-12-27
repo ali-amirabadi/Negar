@@ -3,7 +3,11 @@ export {
   createOsIncludeResolver,
   isPathInsideRoot,
 } from "./fs-sandbox.ts";
-export { fixArabicCharsOutsideProtected, type LintFixResult } from "./lint-fix.ts";
+export {
+  fixArabicCharsOutsideProtected,
+  type LintFixResult,
+  lintZwnjOutsideProtected,
+} from "./lint-fix.ts";
 export {
   exportPdfFromHtml,
   findExternalResourceUrls,
