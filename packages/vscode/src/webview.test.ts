@@ -130,5 +130,16 @@ not a break
       highlight: false,
     });
     expect(noHl.hasErrors).toBe(false);
+
+    // P2-2: guillemets, Jalali date, and slide/author variables render inside live preview.
+    const typo = await renderLivePreviewHtml(
+      "---\ntitle: <<نگار>>\nauthor: تیم نگار\ndate: jalali:2026-12-28\ndigits: persian\n---\n\n## اسلاید {{slide}} از {{total}}\n\nمتن <<مهم>> توسط {{author}} — {{date}}\n",
+      { fileName: "typo.md", nonce: "n7", highlight: false },
+    );
+    expect(typo.hasErrors).toBe(false);
+    expect(typo.html).toContain("«مهم»");
+    expect(typo.html).toContain("۷ دی ۱۴۰۵");
+    expect(typo.html).toContain("تیم نگار");
+    expect(typo.html).toContain("اسلاید ۱ از ۱");
   });
 });

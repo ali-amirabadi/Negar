@@ -1,4 +1,4 @@
-export { applyBidiToDeck } from "./apply-deck.ts";
+export { type ApplyBidiOptions, applyBidiToDeck } from "./apply-deck.ts";
 export { detectDirection, segmentBidiRuns } from "./segment.ts";
 export {
   type CharNormalizationChange,
@@ -18,3 +18,12 @@ export {
   toPersianDigits,
   wrapHtmlIsolates,
 } from "./text-utils.ts";
+export {
+  expandTemplateVars,
+  formatJalaliDate,
+  gregorianToJalali,
+  type JalaliDate,
+  normalizeGuillemets,
+  resolveDeckDate,
+  type TemplateVars,
+} from "./typography.ts";

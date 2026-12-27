@@ -6,6 +6,7 @@ import {
   createOsIncludeResolver,
   fixArabicCharsOutsideProtected,
   isPathInsideRoot,
+  lintZwnjOutsideProtected,
 } from "@negar/cli";
 import {
   createDiagnostic,
@@ -80,6 +81,14 @@ const ATTR_KEY_ITEMS = [
   { label: "highlight", insertText: 'highlight="1"' },
 ];
 const ATTR_FLAG_ITEMS = ["click", "with"];
+const TEMPLATE_VAR_ITEMS = [
+  { label: "title", detail: "Deck title from frontmatter" },
+  { label: "subtitle", detail: "Deck subtitle from frontmatter" },
+  { label: "author", detail: "Deck author from frontmatter" },
+  { label: "date", detail: "Resolved deck date (supports date: jalali)" },
+  { label: "slide", detail: "Current 1-based slide number" },
+  { label: "total", detail: "Total number of slides" },
+];
 
 function uriToPathAndFile(uri: string): { filePath: string | null; fileName: string } {
   if (uri.startsWith("file://")) {
@@ -200,7 +209,9 @@ function toLspRange(lines: readonly string[], diag: Diagnostic): Range {
   const lineText = lines[lineIdx] ?? "";
   const colIdx = Math.max(0, Math.min(lineText.length, diag.location.column - 1));
   const endCol =
-    diag.code === "NEG-LINT-001" ? Math.min(lineText.length, colIdx + 1) : lineText.length;
+    diag.code === "NEG-LINT-001" || diag.code === "NEG-LINT-002"
+      ? Math.min(lineText.length, colIdx + 1)
+      : lineText.length;
   return {
     start: { line: lineIdx, character: colIdx },
     end: { line: lineIdx, character: Math.max(colIdx, endCol) },
@@ -243,6 +254,8 @@ export function diagnoseDocument(
 
   const lint = fixArabicCharsOutsideProtected(text, fileName);
   rawDiags.push(...lint.warnings);
+  const zwnj = lintZwnjOutsideProtected(text, fileName);
+  rawDiags.push(...zwnj.warnings);
 
   const seen = new Set<string>();
   const results: LspDiagnostic[] = [];
@@ -344,6 +357,16 @@ export function getCompletions(
     if (/^\s*aspectRatio\s*:\s*["']?[\d:]*$/.test(prefix)) {
       return listItems(['"16:9"', '"4:3"'], CompletionItemKind.Value);
     }
+    if (/^\s*date\s*:\s*\S*$/.test(prefix)) {
+      return [
+        {
+          label: "jalali",
+          insertText: "jalali",
+          detail: "Current Persian (Solar Hijri) date",
+          kind: CompletionItemKind.Value,
+        },
+      ];
+    }
     if (/^\s*transition\s*:\s*\S*$/.test(prefix)) {
       return listItems(TRANSITION_VALUES, CompletionItemKind.Value);
     }
@@ -351,6 +374,7 @@ export function getCompletions(
       return [
         { label: "title", insertText: "title: ", kind: CompletionItemKind.Property },
         { label: "author", insertText: "author: ", kind: CompletionItemKind.Property },
+        { label: "date", insertText: "date: jalali", kind: CompletionItemKind.Property },
         { label: "lang", insertText: "lang: fa", kind: CompletionItemKind.Property },
         { label: "digits", insertText: "digits: persian", kind: CompletionItemKind.Property },
         { label: "theme", insertText: "theme: negar-light", kind: CompletionItemKind.Property },
@@ -381,6 +405,18 @@ export function getCompletions(
         insertText: "::: notes\n$1\n:::",
       },
     ];
+  }
+
+  // 3b) Template variable completion inside `{{...}}`.
+  if (/\{\{[a-zA-Z_]*$/.test(prefix)) {
+    const after = line.slice(position.character);
+    const hasClose = after.startsWith("}}");
+    return TEMPLATE_VAR_ITEMS.map((item) => ({
+      label: `{{${item.label}}}`,
+      insertText: hasClose ? item.label : `${item.label}}}`,
+      detail: item.detail,
+      kind: CompletionItemKind.Variable,
+    }));
   }
 
   // 4) Inside `{...}` attribute block.
@@ -475,6 +511,38 @@ export function getCodeActions(
                     end: { line: lineIdx, character: colIdx + 1 },
                   },
                   replacement,
+                ),
+              ],
+            },
+          },
+        });
+      }
+      continue;
+    }
+
+    if (code === "NEG-LINT-002") {
+      const lineIdx = diag.range.start.line;
+      const colIdx = diag.range.start.character;
+      const lineText = lines[lineIdx] ?? "";
+      if (lineText[colIdx] === " ") {
+        const data = diag.data as { suggestion?: string } | undefined;
+        const suggestion =
+          data?.suggestion ?? (typeof diag.message === "string" ? diag.message : "");
+        const useJoin = suggestion.startsWith("Remove space:");
+        actions.push({
+          title: useJoin ? "Remove stray space" : "Insert ZWNJ (half-space)",
+          kind: CodeActionKind.QuickFix,
+          diagnostics: [diag],
+          isPreferred: true,
+          edit: {
+            changes: {
+              [uri]: [
+                TextEdit.replace(
+                  {
+                    start: { line: lineIdx, character: colIdx },
+                    end: { line: lineIdx, character: colIdx + 1 },
+                  },
+                  useJoin ? "" : "\u200C",
                 ),
               ],
             },
