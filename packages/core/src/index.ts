@@ -60,6 +60,8 @@ export {
   ListElementSchema,
   type ListItem,
   ListItemSchema,
+  type MathElement,
+  MathElementSchema,
   type OverflowInfo,
   OverflowInfoSchema,
   type Paragraph,

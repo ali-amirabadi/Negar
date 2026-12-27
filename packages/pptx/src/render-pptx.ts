@@ -1,25 +1,30 @@
 import { segmentBidiRuns, stripIsolates } from "@negar/bidi";
-import type {
-  BidiRun,
-  CodeElement,
-  DeckIR,
-  HeadingElement,
-  ImageElement,
-  LayoutBox,
-  ListElement,
-  ListItem,
-  Paragraph,
-  ResolvedAsset,
-  ResolvedDirection,
-  ShapeElement,
-  SlideIR,
-  TableCell,
-  TableElement,
-  TextElement,
-  TextSpan,
-  ThemeTokens,
+import {
+  type BidiRun,
+  type CodeElement,
+  createDiagnostic,
+  type DeckIR,
+  type Diagnostic,
+  type HeadingElement,
+  type ImageElement,
+  type LayoutBox,
+  type ListElement,
+  type ListItem,
+  type MathElement,
+  type Paragraph,
+  type ResolvedAsset,
+  type ResolvedDirection,
+  type ShapeElement,
+  type SlideIR,
+  type SourceLocation,
+  type TableCell,
+  type TableElement,
+  type TextElement,
+  type TextSpan,
+  type ThemeTokens,
 } from "@negar/core";
 import { strToU8, zipSync } from "fflate";
+import { latexToOmml } from "./math-omml.ts";
 import { buildSlideTimingXml, buildTransitionXml, type ResolvedAnimationTarget } from "./timing.ts";
 import {
   computeCodePartWidthIn,
@@ -45,6 +50,13 @@ export interface RenderPptxOptions {
   readonly codePersianAdvanceRatio?: number;
   /** Tab stop width used to expand `\t` in emitted code runs and comment offset math (default: 4). */
   readonly tabSize?: number;
+  /** Optional callback receiving structured diagnostics emitted during PPTX serialization (e.g. `NEG-MATH-001`). */
+  readonly onDiagnostic?: (diagnostic: Diagnostic) => void;
+}
+
+export interface RenderPptxResult {
+  readonly bytes: Uint8Array;
+  readonly diagnostics: Diagnostic[];
 }
 
 interface MediaEntry {
@@ -67,6 +79,8 @@ interface SlideRenderContext {
   readonly slideRels: string[];
   readonly animatedTargets: Set<string>;
   readonly animationTargets: Map<string, ResolvedAnimationTarget>;
+  readonly diagnostics: Diagnostic[];
+  readonly onDiagnostic?: (diagnostic: Diagnostic) => void;
   nextShapeId: number;
   nextSlideRelId: number;
   allocShapeId(): number;
@@ -147,39 +161,107 @@ function spanToRuns(span: TextSpan, baseDir: ResolvedDirection): BidiRun[] {
   return segmentBidiRuns(stripIsolates(span.text), baseLang);
 }
 
+interface ParagraphRunsResult {
+  readonly xml: string;
+  readonly fallbackXml: string;
+  readonly hasMath: boolean;
+}
+
+function recordMathError(
+  ctx: SlideRenderContext,
+  latex: string,
+  reason: string,
+  location: SourceLocation,
+): void {
+  const diag = createDiagnostic(
+    "NEG-MATH-001",
+    "error",
+    `Unsupported or invalid LaTeX math '${latex}': ${reason}. Inline math is OMML-only and never falls back to an image overlay (ADR-0003).`,
+    location,
+    "Simplify the LaTeX expression to supported OMML constructs or fix the syntax error.",
+  );
+  ctx.diagnostics.push(diag);
+  ctx.onDiagnostic?.(diag);
+}
+
+function wrapAlternateContent(choiceXml: string, fallbackXml: string): string {
+  return (
+    `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">` +
+    `<mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">${choiceXml}</mc:Choice>` +
+    `<mc:Fallback>${fallbackXml}</mc:Fallback></mc:AlternateContent>`
+  );
+}
+
 function buildParagraphRunsXml(
   paragraph: Paragraph,
   ctx: SlideRenderContext,
-  opts: { sizePt: number; color: string; bold?: boolean; italic?: boolean },
-): string {
+  opts: {
+    sizePt: number;
+    color: string;
+    bold?: boolean;
+    italic?: boolean;
+    location?: SourceLocation;
+  },
+): ParagraphRunsResult {
   const dir = resolveParaDir(paragraph, ctx.slideDir);
   const persianFont = ctx.theme.typography.persianFont;
   const latinFont = ctx.theme.typography.latinFont;
   const parts: string[] = [];
+  const fallbackParts: string[] = [];
+  let hasMath = false;
 
   for (const span of paragraph.spans) {
+    if (span.style?.math) {
+      hasMath = true;
+      const mathRes = latexToOmml(span.text, {
+        display: false,
+        sizePt: opts.sizePt,
+        color: span.style.color ?? opts.color,
+        persianFont,
+        latinFont,
+      });
+      const fallbackRun = buildTextRunXml(span.text, {
+        sizePt: opts.sizePt,
+        color: span.style.color ?? opts.color,
+        lang: "en-US",
+        latinFont: "Cambria Math",
+        csFont: persianFont,
+        bold: Boolean(opts.bold || span.style.bold),
+        italic: Boolean(opts.italic || span.style.italic),
+      });
+      fallbackParts.push(fallbackRun);
+      if (mathRes.ok) {
+        parts.push(`<a14:m>${mathRes.ommlXml}</a14:m>`);
+      } else {
+        recordMathError(ctx, span.text, mathRes.reason, opts.location ?? { line: 1, column: 1 });
+        // ADR-0003: never fall back to an inline image overlay; keep readable plain text alongside NEG-MATH-001 error.
+        parts.push(fallbackRun);
+      }
+      continue;
+    }
+
     const runs = spanToRuns(span, dir);
     const isInlineCode = span.style?.code === true;
     const color = span.style?.color ?? (isInlineCode ? ctx.theme.colors.primary : opts.color);
     for (const run of runs) {
       const latin = isInlineCode ? ctx.codeFont : run.lang === "fa-IR" ? persianFont : latinFont;
       const cs = isInlineCode ? ctx.codeFont : persianFont;
-      parts.push(
-        buildTextRunXml(run.text, {
-          sizePt: isInlineCode ? Math.max(10, opts.sizePt - 1) : opts.sizePt,
-          color,
-          lang: run.lang,
-          latinFont: latin,
-          csFont: cs,
-          bold: Boolean(opts.bold || span.style?.bold),
-          italic: Boolean(opts.italic || span.style?.italic),
-          underline: Boolean(span.style?.underline || span.style?.href),
-          strike: Boolean(span.style?.strikethrough),
-        }),
-      );
+      const runXml = buildTextRunXml(run.text, {
+        sizePt: isInlineCode ? Math.max(10, opts.sizePt - 1) : opts.sizePt,
+        color,
+        lang: run.lang,
+        latinFont: latin,
+        csFont: cs,
+        bold: Boolean(opts.bold || span.style?.bold),
+        italic: Boolean(opts.italic || span.style?.italic),
+        underline: Boolean(span.style?.underline || span.style?.href),
+        strike: Boolean(span.style?.strikethrough),
+      });
+      parts.push(runXml);
+      fallbackParts.push(runXml);
     }
   }
-  return parts.join("");
+  return { xml: parts.join(""), fallbackXml: fallbackParts.join(""), hasMath };
 }
 
 function rectShapeXml(opts: {
@@ -239,26 +321,41 @@ function renderHeading(el: HeadingElement, box: LayoutBox, ctx: SlideRenderConte
           ? ctx.theme.typography.subtitleSizePt
           : ctx.theme.typography.bodySizePt;
   const color = el.level === 1 ? ctx.theme.colors.ink : ctx.theme.colors.ink;
-  const runsXml = buildParagraphRunsXml(el.paragraph, ctx, {
+  const runsRes = buildParagraphRunsXml(el.paragraph, ctx, {
     sizePt,
     color,
     bold: true,
+    location: el.location,
   });
   const endLang = dir === "rtl" ? "fa-IR" : "en-US";
-  const pXml =
+  const makePara = (inner: string): string =>
     `<a:p><a:pPr algn="${algn}" rtl="${dir === "rtl" ? "1" : "0"}"/>` +
-    `${runsXml}<a:endParaRPr lang="${endLang}" sz="${ptToHundredths(sizePt)}"/></a:p>`;
+    `${inner}<a:endParaRPr lang="${endLang}" sz="${ptToHundredths(sizePt)}"/></a:p>`;
 
-  return rectShapeXml({
+  const choiceXml = rectShapeXml({
     id,
     name: `Heading_${el.id}`,
     xIn: box.rect.x,
     yIn: box.rect.y,
     wIn: box.rect.w,
     hIn: box.rect.h,
-    paragraphsXml: pXml,
+    paragraphsXml: makePara(runsRes.xml),
     anchor: el.level === 1 ? "ctr" : "t",
   });
+  if (!runsRes.hasMath) {
+    return choiceXml;
+  }
+  const fallbackXml = rectShapeXml({
+    id: ctx.allocShapeId(),
+    name: `HeadingFallback_${el.id}`,
+    xIn: box.rect.x,
+    yIn: box.rect.y,
+    wIn: box.rect.w,
+    hIn: box.rect.h,
+    paragraphsXml: makePara(runsRes.fallbackXml),
+    anchor: el.level === 1 ? "ctr" : "t",
+  });
+  return wrapAlternateContent(choiceXml, fallbackXml);
 }
 
 function renderText(el: TextElement, box: LayoutBox, ctx: SlideRenderContext): string {
@@ -267,32 +364,50 @@ function renderText(el: TextElement, box: LayoutBox, ctx: SlideRenderContext): s
   const sizePt = ctx.theme.typography.bodySizePt;
   const lnSpcPct = Math.round(ctx.theme.typography.lineHeight * 100_000);
 
-  const paragraphsXml = el.paragraphs
-    .map((p) => {
-      const dir = resolveParaDir(p, ctx.slideDir);
-      const algn = mapAlign(p.align, dir);
-      const endLang = dir === "rtl" ? "fa-IR" : "en-US";
-      const runs = buildParagraphRunsXml(p, ctx, {
-        sizePt,
-        color: ctx.theme.colors.ink,
-      });
-      return (
-        `<a:p><a:pPr algn="${algn}" rtl="${dir === "rtl" ? "1" : "0"}">` +
-        `<a:lnSpc><a:spcPct val="${lnSpcPct}"/></a:lnSpc></a:pPr>` +
-        `${runs}<a:endParaRPr lang="${endLang}" sz="${ptToHundredths(sizePt)}"/></a:p>`
-      );
-    })
-    .join("");
+  let anyMath = false;
+  const choiceParas: string[] = [];
+  const fallbackParas: string[] = [];
 
-  return rectShapeXml({
+  for (const p of el.paragraphs) {
+    const dir = resolveParaDir(p, ctx.slideDir);
+    const algn = mapAlign(p.align, dir);
+    const endLang = dir === "rtl" ? "fa-IR" : "en-US";
+    const runsRes = buildParagraphRunsXml(p, ctx, {
+      sizePt,
+      color: ctx.theme.colors.ink,
+      location: el.location,
+    });
+    if (runsRes.hasMath) anyMath = true;
+    const prefix =
+      `<a:p><a:pPr algn="${algn}" rtl="${dir === "rtl" ? "1" : "0"}">` +
+      `<a:lnSpc><a:spcPct val="${lnSpcPct}"/></a:lnSpc></a:pPr>`;
+    const suffix = `<a:endParaRPr lang="${endLang}" sz="${ptToHundredths(sizePt)}"/></a:p>`;
+    choiceParas.push(`${prefix}${runsRes.xml}${suffix}`);
+    fallbackParas.push(`${prefix}${runsRes.fallbackXml}${suffix}`);
+  }
+
+  const choiceXml = rectShapeXml({
     id,
     name: `Text_${el.id}`,
     xIn: box.rect.x,
     yIn: box.rect.y,
     wIn: box.rect.w,
     hIn: box.rect.h,
-    paragraphsXml,
+    paragraphsXml: choiceParas.join(""),
   });
+  if (!anyMath) {
+    return choiceXml;
+  }
+  const fallbackXml = rectShapeXml({
+    id: ctx.allocShapeId(),
+    name: `TextFallback_${el.id}`,
+    xIn: box.rect.x,
+    yIn: box.rect.y,
+    wIn: box.rect.w,
+    hIn: box.rect.h,
+    paragraphsXml: fallbackParas.join(""),
+  });
+  return wrapAlternateContent(choiceXml, fallbackXml);
 }
 
 function flattenListParagraphs(
@@ -303,12 +418,14 @@ function flattenListParagraphs(
   listDir: ResolvedDirection,
   listShapeId: number,
   pCounter: { value: number },
-): string[] {
+): { choice: string[]; fallback: string[]; hasMath: boolean } {
   const sizePt = Math.max(12, ctx.theme.typography.bodySizePt - depth * 1);
   const lnSpcPct = Math.round(ctx.theme.typography.lineHeight * 100_000);
   const indentEmu = 228_600;
   const marginEmu = inToEmu(ctx.theme.spacing.bulletIndentIn * (depth + 1));
-  const out: string[] = [];
+  const choice: string[] = [];
+  const fallback: string[] = [];
+  let hasMath = false;
 
   for (const item of items) {
     ctx.animationTargets.set(item.id, {
@@ -327,35 +444,39 @@ function flattenListParagraphs(
     const buXml = ordered
       ? `<a:buClr>${parseHexColor(ctx.theme.colors.primary).rgb ? `<a:srgbClr val="${parseHexColor(ctx.theme.colors.primary).rgb}"/>` : ""}</a:buClr><a:buAutoNum type="arabicPeriod"/>`
       : `<a:buClr><a:srgbClr val="${parseHexColor(ctx.theme.colors.primary).rgb}"/></a:buClr><a:buChar char="${depth === 0 ? "•" : "◦"}"/>`;
-    const runs = buildParagraphRunsXml(item.paragraph, ctx, {
+    const runsRes = buildParagraphRunsXml(item.paragraph, ctx, {
       sizePt,
       color: ctx.theme.colors.ink,
+      location: item.location,
     });
+    if (runsRes.hasMath) hasMath = true;
     const endLang = isRtl ? "fa-IR" : "en-US";
-    out.push(
+    const prefix =
       `<a:p><a:pPr ${marginAttr}><a:lnSpc><a:spcPct val="${lnSpcPct}"/></a:lnSpc>` +
-        `<a:spcAft><a:spcPts val="400"/></a:spcAft>${buXml}</a:pPr>` +
-        `${runs}<a:endParaRPr lang="${endLang}" sz="${ptToHundredths(sizePt)}"/></a:p>`,
-    );
+      `<a:spcAft><a:spcPts val="400"/></a:spcAft>${buXml}</a:pPr>`;
+    const suffix = `<a:endParaRPr lang="${endLang}" sz="${ptToHundredths(sizePt)}"/></a:p>`;
+    choice.push(`${prefix}${runsRes.xml}${suffix}`);
+    fallback.push(`${prefix}${runsRes.fallbackXml}${suffix}`);
 
     if (item.children) {
       for (const childList of item.children) {
         const childDir = childList.dir === "auto" ? listDir : childList.dir;
-        out.push(
-          ...flattenListParagraphs(
-            childList.items,
-            childList.ordered,
-            depth + 1,
-            ctx,
-            childDir,
-            listShapeId,
-            pCounter,
-          ),
+        const sub = flattenListParagraphs(
+          childList.items,
+          childList.ordered,
+          depth + 1,
+          ctx,
+          childDir,
+          listShapeId,
+          pCounter,
         );
+        if (sub.hasMath) hasMath = true;
+        choice.push(...sub.choice);
+        fallback.push(...sub.fallback);
       }
     }
   }
-  return out;
+  return { choice, fallback, hasMath };
 }
 
 function renderList(el: ListElement, box: LayoutBox, ctx: SlideRenderContext): string {
@@ -363,25 +484,100 @@ function renderList(el: ListElement, box: LayoutBox, ctx: SlideRenderContext): s
   ctx.animationTargets.set(el.id, { spid: id, kind: "sp" });
   const listDir: ResolvedDirection = el.dir === "auto" ? ctx.slideDir : el.dir;
   const pCounter = { value: 0 };
-  const paragraphsXml = flattenListParagraphs(
-    el.items,
-    el.ordered,
-    0,
-    ctx,
-    listDir,
-    id,
-    pCounter,
-  ).join("");
+  const built = flattenListParagraphs(el.items, el.ordered, 0, ctx, listDir, id, pCounter);
 
-  return rectShapeXml({
+  const choiceXml = rectShapeXml({
     id,
     name: `List_${el.id}`,
     xIn: box.rect.x,
     yIn: box.rect.y,
     wIn: box.rect.w,
     hIn: box.rect.h,
-    paragraphsXml,
+    paragraphsXml: built.choice.join(""),
   });
+  if (!built.hasMath) {
+    return choiceXml;
+  }
+  const fallbackXml = rectShapeXml({
+    id: ctx.allocShapeId(),
+    name: `ListFallback_${el.id}`,
+    xIn: box.rect.x,
+    yIn: box.rect.y,
+    wIn: box.rect.w,
+    hIn: box.rect.h,
+    paragraphsXml: built.fallback.join(""),
+  });
+  return wrapAlternateContent(choiceXml, fallbackXml);
+}
+
+function renderMathBlock(el: MathElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  const id = ctx.allocShapeId();
+  const fallbackId = ctx.allocShapeId();
+  ctx.animationTargets.set(el.id, { spid: id, kind: "sp" });
+  const sizePt = Math.max(18, ctx.theme.typography.bodySizePt + 2);
+  const mathRes = latexToOmml(el.latex, {
+    display: true,
+    sizePt,
+    color: ctx.theme.colors.ink,
+    persianFont: ctx.theme.typography.persianFont,
+    latinFont: ctx.theme.typography.latinFont,
+  });
+
+  const fallbackRun = buildTextRunXml(el.latex, {
+    sizePt: Math.max(12, sizePt - 4),
+    color: mathRes.ok ? ctx.theme.colors.ink : ctx.theme.colors.error,
+    lang: "en-US",
+    latinFont: "Cambria Math",
+    csFont: ctx.theme.typography.persianFont,
+  });
+  const fallbackXml = rectShapeXml({
+    id: fallbackId,
+    name: `MathFallback_${el.id}`,
+    xIn: box.rect.x,
+    yIn: box.rect.y,
+    wIn: box.rect.w,
+    hIn: box.rect.h,
+    fill: ctx.theme.colors.surface,
+    borderColor: mathRes.ok ? ctx.theme.colors.border : ctx.theme.colors.error,
+    borderWidthPt: 1,
+    rounded: true,
+    anchor: "ctr",
+    paragraphsXml: `<a:p><a:pPr algn="ctr"/>${fallbackRun}<a:endParaRPr lang="en-US"/></a:p>`,
+  });
+
+  if (!mathRes.ok) {
+    recordMathError(ctx, el.latex, mathRes.reason, el.location);
+    return rectShapeXml({
+      id,
+      name: `MathError_${el.id}`,
+      xIn: box.rect.x,
+      yIn: box.rect.y,
+      wIn: box.rect.w,
+      hIn: box.rect.h,
+      fill: ctx.theme.colors.surface,
+      borderColor: ctx.theme.colors.error,
+      borderWidthPt: 1.5,
+      rounded: true,
+      anchor: "ctr",
+      paragraphsXml: `<a:p><a:pPr algn="ctr"/>${fallbackRun}<a:endParaRPr lang="en-US"/></a:p>`,
+    });
+  }
+
+  const choiceXml = rectShapeXml({
+    id,
+    name: `Math_${el.id}`,
+    xIn: box.rect.x,
+    yIn: box.rect.y,
+    wIn: box.rect.w,
+    hIn: box.rect.h,
+    fill: ctx.theme.colors.surface,
+    borderColor: ctx.theme.colors.border,
+    borderWidthPt: 1,
+    rounded: true,
+    anchor: "ctr",
+    paragraphsXml: `<a:p><a:pPr algn="ctr"/><a14:m>${mathRes.ommlXml}</a14:m><a:endParaRPr lang="en-US"/></a:p>`,
+  });
+  return wrapAlternateContent(choiceXml, fallbackXml);
 }
 
 function renderCode(el: CodeElement, box: LayoutBox, ctx: SlideRenderContext): string {
@@ -659,10 +855,11 @@ function renderTable(el: TableElement, box: LayoutBox, ctx: SlideRenderContext):
           sizePt: ctx.theme.typography.tableSizePt,
           color: inkHex,
           bold,
+          location: el.location,
         });
         return (
           `<a:p><a:pPr algn="${algn}" rtl="${dir === "rtl" ? "1" : "0"}"/>` +
-          `${runs}<a:endParaRPr lang="${endLang}" sz="${ptToHundredths(ctx.theme.typography.tableSizePt)}"/></a:p>`
+          `${runs.fallbackXml}<a:endParaRPr lang="${endLang}" sz="${ptToHundredths(ctx.theme.typography.tableSizePt)}"/></a:p>`
         );
       })
       .join("");
@@ -842,6 +1039,9 @@ function buildSlideXml(slide: SlideIR, ctx: SlideRenderContext, accentBarHex: st
       case "code":
         shapes.push(renderCode(el, box, ctx));
         break;
+      case "math":
+        shapes.push(renderMathBlock(el, box, ctx));
+        break;
       case "table":
         shapes.push(renderTable(el, box, ctx));
         break;
@@ -860,7 +1060,8 @@ function buildSlideXml(slide: SlideIR, ctx: SlideRenderContext, accentBarHex: st
   return (
     `${XML_HEADER}<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ` +
     `xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ` +
-    `xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">` +
+    `xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" ` +
+    `xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">` +
     `<p:cSld><p:bg><p:bgPr>${solidFillXml(ctx.theme.colors.background)}<a:effectLst/></p:bgPr></p:bg>` +
     `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
     `<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/>` +
@@ -928,7 +1129,19 @@ function buildThemeXml(theme: ThemeTokens): string {
  * Browser-safe: zero `node:` imports.
  */
 export function renderPptx(deck: DeckIR, options: RenderPptxOptions = {}): Uint8Array {
+  return renderPptxWithDiagnostics(deck, options).bytes;
+}
+
+/**
+ * Same as `renderPptx`, but also returns structured diagnostics collected during
+ * serialization (e.g. `NEG-MATH-001` for unsupported or invalid LaTeX formulas).
+ */
+export function renderPptxWithDiagnostics(
+  deck: DeckIR,
+  options: RenderPptxOptions = {},
+): RenderPptxResult {
   const { theme } = deck;
+  const diagnostics: Diagnostic[] = [];
   const codeFont = options.codeFont ?? theme.typography.codeFont ?? DEFAULT_CODE_FONT;
   const codeAdvanceRatio =
     options.codeFontAdvanceRatio ??
@@ -988,6 +1201,8 @@ export function renderPptx(deck: DeckIR, options: RenderPptxOptions = {}): Uint8
       ],
       animatedTargets: new Set(slide.animations.map((a) => a.targetId)),
       animationTargets: new Map<string, ResolvedAnimationTarget>(),
+      diagnostics,
+      ...(options.onDiagnostic ? { onDiagnostic: options.onDiagnostic } : {}),
       nextShapeId: 2,
       nextSlideRelId: 2,
       allocShapeId() {
@@ -1132,5 +1347,8 @@ export function renderPptx(deck: DeckIR, options: RenderPptxOptions = {}): Uint8
       ordered[key] = val;
     }
   }
-  return zipSync(ordered, { level: 6, mtime: fixedZipDate() });
+  return {
+    bytes: zipSync(ordered, { level: 6, mtime: fixedZipDate() }),
+    diagnostics,
+  };
 }

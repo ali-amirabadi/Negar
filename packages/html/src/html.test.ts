@@ -327,4 +327,29 @@ const x = 1;
     expect(html).toContain("negar-shape");
     expect(html).toContain("font-weight:700;font-style:italic");
   });
+
+  it("renders inline and display LaTeX math offline as native MathML without external assets", () => {
+    const md = `## ریاضی آفلاین
+
+پیچیدگی $O(n \\log n)$ است.
+
+$$
+\\frac{a + b}{c - d}
+$$
+`;
+    const ir = layoutDeck(applyBidiToDeck(parseDeck(md, { file: "math.md" })), {
+      theme: makeTheme(),
+    });
+    const html = renderHtml(ir);
+    expect(html).toContain("negar-math-inline");
+    expect(html).toContain("negar-math-display");
+    expect(html).toContain("<math");
+    expect(html).toContain("<mfrac>");
+    expect(html).not.toMatch(/<link[^>]+href=/i);
+    expect(html).not.toMatch(/<script[^>]+src=/i);
+
+    const badIr = layoutDeck(parseDeck("$$\\frac{a}{$$"), { theme: makeTheme() });
+    const badHtml = renderHtml(badIr);
+    expect(badHtml).toContain("negar-math-error");
+  });
 });

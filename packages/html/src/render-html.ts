@@ -7,6 +7,7 @@ import {
   type LayoutBox,
   type ListElement,
   type ListItem,
+  type MathElement,
   type Paragraph,
   type ResolvedAsset,
   type ResolvedDirection,
@@ -18,6 +19,7 @@ import {
   type TextElement,
   type ThemeTokens,
 } from "@negar/core";
+import temml from "temml";
 import { buildHtmlAnimationSchedule, type ScheduledClickGroup } from "./schedule.ts";
 
 export interface RenderHtmlOptions {
@@ -101,12 +103,32 @@ function resolveDir(dir: Paragraph["dir"], fallback: ResolvedDirection): Resolve
   return dir === "auto" ? fallback : dir;
 }
 
+function renderMathToMathml(latex: string, displayMode: boolean): string {
+  try {
+    return temml.renderToString(latex, {
+      displayMode,
+      annotate: false,
+      throwOnError: true,
+      strict: false,
+      trust: false,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return `<span class="negar-math-error" data-math-error="${escapeHtml(msg)}">${escapeHtml(latex)}</span>`;
+  }
+}
+
 function renderParagraphInner(paragraph: Paragraph, fallbackDir: ResolvedDirection): string {
   const dir = resolveDir(paragraph.dir, fallbackDir);
   const baseLang = dir === "rtl" ? "fa-IR" : "en-US";
   const parts: string[] = [];
 
   for (const span of paragraph.spans) {
+    if (span.style?.math) {
+      const mml = renderMathToMathml(span.text, false);
+      parts.push(`<span class="negar-math-inline" dir="ltr">${mml}</span>`);
+      continue;
+    }
     const isCode = span.style?.code === true;
     const content = isCode
       ? escapeHtml(span.text)
@@ -357,6 +379,11 @@ function renderShape(
   return `<div class="negar-shape" style="background:${fill};border-radius:${radius};${border}"${animAttrs(el.id, animatedIds)}></div>`;
 }
 
+function renderMathBlock(el: MathElement, animatedIds: ReadonlySet<string>): string {
+  const mml = renderMathToMathml(el.latex, true);
+  return `<div class="negar-math-display" dir="ltr"${animAttrs(el.id, animatedIds)}>${mml}</div>`;
+}
+
 function renderBox(
   box: LayoutBox,
   slideDir: ResolvedDirection,
@@ -385,6 +412,9 @@ function renderBox(
       break;
     case "code":
       inner = renderCode(el, theme, tabSize, animatedIds);
+      break;
+    case "math":
+      inner = renderMathBlock(el, animatedIds);
       break;
     case "table":
       inner = renderTable(el, slideDir, animatedIds);
@@ -448,6 +478,9 @@ html,body{width:100%;height:100%;overflow:hidden;background:#09090f;color:var(--
 .negar-h4,.negar-h5,.negar-h6{font-size:${ptToPx(t.bodySizePt)}px}
 .negar-para{font-size:${ptToPx(t.bodySizePt)}px;line-height:${t.lineHeight};color:var(--ink)}
 .negar-inline-code{font-family:var(--font-code);font-size:.9em;color:var(--primary);padding:0 4px;border-radius:4px;background:var(--surface-alt);direction:ltr;unicode-bidi:isolate}
+.negar-math-inline{display:inline-block;direction:ltr;unicode-bidi:isolate;vertical-align:middle;padding:0 2px}
+.negar-math-display{width:100%;height:100%;display:flex;align-items:center;justify-content:center;direction:ltr;font-size:${ptToPx(t.bodySizePt + 2)}px;color:var(--ink)}
+.negar-math-error{color:#DC2626;font-family:var(--font-code);font-size:.9em}
 .negar-list{list-style-position:outside;padding-inline-start:1.5em;font-size:${ptToPx(t.bodySizePt)}px;line-height:${t.lineHeight}}
 .negar-li{margin-bottom:0.35em;color:var(--ink)}
 .negar-li::marker{color:var(--primary)}

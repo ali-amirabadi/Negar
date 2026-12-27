@@ -64,6 +64,19 @@ Tested on 7 fixtures: fraction, summation (`\sum`), limit (`\lim`), `2×2` matri
 2. **PPTX display math:** primary strategy is **native editable OMML** (`<mc:AlternateContent>` + `<a14:m><m:oMathPara>`) powered by **`remark-math@6.0.0` (MIT)** + **`temml@0.14.1` (MIT)** → OMML serializer emitting DrawingML `<a:rPr>` (`Cambria Math` for math, `Vazirmatn` + `lang="fa-IR"` + `<m:rPr><m:nor/></m:rPr>` for Persian `\text{...}`). `@quirekit/math-omml@0.4.0` (MIT) vs a custom browser-safe MathML→PowerPoint-OMML converter will be compared directly in `P2-1` and recorded here.
 3. **HTML & PDF output:** use **`temml`** native MathML (100% offline, zero font blobs, MIT, 0 deps) — optionally revisit KaTeX if Playwright PDF rendering shows any Chromium MathML gap in `P2-6`.
 
+## `P2-1` Evaluation: `@quirekit/math-omml` vs Custom `temml` → PowerPoint OMML Converter
+
+| Criterion | `@quirekit/math-omml@0.4.0` + `@quirekit/math@0.4.0` | Custom Converter on `temml@0.14.1` (Selected) |
+|---|---|---|
+| License | MIT (2 packages) | MIT (1 package, **0 transitive deps**) |
+| Compressed tarball size | `323 KB` (`228 KB` + `95 KB`) | Already required for offline HTML MathML |
+| Emitted run properties | Hardcoded **Word `<w:rPr>`** (`wordRunProperties`) | Native **PowerPoint DrawingML `<a:rPr>`** directly |
+| Persian `\text{...}` styling | Requires XML rewrite pass for `fa-IR` + `Vazirmatn` | Emits `<m:rPr><m:nor/></m:rPr>` + `lang="fa-IR"` + `Vazirmatn` directly |
+| HTML/PPTX LaTeX dialect parity | Separate LaTeX parser from `temml` | **Single parser (`temml`)** shared by HTML MathML and PPTX OMML |
+| Unsupported construct handling | Returns `losses: string[]` | Strict tag allowlist returns `{ ok: false, reason }` → `NEG-MATH-001` error with `file:line:column` |
+
+**Decision (`P2-1`):** Adopt the **custom browser-safe MathML → PowerPoint OMML converter** (`packages/pptx/src/math-omml.ts`) on top of `temml@0.14.1` + `fast-xml-parser` (already a dependency of `@negar/pptx`). Keep `@quirekit/math-omml` noted as a future candidate only if round-trip OMML→LaTeX decoding or Word `.docx` handout export is added in Phase 3+.
+
 ## Consequences
 
 - `P2-1` will introduce `MathElement` (display) and inline math spans in `DeckIR` (untouched by BiDi digit/character rewriting).

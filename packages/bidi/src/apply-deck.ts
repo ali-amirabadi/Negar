@@ -21,8 +21,16 @@ function dirToBaseLang(dir: ResolvedDirection): BidiLang {
 }
 
 function processSpan(span: TextSpan, baseLang: BidiLang, digitsMode: DigitsMode): TextSpan {
-  // Never alter inline code or hyperlinks (SPEC: code, math, and URLs untouched).
+  // Never alter inline code, inline math, or hyperlinks (SPEC: code, math, and URLs untouched).
   if (span.style?.code) {
+    return {
+      ...span,
+      lang: "en-US",
+      dir: "ltr",
+      runs: [{ text: stripIsolates(span.text), lang: "en-US", dir: "ltr" }],
+    };
+  }
+  if (span.style?.math) {
     return {
       ...span,
       lang: "en-US",
@@ -181,6 +189,7 @@ function processElement(
         ),
       };
     case "shape":
+    case "math":
       return element;
   }
 }

@@ -590,4 +590,26 @@ transition:
       file: "fallback.md",
     });
   });
+
+  it("parses inline math spans and display math blocks with optional animations", () => {
+    const md = `## ریاضی
+
+مقدار $O(n \\log n)$ در جمله‌ی فارسی
+
+$$ {anim=fade-up click duration=0.5s}
+\\frac{a+b}{c-d}
+$$
+`;
+    const deck = parseDeck(md, { file: "math-parse.md" });
+    expect(deck.diagnostics).toEqual([]);
+    const slide = deck.slides[0];
+    const textEl = slide?.elements.find((e) => e.kind === "text");
+    expect(textEl?.kind === "text" && textEl.paragraphs[0]?.spans.some((s) => s.style?.math)).toBe(
+      true,
+    );
+    const mathEl = slide?.elements.find((e) => e.kind === "math");
+    expect(mathEl?.kind === "math" && mathEl.latex).toBe("\\frac{a+b}{c-d}");
+    expect(slide?.animations).toHaveLength(1);
+    expect(slide?.animations[0]?.from).toBe("bottom");
+  });
 });

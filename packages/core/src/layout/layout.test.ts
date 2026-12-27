@@ -317,4 +317,69 @@ ${"این یک جمله بسیار طولانی است برای اطمینان �
     );
     expect(shapeBox.heightIn).toBe(0.08);
   });
+
+  it("measures display math (empty, frac, sum, sqrt, matrix/cases) and inline math inside text/lists", () => {
+    const md = `## فرمول‌ها
+
+متن با فرمول درون‌خطی $\\frac{a+b}{c-d}$ و $x^2$
+
+- مورد اول با فرمول $\\sum_{i=1}^n i$
+
+$$
+\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}
+$$
+
+$$
+\\sqrt{x^2 + y^2} + \\sum_{i=1}^n \\frac{1}{i}
+$$
+`;
+    const ir = layoutDeck(parseDeck(md, { file: "math-layout.md" }), { theme: makeTheme() });
+    const mathBoxes = ir.slides[0]?.boxes.filter((b) => b.element.kind === "math") ?? [];
+    expect(mathBoxes).toHaveLength(2);
+    expect(mathBoxes[0]?.rect.h).toBeGreaterThan(0.5);
+
+    const measurer = createHeuristicTextMeasurer();
+    const emptyMath = measurer.measureElement(
+      { id: "m-empty", kind: "math", latex: "   ", location: { line: 1, column: 1 } },
+      6,
+      makeTheme(),
+    );
+    expect(emptyMath.lineCount).toBe(1);
+
+    const tallCases = measurer.measureElement(
+      {
+        id: "m-cases",
+        kind: "math",
+        latex: String.raw`\begin{cases} \frac{1}{2} & a \\ 2 & b \\ 3 & c \\ 4 & d \\ 5 & e \\ 6 & f \end{cases}`,
+        location: { line: 1, column: 1 },
+      },
+      6,
+      makeTheme(),
+    );
+    expect(tallCases.heightIn).toBeGreaterThan(2.5);
+
+    const persianTextMath = measurer.measureElement(
+      {
+        id: "m-text",
+        kind: "math",
+        latex: String.raw`x \text{ اگر } y > 0`,
+        location: { line: 1, column: 1 },
+      },
+      6,
+      makeTheme(),
+    );
+    expect(persianTextMath.widthIn).toBeGreaterThan(0.5);
+
+    const unclosedTextMath = measurer.measureElement(
+      {
+        id: "m-unclosed",
+        kind: "math",
+        latex: "\\text{{|".repeat(500),
+        location: { line: 1, column: 1 },
+      },
+      6,
+      makeTheme(),
+    );
+    expect(unclosedTextMath.widthIn).toBeGreaterThan(0.5);
+  });
 });

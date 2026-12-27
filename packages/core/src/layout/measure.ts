@@ -4,6 +4,7 @@ import type {
   ImageElement,
   ListElement,
   ListItem,
+  MathElement,
   Paragraph,
   SlideElement,
   TableElement,
@@ -85,6 +86,100 @@ export function measureLineWidthIn(
   // Safety margin per SPEC ("Measure with safety margin").
   const safetyMargin = fontKind === "persian" ? 1.12 : 1.08;
   return widthEm * emIn * safetyMargin;
+}
+
+function unwrapLatexTextCommands(latex: string): string {
+  const token = "\\text{";
+  let out = "";
+  let i = 0;
+  while (i < latex.length) {
+    const start = latex.indexOf(token, i);
+    if (start === -1) {
+      out += latex.slice(i);
+      break;
+    }
+    const close = latex.indexOf("}", start + token.length);
+    if (close === -1) {
+      out += latex.slice(i);
+      break;
+    }
+    out += latex.slice(i, start);
+    out += latex.slice(start + token.length, close);
+    i = close + 1;
+  }
+  return out;
+}
+
+function estimateLatexVisibleText(latex: string): string {
+  // Replace LaTeX commands with rough visual symbol length while keeping Persian text intact.
+  return unwrapLatexTextCommands(latex)
+    .replace(/\\(frac|dfrac|tfrac|left|right|begin|end|mathrm|mathbf|mathit)\b/g, "")
+    .replace(/\\[a-zA-Z]+/g, "M")
+    .replace(/[{}^_]/g, "");
+}
+
+function measureMathDimensionsIn(
+  latex: string,
+  fontSizePt: number,
+  display: boolean,
+): { widthIn: number; heightIn: number; lineCount: number } {
+  const emIn = fontSizePt / PT_PER_INCH;
+  const trimmed = latex.trim();
+  if (trimmed.length === 0) {
+    return { widthIn: emIn, heightIn: emIn * 1.4, lineCount: 1 };
+  }
+
+  const rowBreaks = (trimmed.match(/\\\\/g) ?? []).length;
+  const isMatrixOrCases =
+    /\\begin\{(pmatrix|bmatrix|vmatrix|Bmatrix|Vmatrix|matrix|cases|aligned|align\*?)\}/.test(
+      trimmed,
+    );
+  const hasFrac = /\\(d?frac|tfrac)\b/.test(trimmed);
+  const hasBigOp = /\\(sum|prod|int|oint|bigcup|bigcap|lim)\b/.test(trimmed);
+  const hasSqrt = /\\sqrt\b/.test(trimmed);
+
+  // Measure widest row across `\\` breaks (for matrices / cases / aligned blocks).
+  const rawRows = trimmed.split("\\\\");
+  let widestRowIn = 0;
+  for (const rawRow of rawRows) {
+    const cleaned = estimateLatexVisibleText(rawRow).replaceAll("&", "   ");
+    widestRowIn = Math.max(widestRowIn, measureLineWidthIn(cleaned, fontSizePt, "latin"));
+  }
+  const widthFactor = hasFrac ? 0.85 : 1.05;
+  const widthIn = Math.max(emIn * 1.2, widestRowIn * widthFactor + (display ? 0.45 : 0.08));
+
+  let heightIn = emIn * (display ? 1.8 : 1.45);
+  const lineCount = isMatrixOrCases ? Math.max(2, rowBreaks + 1) : Math.max(1, rowBreaks + 1);
+  if (isMatrixOrCases) {
+    heightIn = lineCount * emIn * 1.55 + (hasFrac ? emIn * 0.9 : emIn * 0.5);
+  } else {
+    if (hasFrac) heightIn += emIn * 1.25;
+    if (hasBigOp) heightIn += emIn * 0.95;
+    if (hasSqrt) heightIn += emIn * 0.3;
+  }
+
+  return { widthIn, heightIn, lineCount };
+}
+
+function paragraphMetrics(
+  paragraph: Paragraph,
+  fontSizePt: number,
+): { text: string; extraHeightIn: number } {
+  let text = "";
+  let extraHeightIn = 0;
+  const emIn = fontSizePt / PT_PER_INCH;
+  for (const span of paragraph.spans) {
+    if (span.style?.math) {
+      const m = measureMathDimensionsIn(span.text, fontSizePt, false);
+      // Approximate horizontal math span footprint using 'a' width (~0.54 em) characters.
+      const approxChars = Math.max(1, Math.round(m.widthIn / Math.max(0.01, emIn * 0.58)));
+      text += "a".repeat(approxChars);
+      extraHeightIn = Math.max(extraHeightIn, Math.max(0, m.heightIn - emIn * 1.4));
+    } else {
+      text += span.text;
+    }
+  }
+  return { text, extraHeightIn };
 }
 
 function paragraphText(paragraph: Paragraph): string {
@@ -183,15 +278,16 @@ function measureListItems(
     const indent = theme.spacing.bulletIndentIn * (depth + 1);
     const available = Math.max(0.5, maxWidthIn - indent);
     const fontKind: FontKind = item.paragraph.dir === "ltr" ? "latin" : "persian";
+    const metrics = paragraphMetrics(item.paragraph, fontSizePt);
     const wrapped = estimateWrappedLines(
-      paragraphText(item.paragraph),
+      metrics.text,
       available,
       fontSizePt,
       fontKind,
       codeAdvanceRatio,
     );
     totalLines += wrapped.lineCount;
-    totalHeight += wrapped.lineCount * lineHeightIn + itemGapIn;
+    totalHeight += wrapped.lineCount * lineHeightIn + metrics.extraHeightIn + itemGapIn;
     maxWidth = Math.max(maxWidth, wrapped.maxLineWidthIn + indent);
 
     if (item.children) {
@@ -249,14 +345,15 @@ export function createHeuristicTextMeasurer(codeAdvanceRatioOverride?: number): 
           let lineCount = 0;
           for (const para of textEl.paragraphs) {
             const fontKind: FontKind = para.dir === "ltr" ? "latin" : "persian";
+            const metrics = paragraphMetrics(para, sizePt);
             const wrapped = estimateWrappedLines(
-              paragraphText(para),
+              metrics.text,
               maxWidthIn,
               sizePt,
               fontKind,
               codeAdvanceRatio,
             );
-            heightIn += wrapped.lineCount * lineH;
+            heightIn += wrapped.lineCount * lineH + metrics.extraHeightIn;
             widthIn = Math.max(widthIn, wrapped.maxLineWidthIn);
             lineCount += wrapped.lineCount;
           }
@@ -317,6 +414,16 @@ export function createHeuristicTextMeasurer(codeAdvanceRatioOverride?: number): 
           const w = Math.min(maxWidthIn, 7.5);
           const h = w / Math.max(0.2, ratio);
           return { widthIn: w, heightIn: h, lineCount: 1 };
+        }
+        case "math": {
+          const mathEl = element as MathElement;
+          const sizePt = Math.max(18, theme.typography.bodySizePt + 2);
+          const m = measureMathDimensionsIn(mathEl.latex, sizePt, true);
+          return {
+            widthIn: m.widthIn + theme.spacing.boxPaddingIn * 2,
+            heightIn: m.heightIn + theme.spacing.boxPaddingIn * 2,
+            lineCount: m.lineCount,
+          };
         }
         case "shape":
           return { widthIn: maxWidthIn, heightIn: 0.08, lineCount: 1 };

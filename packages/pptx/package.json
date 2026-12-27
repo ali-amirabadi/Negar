@@ -23,6 +23,7 @@
     "@negar/core": "workspace:*",
     "fast-xml-parser": "5.12.2",
     "fflate": "0.8.4",
-    "shiki": "4.8.2"
+    "shiki": "4.8.2",
+    "temml": "0.14.1"
   }
 }

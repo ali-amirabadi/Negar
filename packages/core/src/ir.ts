@@ -83,6 +83,7 @@ export const InlineStyleSchema = z.strictObject({
   underline: z.exactOptional(z.boolean()),
   strikethrough: z.exactOptional(z.boolean()),
   code: z.exactOptional(z.boolean()),
+  math: z.exactOptional(z.boolean()),
   color: z.exactOptional(HexColorSchema),
   href: z.exactOptional(z.string().min(1)),
 });
@@ -264,11 +265,21 @@ export const ShapeElementSchema = z.strictObject({
 });
 export type ShapeElement = z.infer<typeof ShapeElementSchema>;
 
+export const MathElementSchema = z.strictObject({
+  id: z.string().min(1),
+  kind: z.literal("math"),
+  latex: z.string(),
+  animation: z.exactOptional(ElementAnimationSpecSchema),
+  location: SourceLocationSchema,
+});
+export type MathElement = z.infer<typeof MathElementSchema>;
+
 export const SlideElementSchema = z.discriminatedUnion("kind", [
   HeadingElementSchema,
   TextElementSchema,
   ListElementSchema,
   CodeElementSchema,
+  MathElementSchema,
   ImageElementSchema,
   TableElementSchema,
   ShapeElementSchema,
@@ -278,6 +289,7 @@ export type SlideElement =
   | TextElement
   | ListElement
   | CodeElement
+  | MathElement
   | ImageElement
   | TableElement
   | ShapeElement;
