@@ -1,7 +1,7 @@
 # ADR-0003: Math Rendering Strategy (Native OMML Primary)
 
-- **Status:** Proposed (pending owner manual verification of `out/spike-math-compare.pptx` in Windows desktop PowerPoint)
-- **Date:** 2026-12-27
+- **Status:** Accepted
+- **Date:** 2026-12-27 (Accepted 2026-12-28)
 - **Deciders:** Repository owner (`@ali-amirabadi`)
 
 ## Context
@@ -52,13 +52,16 @@ Tested on 7 fixtures: fraction, summation (`\sum`), limit (`\lim`), `2×2` matri
 ## Verification Status (Windows Desktop PowerPoint)
 
 - **Artifact:** `out/spike-math-compare.pptx` (`392,856 B`, `validatorOk: true`, `svgXmlErrors: []`, `errors: []`, `warnings: []`, `3` slides, `34` parts, `16` media files).
-- **Round 1 PowerPoint check (owner):** opened with **no Repair**; OMML equations confirmed **editable**; Slide 3a inline OMML rendered inside Persian prose. Slides 2 & 3 showed `"The picture can't be displayed"` because `mathjax-full` already emitted `xmlns="http://www.w3.org/2000/svg"` and the spike injected a duplicate `xmlns` attribute (malformed XML). Fixed + strict `XMLValidator` check added for all `.svg` entries; awaiting Round 2 owner check of Slides 1, 2, and 3.
-- **Note for `P2-1`:** always validate embedded `.svg` parts as strict XML inside `validateOoxmlBuffer`, and note that MathJax SVG splits Persian `\text{...}` into individual `<text>` nodes that depend on viewer font fallback.
+- **Round 2 PowerPoint check (owner, `2026-12-28`):**
+  - **Slide 3a (Inline native OMML inside `<a:p rtl="1"/>`):** confirmed **completely correct** and editable (`O(n log n)` and `T(n) = 2T(n/2) + n` flowed naturally inside the Persian sentence).
+  - **Slide 3b (SVG/PNG overlay next to text):** the `O(n log n)` graphic **overlapped** adjacent Persian text (`و رابطه‌ی بازگشتی`), confirming empirically that SVG/PNG overlays are unsuitable for inline math. Spike overlay will not be fixed further.
+  - **Slide 2:** duplicate-`xmlns` XML bug fixed (`svgXmlErrors: []`).
+- **Note for `P2-1`:** always validate **every** XML-based part inside the PPTX ZIP (`.xml`, `.rels`, **and `.svg`**) as strict XML inside `validateOoxmlBuffer`, with a regression test for duplicate `xmlns`.
 
-## Proposed Decision
+## Decision (Accepted)
 
-1. **PPTX primary:** adopt **Native editable OMML** (`<mc:AlternateContent>` + `<a14:m>`) powered by **`remark-math@6.0.0` (MIT)** + **`temml@0.14.1` (MIT)** → browser-safe TypeScript MathML-to-PowerPoint-OMML serializer (evaluating `@quirekit/math-omml` MIT only if it cleanly emits PowerPoint `<a:rPr>`).
-2. **PPTX fallback (future opt-in only if needed):** keep SVG image embedding strictly as a documented fallback for unsupported LaTeX macros after owner confirms OMML results.
+1. **Inline math rule (hard requirement):** **Inline math in PPTX is ALWAYS rendered as native editable OMML (`<a14:m><m:oMath>`) inside `<mc:AlternateContent>` and NEVER falls back to an SVG/PNG image overlaid next to text.** If a LaTeX command is unsupported in OMML, emit a structured diagnostic **error** with `file`, `line`, `column`, and suggested fix (`NEG-MATH-001`).
+2. **PPTX display math:** primary strategy is **native editable OMML** (`<mc:AlternateContent>` + `<a14:m><m:oMathPara>`) powered by **`remark-math@6.0.0` (MIT)** + **`temml@0.14.1` (MIT)** → OMML serializer emitting DrawingML `<a:rPr>` (`Cambria Math` for math, `Vazirmatn` + `lang="fa-IR"` + `<m:rPr><m:nor/></m:rPr>` for Persian `\text{...}`). `@quirekit/math-omml@0.4.0` (MIT) vs a custom browser-safe MathML→PowerPoint-OMML converter will be compared directly in `P2-1` and recorded here.
 3. **HTML & PDF output:** use **`temml`** native MathML (100% offline, zero font blobs, MIT, 0 deps) — optionally revisit KaTeX if Playwright PDF rendering shows any Chromium MathML gap in `P2-6`.
 
 ## Consequences
