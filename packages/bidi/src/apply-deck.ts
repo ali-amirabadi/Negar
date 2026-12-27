@@ -9,12 +9,7 @@ import type {
   TextSpan,
 } from "@negar/core";
 import { detectDirection, segmentBidiRuns } from "./segment.ts";
-import {
-  convertDigitsForRuns,
-  mapOutsideMath,
-  normalizePersianChars,
-  stripIsolates,
-} from "./text-utils.ts";
+import { convertDigitsForRuns, normalizePersianChars, stripIsolates } from "./text-utils.ts";
 
 function dirToBaseLang(dir: ResolvedDirection): BidiLang {
   return dir === "rtl" ? "fa-IR" : "en-US";
@@ -39,46 +34,11 @@ function processSpan(span: TextSpan, baseLang: BidiLang, digitsMode: DigitsMode)
     };
   }
 
-  const normalized = mapOutsideMath(span.text, (part) => normalizePersianChars(part).text);
+  // Real math spans (`style.math === true`) are already separated by `@negar/core`.
+  // Any `$` remaining in prose is literal currency or unescaped `\$` text, so never re-parse `$` here.
+  const normalized = normalizePersianChars(span.text).text;
   const cleaned = stripIsolates(normalized);
-
-  // Segment math and non-math separately so digits inside math stay Latin.
-  const segments: Array<{ text: string; isMath: boolean }> = [];
-  let buf = "";
-  let i = 0;
-  while (i < cleaned.length) {
-    if (cleaned[i] === "\\" && cleaned[i + 1] === "$") {
-      buf += "\\$";
-      i += 2;
-      continue;
-    }
-    if (cleaned[i] === "$") {
-      const delim = cleaned[i + 1] === "$" ? "$$" : "$";
-      const closeIdx = cleaned.indexOf(delim, i + delim.length);
-      if (closeIdx !== -1) {
-        if (buf.length > 0) {
-          segments.push({ text: buf, isMath: false });
-          buf = "";
-        }
-        segments.push({ text: cleaned.slice(i, closeIdx + delim.length), isMath: true });
-        i = closeIdx + delim.length;
-        continue;
-      }
-    }
-    buf += cleaned[i] ?? "";
-    i += 1;
-  }
-  if (buf.length > 0) {
-    segments.push({ text: buf, isMath: false });
-  }
-
-  const allRuns = segments.flatMap((seg) => {
-    if (seg.isMath) {
-      return [{ text: seg.text, lang: "en-US" as const, dir: "ltr" as const }];
-    }
-    const rawRuns = segmentBidiRuns(seg.text, baseLang);
-    return convertDigitsForRuns(rawRuns, digitsMode);
-  });
+  const allRuns = convertDigitsForRuns(segmentBidiRuns(cleaned, baseLang), digitsMode);
 
   // Coalesce adjacent runs sharing the same lang.
   const mergedRuns = allRuns.reduce<typeof allRuns>((acc, run) => {

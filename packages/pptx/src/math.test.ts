@@ -248,4 +248,105 @@ $$
       badCheck.errors.some((e) => e.includes("ppt/media/bad.svg") && e.includes("malformed XML")),
     ).toBe(true);
   });
+
+  it("renders inline OMML inside table cells wrapped in mc:AlternateContent with unique ids", () => {
+    const md = `## جدول با فرمول
+
+| الگوریتم | پیچیدگی زمانی | شرط توقف |
+| --- | --- | --- |
+| مرتب‌سازی ادغامی | $O(n \\log n)$ | $\\text{اگر } n \\le 1$ |
+| میانگین کسر | $\\frac{a+b}{c-d}$ | $T(n) = 2T(n/2) + n$ |
+`;
+    const ir = layoutDeck(applyBidiToDeck(parseDeck(md, { file: "table-math.md" })), {
+      theme: makeTheme(),
+    });
+    const { bytes, diagnostics } = renderPptxWithDiagnostics(ir);
+    expect(diagnostics).toEqual([]);
+    const check = validateOoxmlBuffer(bytes, "table-math.pptx");
+    expect(check.ok).toBe(true);
+    expect(check.errors).toEqual([]);
+    expect(check.warnings).toEqual([]);
+
+    const slideXml = strFromU8(unzipSync(bytes)["ppt/slides/slide1.xml"] ?? new Uint8Array());
+    expect(slideXml).toContain("<mc:AlternateContent");
+    expect(slideXml).toContain("<mc:Choice");
+    expect(slideXml).toContain("<p:graphicFrame>");
+    expect(slideXml).toContain('name="TableFallback_');
+    expect(slideXml).toContain("<a:tc>");
+    expect(slideXml).toContain("<a14:m><m:oMath");
+    expect(slideXml).toContain("<m:f>");
+    expect(slideXml).toContain("اگر");
+  });
+
+  it("emits exactly one NEG-MATH-001 with file:line for invalid LaTeX inside a table cell", () => {
+    const md = `## جدول با خطا
+
+| شرح | فرمول |
+| --- | --- |
+| خراب | $\\frac{1$ |
+`;
+    const ir = layoutDeck(applyBidiToDeck(parseDeck(md, { file: "bad-table-math.md" })), {
+      theme: makeTheme(),
+    });
+    const { bytes, diagnostics } = renderPptxWithDiagnostics(ir);
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.code).toBe("NEG-MATH-001");
+    expect(diagnostics[0]?.severity).toBe("error");
+    expect(diagnostics[0]?.location.file).toBe("bad-table-math.md");
+    expect(diagnostics[0]?.location.line).toBe(3);
+    expect(validateOoxmlBuffer(bytes, "bad-table-math.pptx").ok).toBe(true);
+  });
+
+  it("keeps ordinary dollar prices inside table cells as plain text without OMML wrapper", () => {
+    const mdPersian = `---
+lang: fa
+digits: persian
+---
+
+## قیمت در جدول
+
+| مورد | بازه‌ی قیمت |
+| --- | --- |
+| کتاب | $5 تا $10 |
+| جزوه | \\$15 تا \\$20 |
+`;
+    const irFa = layoutDeck(applyBidiToDeck(parseDeck(mdPersian, { file: "table-price.md" })), {
+      theme: makeTheme(),
+    });
+    const resFa = renderPptxWithDiagnostics(irFa);
+    expect(resFa.diagnostics).toEqual([]);
+    const slideFa = strFromU8(unzipSync(resFa.bytes)["ppt/slides/slide1.xml"] ?? new Uint8Array());
+    expect(slideFa).not.toContain("<mc:AlternateContent");
+    expect(slideFa).not.toContain("<a14:m>");
+    expect(slideFa).toContain("$۵ تا $۱۰");
+    expect(slideFa).toContain("$۱۵ تا $۲۰");
+    expect(validateOoxmlBuffer(resFa.bytes, "table-price-fa.pptx").ok).toBe(true);
+
+    const mdLatin = `---
+lang: fa
+digits: latin
+---
+
+## قیمت در جدول
+
+| مورد | بازه‌ی قیمت |
+| --- | --- |
+| کتاب | $5 تا $10 |
+| جزوه | \\$15 تا \\$20 |
+`;
+    const irEn = layoutDeck(applyBidiToDeck(parseDeck(mdLatin, { file: "table-price-en.md" })), {
+      theme: makeTheme(),
+    });
+    const extractText = (xml: string): string =>
+      Array.from(xml.matchAll(/<a:t>([^<]*)<\/a:t>/g), (m) => m[1] ?? "").join("");
+
+    const resEn = renderPptxWithDiagnostics(irEn);
+    expect(resEn.diagnostics).toEqual([]);
+    const slideEn = strFromU8(unzipSync(resEn.bytes)["ppt/slides/slide1.xml"] ?? new Uint8Array());
+    expect(slideEn).not.toContain("<mc:AlternateContent");
+    expect(slideEn).not.toContain("<a14:m>");
+    expect(extractText(slideEn)).toContain("$5 تا $10");
+    expect(extractText(slideEn)).toContain("$15 تا $20");
+    expect(validateOoxmlBuffer(resEn.bytes, "table-price-en.pptx").ok).toBe(true);
+  });
 });

@@ -136,9 +136,24 @@ export function normalizePersianChars(text: string): NormalizePersianResult {
   return { text: out, changes };
 }
 
+function isWhitespaceOrEnd(ch: string | undefined): boolean {
+  return ch === undefined || ch === " " || ch === "\t" || ch === "\n" || ch === "\r";
+}
+
+function isDigitChar(ch: string | undefined): boolean {
+  if (!ch) return false;
+  const code = ch.charCodeAt(0);
+  return (
+    (code >= 0x30 && code <= 0x39) ||
+    (code >= 0x06f0 && code <= 0x06f9) ||
+    (code >= 0x0660 && code <= 0x0669)
+  );
+}
+
 /**
- * Split a prose string into alternating plain and inline/display math segments (`$...$`, `$$...$$`)
- * so normalization and digit conversion never modify math expressions.
+ * Split a raw Markdown prose string into alternating plain and inline/display math segments
+ * (`$...$`, `$$...$$`) so normalization and digit conversion never modify math expressions.
+ * Applies Pandoc-style single-dollar boundaries so currency text like `$5 تا $10` stays prose.
  */
 export function mapOutsideMath(text: string, transform: (segment: string) => string): string {
   let out = "";
@@ -153,16 +168,44 @@ export function mapOutsideMath(text: string, transform: (segment: string) => str
       continue;
     }
     if (ch === "$") {
-      const delim = text[i + 1] === "$" ? "$$" : "$";
-      const closeIdx = text.indexOf(delim, i + delim.length);
-      if (closeIdx !== -1) {
-        if (buffer.length > 0) {
-          out += transform(buffer);
-          buffer = "";
+      if (text[i + 1] === "$") {
+        const closeIdx = text.indexOf("$$", i + 2);
+        if (closeIdx !== -1) {
+          if (buffer.length > 0) {
+            out += transform(buffer);
+            buffer = "";
+          }
+          out += text.slice(i, closeIdx + 2);
+          i = closeIdx + 2;
+          continue;
         }
-        out += text.slice(i, closeIdx + delim.length);
-        i = closeIdx + delim.length;
-        continue;
+      } else if (!isWhitespaceOrEnd(text[i + 1])) {
+        let j = i + 1;
+        let closeIdx = -1;
+        while (j < text.length) {
+          if (text[j] === "\\" && j + 1 < text.length) {
+            j += 2;
+            continue;
+          }
+          if (text[j] === "$") {
+            if (text[j + 1] !== "$") closeIdx = j;
+            break;
+          }
+          j += 1;
+        }
+        if (
+          closeIdx !== -1 &&
+          !isWhitespaceOrEnd(text[closeIdx - 1]) &&
+          !isDigitChar(text[closeIdx + 1])
+        ) {
+          if (buffer.length > 0) {
+            out += transform(buffer);
+            buffer = "";
+          }
+          out += text.slice(i, closeIdx + 1);
+          i = closeIdx + 1;
+          continue;
+        }
       }
     }
     buffer += ch ?? "";

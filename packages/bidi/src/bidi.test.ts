@@ -249,6 +249,12 @@ describe("direction detection, isolates, digits, and normalization", () => {
       (part) => normalizePersianChars(part).text,
     );
     expect(mathPreserved).toBe("کلاس $ك + ي$ و یاد $a\\$b$");
+
+    const currencyNormalized = mapOutsideMath(
+      "كتاب $5 تا يادداشت $10 و $$ك + ي$$",
+      (part) => normalizePersianChars(part).text,
+    );
+    expect(currencyNormalized).toBe("کتاب $5 تا یادداشت $10 و $$ك + ي$$");
   });
 });
 

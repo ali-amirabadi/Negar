@@ -79,9 +79,275 @@ export interface ParsedDeck {
 
 const mdProcessor = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
 
+function isAsciiOrPersianDigit(ch: string | undefined): boolean {
+  if (!ch) return false;
+  const code = ch.charCodeAt(0);
+  return (
+    (code >= 0x30 && code <= 0x39) ||
+    (code >= 0x06f0 && code <= 0x06f9) ||
+    (code >= 0x0660 && code <= 0x0669)
+  );
+}
+
+function isInlineWhitespace(ch: string | undefined): boolean {
+  return ch === undefined || ch === " " || ch === "\t" || ch === "\n" || ch === "\r";
+}
+
+function pickUnusedSentinel(text: string): string | null {
+  for (let cp = 0xe000; cp <= 0xe0ff; cp += 1) {
+    const ch = String.fromCharCode(cp);
+    if (!text.includes(ch)) return ch;
+  }
+  return null;
+}
+
+function matchFenceStart(line: string): { marker: string; len: number } | null {
+  let i = 0;
+  while (i < line.length && i < 3 && line[i] === " ") i += 1;
+  const ch = line[i];
+  if (ch !== "`" && ch !== "~") return null;
+  let len = 0;
+  while (line[i + len] === ch) len += 1;
+  if (len < 3) return null;
+  return { marker: ch, len };
+}
+
+function isFenceClose(line: string, marker: string, minLen: number): boolean {
+  let i = 0;
+  while (i < line.length && i < 3 && line[i] === " ") i += 1;
+  let len = 0;
+  while (line[i + len] === marker) len += 1;
+  if (len < minLen) return false;
+  for (let k = i + len; k < line.length; k += 1) {
+    const c = line[k];
+    if (c !== " " && c !== "\t") return false;
+  }
+  return true;
+}
+
+/**
+ * Linear-time Pandoc-style single-dollar guard so ordinary currency text like
+ * "قیمت $5 تا $10" stays plain text while real math ($x$, $O(n \log n)$) and
+ * escaped dollars (\$5) work identically to LaTeX/Pandoc.
+ *
+ * Uses a single Private Use Area sentinel character so column offsets never shift.
+ */
+export function maskCurrencyDollars(input: string): { text: string; sentinel: string | null } {
+  if (!input.includes("$")) return { text: input, sentinel: null };
+  const sentinel = pickUnusedSentinel(input);
+  if (sentinel === null) return { text: input, sentinel: null };
+
+  const out: string[] = [];
+  const len = input.length;
+  let i = 0;
+  let activeFence: { marker: string; len: number } | null = null;
+  let inDisplayMath = false;
+  let atLineStart = true;
+
+  const findClosingBackticks = (start: number, tickLen: number): number => {
+    let k = start;
+    while (k < len) {
+      if (input[k] === "\n" && k + 1 < len && input[k + 1] === "\n") return -1;
+      if (input[k] === "`") {
+        let run = 0;
+        while (input[k + run] === "`") run += 1;
+        if (run === tickLen) return k + run;
+        k += run;
+      } else {
+        k += 1;
+      }
+    }
+    return -1;
+  };
+
+  while (i < len) {
+    if (atLineStart) {
+      const nl = input.indexOf("\n", i);
+      const lineEnd = nl === -1 ? len : nl;
+      const line = input.slice(i, lineEnd);
+      if (activeFence) {
+        out.push(input.slice(i, nl === -1 ? len : nl + 1));
+        if (isFenceClose(line, activeFence.marker, activeFence.len)) {
+          activeFence = null;
+        }
+        i = nl === -1 ? len : nl + 1;
+        atLineStart = true;
+        continue;
+      }
+      if (!inDisplayMath) {
+        const fence = matchFenceStart(line);
+        if (fence) {
+          activeFence = fence;
+          out.push(input.slice(i, nl === -1 ? len : nl + 1));
+          i = nl === -1 ? len : nl + 1;
+          atLineStart = true;
+          continue;
+        }
+      }
+      if (line.trimStart().startsWith("$$")) {
+        const trimmed = line.trimStart();
+        // Single-line `$$ ... $$` toggles on and off on the same line.
+        const secondOpen = trimmed.indexOf("$$", 2);
+        if (!inDisplayMath && secondOpen === -1) {
+          inDisplayMath = true;
+        } else if (inDisplayMath) {
+          inDisplayMath = false;
+        }
+        out.push(input.slice(i, nl === -1 ? len : nl + 1));
+        i = nl === -1 ? len : nl + 1;
+        atLineStart = true;
+        continue;
+      }
+      if (inDisplayMath) {
+        out.push(input.slice(i, nl === -1 ? len : nl + 1));
+        i = nl === -1 ? len : nl + 1;
+        atLineStart = true;
+        continue;
+      }
+    }
+
+    const ch = input[i];
+    if (ch === "\n") {
+      out.push(ch);
+      i += 1;
+      atLineStart = true;
+      continue;
+    }
+    atLineStart = false;
+
+    if (ch === "\\" && i + 1 < len) {
+      out.push(input.slice(i, i + 2));
+      atLineStart = input[i + 1] === "\n";
+      i += 2;
+      continue;
+    }
+
+    if (ch === "`") {
+      let tickLen = 0;
+      while (input[i + tickLen] === "`") tickLen += 1;
+      const closeEnd = findClosingBackticks(i + tickLen, tickLen);
+      if (closeEnd !== -1) {
+        out.push(input.slice(i, closeEnd));
+        i = closeEnd;
+        continue;
+      }
+      out.push(input.slice(i, i + tickLen));
+      i += tickLen;
+      continue;
+    }
+
+    if (ch !== "$") {
+      out.push(ch ?? "");
+      i += 1;
+      continue;
+    }
+
+    let dollarLen = 0;
+    while (input[i + dollarLen] === "$") dollarLen += 1;
+    if (dollarLen >= 2) {
+      // Preserve `$$...$$` inline display math pairs untouched.
+      const closeIdx = input.indexOf("$$", i + dollarLen);
+      if (closeIdx !== -1) {
+        out.push(input.slice(i, closeIdx + 2));
+        i = closeIdx + 2;
+      } else {
+        out.push(input.slice(i, i + dollarLen));
+        i += dollarLen;
+      }
+      continue;
+    }
+
+    // Single `$`: opening delimiter must not be followed by whitespace.
+    if (isInlineWhitespace(input[i + 1])) {
+      out.push(sentinel);
+      i += 1;
+      continue;
+    }
+
+    // Scan forward to the next unescaped `$` within the same paragraph.
+    let j = i + 1;
+    let closePos = -1;
+    let sawDoubleDollar = false;
+    while (j < len) {
+      const c = input[j];
+      if (c === "\n") {
+        let p = j + 1;
+        while (p < len && (input[p] === " " || input[p] === "\t")) p += 1;
+        if (p < len && input[p] === "\n") break;
+        j += 1;
+        continue;
+      }
+      if (c === "\\" && j + 1 < len) {
+        j += 2;
+        continue;
+      }
+      if (c === "`") {
+        let tickLen = 0;
+        while (input[j + tickLen] === "`") tickLen += 1;
+        const closeEnd = findClosingBackticks(j + tickLen, tickLen);
+        j = closeEnd !== -1 ? closeEnd : j + tickLen;
+        continue;
+      }
+      if (c === "$") {
+        if (input[j + 1] === "$") {
+          sawDoubleDollar = true;
+          break;
+        }
+        closePos = j;
+        break;
+      }
+      j += 1;
+    }
+
+    if (
+      !sawDoubleDollar &&
+      closePos !== -1 &&
+      !isInlineWhitespace(input[closePos - 1]) &&
+      !isAsciiOrPersianDigit(input[closePos + 1])
+    ) {
+      out.push(input.slice(i, closePos + 1));
+      i = closePos + 1;
+      continue;
+    }
+
+    out.push(sentinel);
+    if (closePos !== -1) {
+      // No unescaped `$` exists strictly between `i` and `closePos`, so jump directly to `closePos` (O(n)).
+      out.push(input.slice(i + 1, closePos));
+      i = closePos;
+    } else {
+      i += 1;
+    }
+  }
+
+  return { text: out.join(""), sentinel };
+}
+
+function restoreSentinelInAst(node: unknown, sentinel: string): void {
+  if (!node || typeof node !== "object") return;
+  const obj = node as Record<string, unknown>;
+  for (const key of ["value", "url", "alt", "title"]) {
+    const val = obj[key];
+    if (typeof val === "string" && val.includes(sentinel)) {
+      obj[key] = val.replaceAll(sentinel, "$");
+    }
+  }
+  const children = obj["children"];
+  if (Array.isArray(children)) {
+    for (const child of children) {
+      restoreSentinelInAst(child, sentinel);
+    }
+  }
+}
+
 function parseMarkdownChunk(chunk: readonly SourceLine[]): Root {
   const joined = chunk.map((entry) => entry.text).join("\n");
-  return mdProcessor.parse(joined) as Root;
+  const { text, sentinel } = maskCurrencyDollars(joined);
+  const tree = mdProcessor.parse(text) as Root;
+  if (sentinel !== null) {
+    restoreSentinelInAst(tree, sentinel);
+  }
+  return tree;
 }
 
 const KNOWN_HTML_TAGS = new Set([

@@ -845,66 +845,84 @@ function renderTable(el: TableElement, box: LayoutBox, ctx: SlideRenderContext):
   const mkBorder = (tag: string): string =>
     `<a:${tag} w="9525" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:srgbClr val="${borderHex}"/></a:solidFill></a:${tag}>`;
 
-  const renderCell = (cell: TableCell, fillHex: string, inkHex: string, bold: boolean): string => {
-    const pXml = cell.paragraphs
-      .map((p) => {
-        const dir = resolveParaDir(p, tableDir);
-        const algn = mapAlign(cell.align ?? p.align, dir);
-        const endLang = dir === "rtl" ? "fa-IR" : "en-US";
-        const runs = buildParagraphRunsXml(p, ctx, {
-          sizePt: ctx.theme.typography.tableSizePt,
-          color: inkHex,
-          bold,
-          location: el.location,
-        });
-        return (
-          `<a:p><a:pPr algn="${algn}" rtl="${dir === "rtl" ? "1" : "0"}"/>` +
-          `${runs.fallbackXml}<a:endParaRPr lang="${endLang}" sz="${ptToHundredths(ctx.theme.typography.tableSizePt)}"/></a:p>`
-        );
-      })
-      .join("");
-    return (
-      `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${pXml}</a:txBody>` +
+  let tableHasMath = false;
+  const renderCell = (
+    cell: TableCell,
+    fillHex: string,
+    inkHex: string,
+    bold: boolean,
+  ): { choice: string; fallback: string } => {
+    const choiceParas: string[] = [];
+    const fallbackParas: string[] = [];
+    for (const p of cell.paragraphs) {
+      const dir = resolveParaDir(p, tableDir);
+      const algn = mapAlign(cell.align ?? p.align, dir);
+      const endLang = dir === "rtl" ? "fa-IR" : "en-US";
+      const runs = buildParagraphRunsXml(p, ctx, {
+        sizePt: ctx.theme.typography.tableSizePt,
+        color: inkHex,
+        bold,
+        location: el.location,
+      });
+      if (runs.hasMath) tableHasMath = true;
+      const prefix = `<a:p><a:pPr algn="${algn}" rtl="${dir === "rtl" ? "1" : "0"}"/>`;
+      const suffix = `<a:endParaRPr lang="${endLang}" sz="${ptToHundredths(ctx.theme.typography.tableSizePt)}"/></a:p>`;
+      choiceParas.push(`${prefix}${runs.xml}${suffix}`);
+      fallbackParas.push(`${prefix}${runs.fallbackXml}${suffix}`);
+    }
+    const tcPr =
       `<a:tcPr marL="91440" marR="91440" marT="54864" marB="54864" anchor="ctr">` +
       `${mkBorder("lnL")}${mkBorder("lnR")}${mkBorder("lnT")}${mkBorder("lnB")}` +
-      `${solidFillXml(fillHex)}</a:tcPr></a:tc>`
-    );
+      `${solidFillXml(fillHex)}</a:tcPr>`;
+    return {
+      choice: `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${choiceParas.join("")}</a:txBody>${tcPr}</a:tc>`,
+      fallback: `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${fallbackParas.join("")}</a:txBody>${tcPr}</a:tc>`,
+    };
   };
 
-  const rows: string[] = [];
+  const choiceRows: string[] = [];
+  const fallbackRows: string[] = [];
   const rowCount = (el.headers.length > 0 ? 1 : 0) + el.rows.length;
   const rowH = inToEmu(Math.max(0.35, box.rect.h / Math.max(1, rowCount)));
 
   if (el.headers.length > 0) {
-    const cells = Array.from({ length: colCount }, (_, i) => {
+    const rendered = Array.from({ length: colCount }, (_, i) => {
       const c = el.headers[i] ?? { paragraphs: [], isHeader: true };
       return renderCell(c, ctx.theme.colors.tableHeaderBg, ctx.theme.colors.tableHeaderInk, true);
-    }).join("");
-    rows.push(`<a:tr h="${rowH}">${cells}</a:tr>`);
+    });
+    choiceRows.push(`<a:tr h="${rowH}">${rendered.map((r) => r.choice).join("")}</a:tr>`);
+    fallbackRows.push(`<a:tr h="${rowH}">${rendered.map((r) => r.fallback).join("")}</a:tr>`);
   }
 
   for (let r = 0; r < el.rows.length; r += 1) {
     const row = el.rows[r] ?? [];
     const fillHex = r % 2 === 1 ? ctx.theme.colors.tableStripeBg : ctx.theme.colors.surface;
-    const cells = Array.from({ length: colCount }, (_, i) => {
+    const rendered = Array.from({ length: colCount }, (_, i) => {
       const c = row[i] ?? { paragraphs: [] };
       return renderCell(c, fillHex, ctx.theme.colors.ink, false);
-    }).join("");
-    rows.push(`<a:tr h="${rowH}">${cells}</a:tr>`);
+    });
+    choiceRows.push(`<a:tr h="${rowH}">${rendered.map((x) => x.choice).join("")}</a:tr>`);
+    fallbackRows.push(`<a:tr h="${rowH}">${rendered.map((x) => x.fallback).join("")}</a:tr>`);
   }
 
   const rtlAttr = tableDir === "rtl" ? ' rtl="1"' : ' rtl="0"';
-  return (
+  const buildFrame = (frameId: number, frameName: string, rowsXml: string[]): string =>
     `<p:graphicFrame><p:nvGraphicFramePr>` +
-    `<p:cNvPr id="${id}" name="${escapeXml(`Table_${el.id}`)}"/>` +
+    `<p:cNvPr id="${frameId}" name="${escapeXml(frameName)}"/>` +
     `<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/>` +
     `</p:nvGraphicFramePr>` +
     `<p:xfrm><a:off x="${inToEmu(box.rect.x)}" y="${inToEmu(box.rect.y)}"/>` +
     `<a:ext cx="${totalW}" cy="${inToEmu(Math.max(0.4, box.rect.h))}"/></p:xfrm>` +
     `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">` +
     `<a:tbl><a:tblPr${rtlAttr} firstRow="1" bandRow="1"/><a:tblGrid>${gridCols}</a:tblGrid>` +
-    `${rows.join("")}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`
-  );
+    `${rowsXml.join("")}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+
+  const choiceFrame = buildFrame(id, `Table_${el.id}`, choiceRows);
+  if (!tableHasMath) {
+    return choiceFrame;
+  }
+  const fallbackFrame = buildFrame(ctx.allocShapeId(), `TableFallback_${el.id}`, fallbackRows);
+  return wrapAlternateContent(choiceFrame, fallbackFrame);
 }
 
 function renderImage(el: ImageElement, box: LayoutBox, ctx: SlideRenderContext): string {

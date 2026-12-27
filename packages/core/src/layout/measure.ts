@@ -394,14 +394,17 @@ export function createHeuristicTextMeasurer(codeAdvanceRatioOverride?: number): 
             for (const cell of row) {
               for (const p of cell.paragraphs) {
                 const fontKind: FontKind = p.dir === "ltr" ? "latin" : "persian";
+                const metrics = paragraphMetrics(p, sizePt);
                 const wrapped = estimateWrappedLines(
-                  paragraphText(p),
+                  metrics.text,
                   Math.max(0.3, colWidth - 0.15),
                   sizePt,
                   fontKind,
                   codeAdvanceRatio,
                 );
-                maxLines = Math.max(maxLines, wrapped.lineCount);
+                const extraLines =
+                  metrics.extraHeightIn / Math.max(0.01, (sizePt / PT_PER_INCH) * 1.45);
+                maxLines = Math.max(maxLines, wrapped.lineCount + Math.ceil(extraLines));
               }
             }
             heightIn += Math.max(rowBaseH, maxLines * (sizePt / PT_PER_INCH) * 1.45 + 0.12);
