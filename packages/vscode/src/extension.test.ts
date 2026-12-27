@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -6,27 +6,46 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const commands = new Map<string, (...args: unknown[]) => unknown>();
 let disposeHandler: (() => void) | undefined;
 let changeDocHandler: ((ev: { document: unknown }) => void) | undefined;
+let changeSelectionHandler: ((ev: { textEditor: unknown }) => void) | undefined;
 let changeEditorHandler: ((ed: { document: unknown } | undefined) => void) | undefined;
+let webviewMsgHandler: ((msg: unknown) => void) | undefined;
 const infoMsgs: string[] = [];
 const warnMsgs: string[] = [];
 const errMsgs: string[] = [];
 const executed: unknown[][] = [];
+const openedExternal: unknown[] = [];
+const postedMessages: unknown[] = [];
+let nextAction: string | undefined = "Reveal in Folder";
+
+interface MockDoc {
+  languageId: string;
+  isDirty: boolean;
+  uri: { scheme: string; fsPath: string; toString: () => string };
+  getText: () => string;
+  save: () => Promise<boolean>;
+}
+
+const docsByPath = new Map<string, MockDoc>();
 
 let activeEditor:
   | {
-      document: {
-        languageId: string;
-        isDirty: boolean;
-        uri: { scheme: string; fsPath: string; toString: () => string };
-        getText: () => string;
-        save: () => Promise<boolean>;
-      };
+      document: MockDoc;
+      selection: { active: { line: number } };
     }
   | undefined;
 
 const panel = {
   title: "",
-  webview: { html: "" },
+  webview: {
+    html: "",
+    onDidReceiveMessage: (fn: (msg: unknown) => void) => {
+      webviewMsgHandler = fn;
+    },
+    postMessage: (m: unknown) => {
+      postedMessages.push(m);
+      return Promise.resolve(true);
+    },
+  },
   reveal: vi.fn(),
   onDidDispose: (fn: () => void) => {
     disposeHandler = fn;
@@ -36,6 +55,12 @@ const panel = {
 vi.mock("vscode", () => ({
   ViewColumn: { Beside: 2 },
   Uri: { file: (p: string) => ({ fsPath: p, scheme: "file", toString: () => `file://${p}` }) },
+  env: {
+    openExternal: (uri: unknown) => {
+      openedExternal.push(uri);
+      return Promise.resolve(true);
+    },
+  },
   window: {
     get activeTextEditor() {
       return activeEditor;
@@ -48,17 +73,38 @@ vi.mock("vscode", () => ({
       errMsgs.push(m);
       return Promise.resolve(undefined);
     },
-    showInformationMessage: (m: string, btn?: string) => {
+    showInformationMessage: (m: string, ...buttons: string[]) => {
       infoMsgs.push(m);
-      return Promise.resolve(btn);
+      if (nextAction && buttons.includes(nextAction)) {
+        return Promise.resolve(nextAction);
+      }
+      return Promise.resolve(buttons[0]);
     },
     createWebviewPanel: () => panel,
+    onDidChangeTextEditorSelection: (fn: (ev: { textEditor: unknown }) => void) => {
+      changeSelectionHandler = fn;
+      return { dispose: () => {} };
+    },
     onDidChangeActiveTextEditor: (fn: (ed: { document: unknown } | undefined) => void) => {
       changeEditorHandler = fn;
       return { dispose: () => {} };
     },
   },
   workspace: {
+    openTextDocument: async (uri: { fsPath: string; scheme: string; toString: () => string }) => {
+      const existing = docsByPath.get(uri.fsPath);
+      if (existing) return existing;
+      const text = readFileSync(uri.fsPath, "utf8");
+      const d: MockDoc = {
+        languageId: "markdown",
+        isDirty: false,
+        uri,
+        getText: () => text,
+        save: async () => true,
+      };
+      docsByPath.set(uri.fsPath, d);
+      return d;
+    },
     onDidChangeTextDocument: (fn: (ev: { document: unknown }) => void) => {
       changeDocHandler = fn;
       return { dispose: () => {} };
@@ -89,10 +135,14 @@ import { activate, deactivate } from "./extension.ts";
 const tempDirs: string[] = [];
 afterEach(() => {
   commands.clear();
+  docsByPath.clear();
   infoMsgs.length = 0;
   warnMsgs.length = 0;
   errMsgs.length = 0;
   executed.length = 0;
+  openedExternal.length = 0;
+  postedMessages.length = 0;
+  nextAction = "Reveal in Folder";
   activeEditor = undefined;
   panel.webview.html = "";
   while (tempDirs.length > 0) {
@@ -102,11 +152,12 @@ afterEach(() => {
 });
 
 describe("vscode extension activation and commands", () => {
-  it("registers preview, export, and lint-fix commands and handles missing/valid markdown editors", async () => {
+  it("supports preview, Export button bridge, Explorer targetUri, cursor sync, and Shiki exports", async () => {
     const dir = mkdtempSync(join(tmpdir(), "negar-vscode-"));
     tempDirs.push(dir);
+    const mdContent = "## كلاس\n\nفرمول $\\frac{1}{2}$\n\n---\n\n```java\nint x = 1; // عدد\n```\n";
     const mdFile = join(dir, "slides.md");
-    writeFileSync(mdFile, "## كلاس\n\nفرمول $\\frac{1}{2}$\n", "utf8");
+    writeFileSync(mdFile, mdContent, "utf8");
 
     const ctx = {
       subscriptions: [] as { dispose: () => void }[],
@@ -114,44 +165,76 @@ describe("vscode extension activation and commands", () => {
     } as unknown as import("vscode").ExtensionContext;
 
     await activate(ctx);
-    expect(commands.has("negar.openPreview")).toBe(true);
-    expect(commands.has("negar.exportPptx")).toBe(true);
-    expect(commands.has("negar.exportHtml")).toBe(true);
-    expect(commands.has("negar.exportPdf")).toBe(true);
-    expect(commands.has("negar.lintFix")).toBe(true);
+    for (const id of [
+      "negar.openPreview",
+      "negar.exportPptx",
+      "negar.exportHtml",
+      "negar.exportPdf",
+      "negar.lintFix",
+    ]) {
+      expect(commands.has(id)).toBe(true);
+    }
 
     // No active markdown editor -> warnings emitted cleanly.
-    commands.get("negar.openPreview")?.();
+    await commands.get("negar.openPreview")?.();
     await commands.get("negar.exportPptx")?.();
     await commands.get("negar.lintFix")?.();
     expect(warnMsgs).toHaveLength(3);
 
-    // Active saved markdown editor -> preview opens, lintFix normalizes, export builds PPTX & HTML.
+    // Active saved markdown editor on slide 2 -> preview highlights with Shiki & starts on slide 1.
     const saved = vi.fn().mockResolvedValue(true);
-    activeEditor = {
-      document: {
-        languageId: "markdown",
-        isDirty: true,
-        uri: { scheme: "file", fsPath: mdFile, toString: () => `file://${mdFile}` },
-        getText: () => "## كلاس\n\nفرمول $\\frac{1}{2}$\n",
-        save: saved,
-      },
+    const doc: MockDoc = {
+      languageId: "markdown",
+      isDirty: true,
+      uri: { scheme: "file", fsPath: mdFile, toString: () => `file://${mdFile}` },
+      getText: () => mdContent,
+      save: saved,
     };
-    commands.get("negar.openPreview")?.();
+    activeEditor = { document: doc, selection: { active: { line: 7 } } };
+
+    await commands.get("negar.openPreview")?.();
     expect(panel.webview.html).toContain("Content-Security-Policy");
-    commands.get("negar.openPreview")?.();
+    expect(panel.webview.html).toContain('"initialSlide":1');
+    expect(panel.webview.html).toContain('id="negar-export-btn"');
+    expect(panel.webview.html).toMatch(/style="color:#[0-9A-Fa-f]{6}"/);
+
+    await commands.get("negar.openPreview")?.();
     expect(panel.reveal).toHaveBeenCalled();
 
-    changeDocHandler?.({ document: activeEditor.document });
+    // Cursor move back to slide 0 posts gotoSlide smoothly.
+    activeEditor = { document: doc, selection: { active: { line: 0 } } };
+    changeSelectionHandler?.({ textEditor: activeEditor });
+    await new Promise((r) => setTimeout(r, 120));
+    expect(postedMessages.some((m) => (m as { type?: string }).type === "gotoSlide")).toBe(true);
+
+    changeDocHandler?.({ document: doc });
     changeEditorHandler?.(activeEditor);
 
+    // Export PPTX with Reveal in Folder.
+    nextAction = "Reveal in Folder";
     await commands.get("negar.exportPptx")?.();
     expect(saved).toHaveBeenCalled();
     expect(existsSync(join(dir, "slides.pptx"))).toBe(true);
     expect(executed.some((args) => args[0] === "revealFileInOS")).toBe(true);
 
-    await commands.get("negar.exportHtml")?.();
-    expect(existsSync(join(dir, "slides.html"))).toBe(true);
+    // Export HTML via Explorer targetUri with Open File.
+    const explorerFile = join(dir, "explorer.md");
+    writeFileSync(explorerFile, "## Explorer\n", "utf8");
+    nextAction = "Open File";
+    await commands.get("negar.exportHtml")?.({
+      scheme: "file",
+      fsPath: explorerFile,
+      toString: () => `file://${explorerFile}`,
+    });
+    expect(existsSync(join(dir, "explorer.html"))).toBe(true);
+    expect(openedExternal.length).toBeGreaterThanOrEqual(1);
+
+    // Trigger export via Webview Export button message.
+    webviewMsgHandler?.({ type: "export", format: "html" });
+    await new Promise((r) => setTimeout(r, 150));
+    expect(
+      postedMessages.some((m) => (m as { type?: string; ok?: boolean }).type === "exportStatus"),
+    ).toBe(true);
 
     await commands.get("negar.lintFix")?.();
     expect(infoMsgs.some((m) => m.includes("normalized"))).toBe(true);
@@ -167,9 +250,52 @@ describe("vscode extension activation and commands", () => {
         getText: () => "## Bad\n\n$$\\frac{1$$\n",
         save: saved,
       },
+      selection: { active: { line: 0 } },
     };
     await commands.get("negar.exportPptx")?.();
     expect(errMsgs.some((m) => m.includes("NEG-MATH-001"))).toBe(true);
+
+    // Non-file targetUri warns cleanly without crashing.
+    await commands.get("negar.openPreview")?.({
+      scheme: "untitled",
+      fsPath: "",
+      toString: () => "untitled:1",
+    });
+    expect(warnMsgs.length).toBeGreaterThanOrEqual(4);
+    await commands.get("negar.exportHtml")?.({
+      scheme: "untitled",
+      fsPath: "",
+      toString: () => "untitled:1",
+    });
+    await commands.get("negar.lintFix")?.({
+      scheme: "untitled",
+      fsPath: "",
+      toString: () => "untitled:1",
+    });
+    // Also exercise changeDocHandler & changeEditorHandler with non-markdown doc.
+    changeDocHandler?.({ document: { languageId: "plaintext", uri: { toString: () => "x" } } });
+    changeEditorHandler?.(undefined);
+    changeSelectionHandler?.({ textEditor: { document: { languageId: "plaintext" } } });
+
+    // Webview Export button on bad math posts error toast status cleanly.
+    const badFile2 = join(dir, "bad2.md");
+    writeFileSync(badFile2, "## Bad2\n\n$$\\frac{1$$\n", "utf8");
+    activeEditor = {
+      document: {
+        languageId: "markdown",
+        isDirty: false,
+        uri: { scheme: "file", fsPath: badFile2, toString: () => `file://${badFile2}` },
+        getText: () => "## Bad2\n\n$$\\frac{1$$\n",
+        save: saved,
+      },
+      selection: { active: { line: 0 } },
+    };
+    await commands.get("negar.openPreview")?.();
+    webviewMsgHandler?.({ type: "export", format: "pdf" });
+    await new Promise((r) => setTimeout(r, 150));
+    expect(
+      postedMessages.some((m) => (m as { type?: string; ok?: boolean }).type === "exportStatus"),
+    ).toBe(true);
 
     disposeHandler?.();
     await deactivate();

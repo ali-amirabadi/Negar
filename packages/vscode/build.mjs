@@ -11,7 +11,9 @@ await Promise.all([
     format: "cjs",
     target: "node20",
     outfile: "dist/extension.cjs",
-    external: ["vscode", "playwright", "shiki"],
+    // Keep `vscode` (host API) and `playwright` (optional runtime peer) external;
+    // bundle `shiki` so code highlighting matches the CLI inside the standalone .vsix.
+    external: ["vscode", "playwright"],
     sourcemap: false,
     minify: false,
     logLevel: "info",
@@ -23,7 +25,7 @@ await Promise.all([
     format: "cjs",
     target: "node20",
     outfile: "dist/server.cjs",
-    external: ["playwright", "shiki"],
+    external: ["playwright"],
     sourcemap: false,
     minify: false,
     logLevel: "info",

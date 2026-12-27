@@ -314,12 +314,84 @@ async function main(): Promise<void> {
       .evaluate((el) => el.scrollWidth > el.clientWidth);
     assert.equal(s5Overflow, false, "Slide 5 must have no horizontal overflow");
 
+    // Verify slide counter direction isolation and Persian digits (`۵ / ۵`).
+    const counterInfo = await page.locator("#negar-counter").evaluate((el) => {
+      const style = window.getComputedStyle(el);
+      return {
+        text: el.textContent,
+        dir: el.getAttribute("dir"),
+        computedDir: style.direction,
+        bidi: style.unicodeBidi,
+      };
+    });
+    assert.equal(counterInfo.dir, "ltr", "Slide counter must isolate direction as LTR");
+    assert.equal(counterInfo.computedDir, "ltr", "Slide counter computed direction must be LTR");
+    assert.equal(counterInfo.bidi, "isolate", "Slide counter must use unicode-bidi: isolate");
+    assert.equal(
+      counterInfo.text,
+      "۵ / ۵",
+      `Expected Persian counter '۵ / ۵', got '${counterInfo.text}'`,
+    );
+
+    // Multi-viewport scaling, aspect ratio, and centering test (regression for half-screen clipping).
+    const viewports = [
+      { width: 1280, height: 720 },
+      { width: 640, height: 720 },
+      { width: 400, height: 800 },
+      { width: 1280, height: 360 },
+      { width: 320, height: 500 },
+    ];
+    for (const vp of viewports) {
+      await page.setViewportSize(vp);
+      await page.waitForTimeout(80);
+      const rect = await page.locator(".negar-stage").evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          left: r.left,
+          top: r.top,
+          right: r.right,
+          bottom: r.bottom,
+          width: r.width,
+          height: r.height,
+        };
+      });
+      assert.ok(
+        rect.width > 100 && rect.height > 50,
+        `Stage collapsed at ${vp.width}x${vp.height}`,
+      );
+      assert.ok(
+        rect.left >= -1.5 &&
+          rect.top >= -1.5 &&
+          rect.right <= vp.width + 1.5 &&
+          rect.bottom <= vp.height + 1.5,
+        `Stage clipped at ${vp.width}x${vp.height}: ${JSON.stringify(rect)}`,
+      );
+      const ratio = rect.width / rect.height;
+      assert.ok(
+        Math.abs(ratio - 16 / 9) < 0.03,
+        `Aspect ratio drifted at ${vp.width}x${vp.height}: ${ratio}`,
+      );
+      const centerXDiff = Math.abs((rect.left + rect.right) / 2 - vp.width / 2);
+      const centerYDiff = Math.abs((rect.top + rect.bottom) / 2 - vp.height / 2);
+      assert.ok(
+        centerXDiff <= 2 && centerYDiff <= 2,
+        `Stage not centered at ${vp.width}x${vp.height}: dx=${centerXDiff}, dy=${centerYDiff}`,
+      );
+    }
+
+    // Verify programmatic gotoSlide API and message bridge (`۱ / ۵` on slide 0).
+    await page.evaluate(() => {
+      const win = window as unknown as { __negarGoToSlide?: (idx: number) => void };
+      win.__negarGoToSlide?.(0);
+    });
+    assert.equal(await page.locator("#negar-counter").textContent(), "۱ / ۵");
+
     assert.deepEqual(externalRequests, [], "Offline HTML must make zero external requests");
     assert.deepEqual(consoleErrors, [], "Offline HTML must emit zero console errors");
     assert.deepEqual(pageErrors, [], "Offline HTML must emit zero page errors");
 
     console.log(
-      "HTML E2E OK: 5 slides, offline file://, 0 external requests, timing & grouping verified.",
+      "HTML E2E OK: 5 slides, offline file://, 0 external requests, counter, multi-viewport scaling, timing & grouping verified.",
     );
   } finally {
     await browser.close();

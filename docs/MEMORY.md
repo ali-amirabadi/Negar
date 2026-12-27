@@ -1,11 +1,11 @@
 # Project Memory
 
 ## Current state
-- Phase: **Phase 2 in progress (`P2-8` Stop #3 — lean VS Code + `.vsix`)** — `v0.1.0` released (`14fe7f4`), `P2-0`–`P2-1` + follow-ups (PR #30–#33), `P2-6` PDF (PR #34 `847c435`), and `P2-7` LSP (PR #35 `afba527`) merged. No npm/Marketplace publish.
+- Phase: **Phase 2 (`P2-8` Stop #3 polish -> `negar-0.2.0.vsix`)** — `v0.1.0` released (`14fe7f4`), `P2-0`–`P2-1` (PR #30–#33), `P2-6` PDF (PR #34), `P2-7` LSP (PR #35), `P2-8` v0.1.0 (PR #36 `1d8af3f`) merged. Table animation & PDF samples confirmed by owner.
 - Repository: `https://github.com/ali-amirabadi/Negar.git` (public, Git `sha1`, migrated from `Negar-old` with owner's GitHub noreply email).
 - Original Persian source docs (`Project-Description.md`, `BRAND.fa.md`) remain local-only in `.git/info/exclude` (never committed). `spikes/out/powerpoint-reference.pptx` remains local-only/gitignored (never commit raw).
-- Merged PRs: PR #1–#35 (`v0.1.0` released; `macos-latest` restored; `P2-0`, `P2-1`, table OMML + currency `$`, table animations + attr warnings, `P2-6` PDF, `P2-7` LSP).
-- Current task: **`feat/p2-8-vscode-extension`** — lean `packages/vscode` (`esbuild` CJS bundles, strict CSP Webview preview, `@negar/lsp` client, PPTX/HTML/PDF export, `128×128` icon from approved SVG, local `out/negar-0.1.0.vsix`).
+- Merged PRs: PR #1–#36 (`v0.1.0` released; `macos-latest` restored; `P2-0`, `P2-1`, table OMML/currency/animations, `P2-6` PDF, `P2-7` LSP, `P2-8` VS Code).
+- Current task: **`fix/p2-8-stop3-polish`** — all 9 Stop #3 review items (flex scaling + multi-viewport E2E, isolated Persian counter, `Negar` submenu, 16px SVG toolbar icons, preview Export button, bundled cached Shiki, cursor sync, standalone Edge/Chrome PDF fallback, `negar-0.2.0.vsix` + Persian guide in `out/`).
 - Environment: Windows, Git `2.56.0.windows.3`, `gh` at `C:\Program Files\GitHub CLI\gh.exe`, Node `v24.22.1`, pnpm `12.31.0` (`pnpm.cmd`), PowerPoint `16.0.20625.20254`, no LibreOffice. `Vazirmatn Medium` is installed locally; `JetBrains Mono` is **not** installed locally.
 
 ## Locked decisions & verified findings
@@ -23,7 +23,7 @@
 - Owner Phase 1 directives: 3 stops (P1-3, P1-6, P1-7); P1-6 writes explicit installed Windows code font + matching comment offset math until `JetBrains Mono` embedding is verified; **P1-6 must handle & test Tab (`\t`) and Persian text inside string literals *before* an inline comment** (offset shift); **P1-7 must map `fade-up` (directional `fade-*`) to PowerPoint Float In (not plain Fade)**; IR `from` = entry origin, syntax suffix = motion direction; test code+comment grouping with animations; migrate spike code cleanly with tests; module doc + concise Persian decision notes per task.
 
 ## Next step
-- **STOP #3 (after `P2-8`):** deliver `out/negar-0.1.0.vsix` + short Persian install guide, `out/p2-1-table-anim-sample.pptx` checklist, and sample PDFs (`out/p2-1-math-sample.pdf`, `out/pdf-steps/p2-1-math-sample.pdf`). Next after approval: `P2-2`..`P2-5` → `P2-9`.
+- **STOP #3 (revised `negar-0.2.0.vsix`):** deliver `out/negar-0.2.0.vsix` + `out/راهنمای-نصب-افزونه-نگار.md` (untracked in `out/`), wait for owner approval before `P2-2`..`P2-5` → `P2-9`.
 
 ## Unverified (needs owner check)
 - **Font embedding (`spike-font-embed.pptx`):** **unverified** on a clean machine without any local `Vazirmatn` installed (`Vazirmatn Medium` is installed here). Also optionally test embedding `JetBrains Mono` for code blocks.
@@ -37,6 +37,7 @@
 - Measure actual `hmtx` advance widths of OS fallback fonts before trusting monospace offset math.
 
 ## Session log (newest first, keep short)
+- 2026-12-28: Owner confirmed table animations & PDF samples; requested 9 VS Code polish items (scaling, counter, submenu, logo icon, Export button, Shiki, cursor sync, standalone PDF, guide in `out/`). Implemented in `fix/p2-8-stop3-polish` (`negar-0.2.0.vsix`).
 - 2026-12-28: Merged PR #35 (`afba527`, `P2-7` `@negar/lsp`). Implemented `P2-8` lean VS Code extension + local `.vsix` (`feat/p2-8-vscode-extension`, dynamic `shiki` import in `@negar/pptx`).
 - 2026-12-28: Merged PR #34 (`847c435`, `P2-6` offline PDF export + `--pdf-steps`, real Chromium E2E `5`/`11` pages). Implemented `P2-7` (`@negar/lsp`).
 - 2026-12-28: Merged PR #33 (`294a026`, GFM table `{anim=...}` + all-block attr warnings). Implemented `P2-6` PDF export (`feat/p2-6-pdf-export`, offline Playwright Chromium + `--pdf-steps` + `tests/e2e/pdf-e2e.ts`).
