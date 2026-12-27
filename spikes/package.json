@@ -15,6 +15,7 @@
     "spike:bidi-algo": "node src/run-bidi-algo.ts",
     "spike:bidi-verified": "node src/run-bidi-verified.ts",
     "test:bidi": "node src/test-bidi-segment.ts",
+    "test:validator": "node src/test-validate-ooxml.ts",
     "validate": "node src/run-validate.ts"
   },
   "dependencies": {

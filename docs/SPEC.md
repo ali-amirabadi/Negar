@@ -155,12 +155,14 @@ Legend: **🟢 Phase 1 (`v0.1` lean)** | **🟡 Phase 2–3 (next)** | **🔵 Lo
 
 ### Persian and Bidirectional Text
 - 🟢 Automatic direction detection per paragraph with manual override (`{dir=ltr}` / `{dir=rtl}`)
-- 🟢 Accurate mixing of English terms, numbers, parentheses, and technical expressions (e.g., `std::vector<int>`, `O(n log n)`) inside Persian sentences (Unicode directional isolates `FSI`/`LRI`/`PDI` vs `LRM` verified in Phase 0)
-- 🟢 Code blocks always left-to-right, supporting Persian comments and annotations
+- 🟢 Accurate mixing of English terms, numbers, parentheses, and technical expressions (e.g., `std::vector<int>`, `O(n log n)`) inside Persian sentences:
+  - **HTML output:** Unicode Directional Isolates (`FSI`/`LRI`/`PDI`, `U+2066..U+2069`).
+  - **PPTX output:** contiguous `fa-IR` / `en-US` `<a:r>` runs with `lang` and `<a:pPr algn="r" rtl="1"/>` and **zero hidden BiDi control characters** (isolates `U+2066..U+2069` are strictly forbidden in PPTX because Windows PowerPoint renders them as visible dashed squares and reverses text; see [ADR-0002](adr/0002-pptx-bidi-strategy.md)).
+- 🟢 Code blocks always left-to-right, supporting Persian comments and annotations (inline Persian comments in PPTX use a separate `rtl="1"` comment shape until single-paragraph RTL embedding works reliably; see [ADR-0002](adr/0002-pptx-bidi-strategy.md))
 - 🟢 Configurable Persian or Latin digits (preserving Latin digits inside code and math)
 - 🟢 Default Persian font: Vazirmatn
 - 🟢 Arabic-to-Persian character normalization (`ی`/`ک`) applied to the **IR only** (`negar lint --fix` required to update `.md` files); code, math, and URLs are never altered
-- 🟡 **PPTX font embedding:** time-boxed feasibility test in Phase 0; promoted to Phase 1 only if Phase 0 succeeds
+- 🟡 **PPTX font embedding:** spike built in Phase 0 (`spike-font-embed.pptx`), currently **unverified** pending clean-machine testing without locally installed `Vazirmatn` (and `JetBrains Mono` for exact code-comment alignment). Promote to Phase 1 only after clean-PC verification succeeds.
 - 🟡 Punctuation normalization (`<< >>` → `«»`) on IR only (never inside code, math, or URLs)
 - 🟡 Persian text inside LaTeX formulas (e.g., `\text{اگر } n > 1`)
 - 🟡 ZWNJ (half-space) suggestions and orthography lint warnings (no silent edits)
@@ -365,9 +367,9 @@ Specialized blocks (`::: algorithm`, `::: memory`, `::: qr`, etc.) are independe
 
 | Challenge | Description | Proposed Approach |
 |---|---|---|
-| PPTX animations | Common JS libraries lack native `p:timing` and `p:transition` | Phase 0 compares PptxGenJS + OOXML post-processing vs direct OOXML writer using `fflate` (recorded in ADR-0001) |
-| Persian in PPTX | Direction and complex script must be set on paragraph and run | `rtl="1"`, proper alignment, `<a:cs>` typeface, `lang="fa-IR"`, and verified BiDi markers (`FSI`/`LRI`/`PDI` vs `LRM`) |
-| Font embedding in PPTX | Missing Persian fonts on classroom PCs break slides | Time-boxed Phase 0 test using `p:embeddedFontLst` + EOT `.fntdata`; careful subsetting preserving `GSUB`/`GPOS` shaping tables |
+| PPTX animations | Common JS libraries lack native `p:timing` and `p:transition` | Accepted Approach B: direct OOXML writer using `fflate` (see [ADR-0001](adr/0001-pptx-generation-strategy.md)) |
+| Persian in PPTX | Direction and complex script must be set on paragraph and run | `<a:pPr algn="r" rtl="1"/>`, contiguous `fa-IR`/`en-US` `<a:r>` runs with `lang`, `<a:cs>`, zero hidden control chars; `U+2066..U+2069` isolates forbidden in PPTX and used for HTML only (see [ADR-0002](adr/0002-pptx-bidi-strategy.md)) |
+| Font embedding in PPTX | Missing Persian fonts (and missing `JetBrains Mono` for code-comment offsets) break slides | Phase 0 EOT `.fntdata` spike built (**unverified** pending clean-PC test without local `Vazirmatn`); fallback metric `Courier New` (`0.6001`) matches `JetBrains Mono` (`0.6000`) |
 | Code highlighting in PPTX | PowerPoint has no syntax highlighter | Tokenize with Shiki and emit `<a:r>` runs with color and monospace LTR styling |
 | Text measurement | Predicting overflow without PowerPoint is approximate | Measure with `harfbuzzjs` plus a safety margin |
 | Viewer differences | PowerPoint, LibreOffice, and Google Slides diverge | Primary target: Windows desktop PowerPoint; secondary: PowerPoint Web; document compatibility matrix honestly |
@@ -382,13 +384,14 @@ Specialized blocks (`::: algorithm`, `::: memory`, `::: qr`, etc.) are independe
 
 Estimates are approximate and assume ~10 human hours/week. See [IMPLEMENTATION.md](IMPLEMENTATION.md) for exact task order.
 
-### Phase 0: Feasibility (`spikes/`)
-- [ ] Mixed Persian/English, highlighted LTR code, on-click animations (`p:timing`), and transition (`p:transition`) in PPTX
-- [ ] Compare PptxGenJS post-processing vs direct OOXML writer (`fflate`); write ADR-0001
-- [ ] Time-boxed Vazirmatn font-embedding test in OOXML (does not block Phase 0 if unsuccessful)
-- [ ] Cross-platform OOXML structure validation script
+### Phase 0: Feasibility (`spikes/`) — Verified (awaiting owner approval to enter Phase 1)
+- [x] Mixed Persian/English, highlighted LTR code, on-click animations (`p:timing`), and transition (`p:transition`) in PPTX
+- [x] Compare PptxGenJS post-processing vs direct OOXML writer (`fflate`); accepted Approach B in [ADR-0001](adr/0001-pptx-generation-strategy.md)
+- [x] General PPTX BiDi run-segmentation algorithm validated in Windows PowerPoint (`spike-bidi-verified.pptx`, no Repair, all 4 slides correct) + `fast-check` property tests; recorded in [ADR-0002](adr/0002-pptx-bidi-strategy.md)
+- [ ] Vazirmatn (and optional JetBrains Mono) font embedding in OOXML — spike built (`spike-font-embed.pptx`), **unverified** on clean machine without local `Vazirmatn` (non-blocking)
+- [x] Cross-platform OOXML structure validation script (`validate-ooxml.ts`, forbids `U+2066..U+2069` and standalone control-only `<a:t>` runs)
 - [ ] *(Owner, parallel, non-blocking)* Collect 20 real slides as test samples and interview 5 students/TAs
-- **Gate:** Owner confirms the spike PPTX opens without repair in Windows desktop PowerPoint, text is correct, and animations play.
+- **Gate:** Owner confirmed `spike-bidi-verified.pptx` opens without repair in Windows desktop PowerPoint and all 4 slides render correctly; animations verified earlier. Awaiting explicit approval to begin Phase 1.
 
 ### Phase 1: Core and CLI — `v0.1`
 - [ ] Monorepo, Changesets, CodeQL (after TS code lands), CI
