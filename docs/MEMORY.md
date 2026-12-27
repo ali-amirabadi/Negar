@@ -1,11 +1,11 @@
 # Project Memory
 
 ## Current state
-- Phase: **Phase 1 in progress** — owner approved P1-1..P1-11 with 3 mid-phase stops: after **P1-3** (parser output & errors), **P1-6** (first PPTX from real `.md`), and **P1-7** (animations).
+- Phase: **Phase 1 complete on `develop`** (P1-1..P1-11 done; awaiting owner approval before Phase 2, merge to `main`, release, or publish).
 - Repository: `https://github.com/ali-amirabadi/Negar.git` (public, Git `sha1`, migrated from `Negar-old` with owner's GitHub noreply email).
 - Original Persian source docs (`Project-Description.md`, `BRAND.fa.md`) remain local-only in `.git/info/exclude` (never committed). `spikes/out/powerpoint-reference.pptx` remains local-only/gitignored (never commit raw).
-- Merged PRs on `develop`: PR #1–#24 (Step 0, Phase 0 spikes/ADRs, P1-1..P1-9, Stop #1 parser fixes, ≥85% CI coverage gate on `core`/`bidi`). **`stop2-sample.pptx` and `stop3-sample.pptx` verified by owner in Windows PowerPoint.**
-- Current task: **P1-10** (`feat/cli`) — `@negar/cli` (`build`, `watch`, `lint [--fix]`, `new`) with `realpathSync` sandboxing and Windows space+Persian path tests.
+- Merged PRs on `develop`: PR #1–#25 (Step 0, Phase 0 spikes/ADRs, P1-1..P1-10, Stop #1 parser fixes, ≥85% CI coverage gate on `core`/`bidi`). **`stop2-sample.pptx` and `stop3-sample.pptx` verified by owner in Windows PowerPoint.**
+- Current task: **P1-11** (`docs/examples-quickstart`) — `README.md` quickstart, `examples/mergesort-lecture.md`, `examples/README.md`, and fresh `git clone` verification from GitHub `develop`.
 - Environment: Windows, Git `2.56.0.windows.3`, `gh` at `C:\Program Files\GitHub CLI\gh.exe`, Node `v24.22.1`, pnpm `12.31.0` (`pnpm.cmd`), PowerPoint `16.0.20625.20254`, no LibreOffice. `Vazirmatn Medium` is installed locally; `JetBrains Mono` is **not** installed locally.
 
 ## Locked decisions & verified findings
@@ -22,7 +22,7 @@
 - Owner Phase 1 directives: 3 stops (P1-3, P1-6, P1-7); P1-6 writes explicit installed Windows code font + matching comment offset math until `JetBrains Mono` embedding is verified; **P1-6 must handle & test Tab (`\t`) and Persian text inside string literals *before* an inline comment** (offset shift); **P1-7 must map `fade-up` (directional `fade-*`) to PowerPoint Float In (not plain Fade)**; IR `from` = entry origin, syntax suffix = motion direction; test code+comment grouping with animations; migrate spike code cleanly with tests; module doc + concise Persian decision notes per task.
 
 ## Next step
-- Complete P1-8 PR, then enforce ≥85% branch coverage on `core`/`bidi` in CI, then **P1-9** (`@negar/themes`), **P1-10** (`@negar/cli` with Windows space+Persian path tests), **P1-11** (`README.md` + examples + fresh clone test), and stop at **Phase 1 Exit Gate**.
+- Stop at **Phase 1 Exit Gate** after P1-11 merges and fresh-clone test passes. Wait for owner confirmation before merging into `main`, publishing/releasing, or starting **Phase 2**.
 
 ## Unverified (needs owner check)
 - **Font embedding (`spike-font-embed.pptx`):** **unverified** on a clean machine without any local `Vazirmatn` installed (`Vazirmatn Medium` is installed here). Also optionally test embedding `JetBrains Mono` for code blocks.
@@ -36,6 +36,7 @@
 - Measure actual `hmtx` advance widths of OS fallback fonts before trusting monospace offset math.
 
 ## Session log (newest first, keep short)
+- 2026-12-27: Merged PR #25 (P1-10 `@negar/cli`). Completed P1-11 (`README.md` quickstart, `examples/mergesort-lecture.md`, `examples/README.md`).
 - 2026-12-27: Merged PR #24 (P1-9 `@negar/themes` light/dark). Implemented P1-10 (`@negar/cli` with sandboxed `@include`/images, `lint --fix`, `new`, `watch`, Windows space+Persian path tests).
 - 2026-12-27: Merged PR #23 (≥85% CI coverage gates on `core` and `bidi`). Implemented P1-9 (`@negar/themes` light/dark).
 - 2026-12-27: Merged PR #22 (P1-8 `@negar/html` + Playwright E2E). Enforced ≥85% per-glob coverage thresholds for `packages/core` and `packages/bidi` in `vitest.config.ts`.
