@@ -718,4 +718,101 @@ $$
     const escapedInsideMath = maskCurrencyDollars("$\\text{\\$5} + x$");
     expect(escapedInsideMath.text).toBe("$\\text{\\$5} + x$");
   });
+
+  it("attaches trailing {anim=...} and {dir=...} to GFM tables and warns on unsupported attrs across blocks", () => {
+    const tableMd = `## جدول با انیمیشن
+
+| ستون ۱ | ستون ۲ |
+| --- | --- |
+| الف | ب |
+{anim=fade-up click duration=0.6s dir=ltr}
+
+| ج | د |
+| --- | --- |
+| ۱ | ۲ |
+
+{transition=fade}
+`;
+    const tableDeck = parseDeck(tableMd, { file: "table-anim.md" });
+    expect(tableDeck.diagnostics).toEqual([]);
+    const tables = tableDeck.slides[0]?.elements.filter((e) => e.kind === "table") ?? [];
+    expect(tables).toHaveLength(2);
+    expect(tables[0]?.kind === "table" && tables[0].dir).toBe("ltr");
+    expect(tables[0]?.kind === "table" && tables[0].animation?.effect).toBe("fade");
+    expect(tables[0]?.kind === "table" && tables[0].animation?.from).toBe("bottom");
+    expect(tables[0]?.kind === "table" && tables[0].animation?.durationMs).toBe(600);
+    expect(tableDeck.slides[0]?.animations).toHaveLength(1);
+    expect(tableDeck.slides[0]?.animations[0]?.targetId).toBe(tables[0]?.id);
+    expect(tableDeck.slides[0]?.transition?.type).toBe("fade");
+
+    const warnMd = `## تیتر {highlight="1" foo=bar .fancy}
+
+متن ساده {layout=code transition=fade delay=0.2s bar}
+
+- مورد {highlight="2" with}
+
+![img](./a.png) {dir=ltr .title-slide}
+
+\`\`\`js {dir=ltr}
+const x = 1;
+\`\`\`
+
+\`\`\`js {hilight="1"}
+const y = 2;
+\`\`\`
+
+$$ {dir=ltr}
+x + 1
+$$
+
+$$ {anmi=fade}
+y + 1
+$$
+
+| الف | ب |
+| --- | --- |
+| ۱ | ۲ |
+{anim=fade click highlight="1" layout=code}
+
+---
+
+## اسلاید دوم
+
+{anim=fade}
+`;
+    const warnDeck = parseDeck(warnMd, { file: "unsupported.md" });
+    const warnings = warnDeck.diagnostics.filter(
+      (d) => d.code === "NEG-PARSE-005" && d.severity === "warning",
+    );
+    const msgs = warnings.map((w) => w.message);
+    expect(msgs.some((m) => m.includes("'highlight'") && m.includes("heading"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'foo'") && m.includes("heading"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'.fancy'") && m.includes("heading"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'layout'") && m.includes("paragraph"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'transition'") && m.includes("paragraph"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'delay'") && m.includes("paragraph"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'bar'") && m.includes("paragraph"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'highlight'") && m.includes("list-item"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'with'") && m.includes("list-item"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'dir'") && m.includes("image"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'.title-slide'") && m.includes("image"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'dir'") && m.includes("code"))).toBe(true);
+    expect(msgs.some((m) => m.includes("misspelled") && wLine(warnings, "hilight"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'dir'") && m.includes("math"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'highlight'") && m.includes("table"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'layout'") && m.includes("table"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'anim'") && m.includes("slide"))).toBe(true);
+    expect(warnings.every((w) => w.location.file === "unsupported.md" && w.location.line > 0)).toBe(
+      true,
+    );
+  });
 });
+
+function wLine(
+  warnings: readonly { suggestion: string; location: { line: number } }[],
+  key: string,
+): boolean {
+  return warnings.some(
+    (w) => w.suggestion.includes("highlight") && key === "hilight" && w.location.line === 13,
+  );
+}

@@ -30,7 +30,8 @@ Parses LaTeX math (`$...$` inline and `$$...$$` display) into `DeckIR`, preserve
 
 - Exotic LaTeX packages (`tikz`, `mhchem`, custom macros) are intentionally rejected with `NEG-MATH-001` instead of silently downgrading to image overlays.
 - Visual rendering and editability of `out/p2-1-math-sample.pptx` (5 slides: title, inline bullets, display formulas, matrix/roots, Persian `\text{...}`) were **confirmed by the owner** in Windows desktop PowerPoint.
-- Rendering and editability of inline OMML inside table cells (`out/p2-1-table-math-sample.pptx`, `<mc:AlternateContent>` wrapping `<p:graphicFrame>`) remain **unverified** in Windows desktop PowerPoint until confirmed by the owner. If PowerPoint rejects this structure, we will document the exact reason and switch to an explicit `NEG-MATH-*` error/warning instead of silently emitting plain text. Trailing `{anim=...}` attributes on GFM tables are also not yet parsed by `parse-deck.ts`.
+- Visual rendering, editability, and currency-vs-math behavior of `out/p2-1-table-math-sample.pptx` (`<mc:AlternateContent>` wrapping `<p:graphicFrame>` with `<a14:m>` inside `<a:tc>`) were **confirmed by the owner** in Windows desktop PowerPoint (no Repair dialog).
+- Whole-table entrance animations (`{anim=...}` right below a GFM table, targeting the `<mc:Choice>` `<p:graphicFrame>` `cNvPr id`) are implemented and structurally validated (`out/p2-1-table-anim-sample.pptx`), awaiting owner confirmation in Windows desktop PowerPoint alongside the next stop report. Unsupported attributes across all block types emit `NEG-PARSE-005` warnings with `file:line:column`.
 
 ## How to Test
 

@@ -31,7 +31,7 @@ export interface StripAttrsResult {
 
 const DEFAULT_ANIM_DURATION_MS = 400;
 
-const KNOWN_ATTR_KEYS = new Set([
+export const KNOWN_ATTR_KEYS = new Set([
   "anim",
   "after",
   "delay",
@@ -42,7 +42,7 @@ const KNOWN_ATTR_KEYS = new Set([
   "highlight",
 ]);
 
-const KNOWN_ATTR_FLAGS = new Set(["click", "with"]);
+export const KNOWN_ATTR_FLAGS = new Set(["click", "with"]);
 const KNOWN_CLASS_TOKEN_RE = /^\.[A-Za-z][A-Za-z0-9_-]*$/;
 
 function levenshtein(a: string, b: string): number {

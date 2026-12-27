@@ -349,4 +349,38 @@ digits: latin
     expect(extractText(slideEn)).toContain("$15 تا $20");
     expect(validateOoxmlBuffer(resEn.bytes, "table-price-en.pptx").ok).toBe(true);
   });
+
+  it("animates a GFM table containing inline OMML formulas wrapped in mc:AlternateContent", () => {
+    const md = `## جدول متحرک با فرمول
+
+| الگوریتم | پیچیدگی |
+| --- | --- |
+| مرتب‌سازی ادغامی | $O(n \\log n)$ |
+| رابطه‌ی بازگشتی | $T(n) = 2T(n/2) + n$ |
+{anim=fade-up click duration=0.6s}
+`;
+    const ir = layoutDeck(applyBidiToDeck(parseDeck(md, { file: "table-anim-math.md" })), {
+      theme: makeTheme(),
+    });
+    const { bytes, diagnostics } = renderPptxWithDiagnostics(ir);
+    expect(diagnostics).toEqual([]);
+    const check = validateOoxmlBuffer(bytes, "table-anim-math.pptx");
+    expect(check.ok).toBe(true);
+    expect(check.errors).toEqual([]);
+    expect(check.warnings).toEqual([]);
+    expect(check.stats.clickEffectCount).toBe(1);
+    expect(check.stats.floatPresetCount).toBe(1);
+
+    const slideXml = strFromU8(unzipSync(bytes)["ppt/slides/slide1.xml"] ?? new Uint8Array());
+    expect(slideXml).toContain("<mc:AlternateContent");
+    expect(slideXml).toContain("<a14:m><m:oMath");
+    expect(slideXml).toContain("<p:timing>");
+    expect(slideXml).not.toContain("<p:bldP");
+    // Ensure <p:spTgt> targets the Choice <p:graphicFrame> cNvPr id (not Fallback).
+    const choiceMatch = slideXml.match(
+      /<mc:Choice[^>]*><p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="(\d+)"/,
+    );
+    expect(choiceMatch?.[1]).toBeDefined();
+    expect(slideXml).toContain(`<p:spTgt spid="${choiceMatch?.[1]}"/>`);
+  });
 });
