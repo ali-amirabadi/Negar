@@ -33,6 +33,7 @@ pnpm.cmd spike:bidi
 pnpm.cmd spike:bidi-algo
 pnpm.cmd spike:bidi-verified
 pnpm.cmd test:bidi
+pnpm.cmd test:validator
 pnpm.cmd validate
 ```
 

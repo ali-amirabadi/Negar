@@ -1,6 +1,6 @@
 # ADR-0001: PPTX Generation Strategy
 
-- **Status:** Accepted (Phase 0 gate remains open for BiDi and font-embedding verification)
+- **Status:** Accepted
 - **Date:** 2026-12-27
 - **Deciders:** Repository owner (`@ali-amirabadi`)
 
@@ -14,7 +14,7 @@ Negar must emit native, editable `.pptx` files with:
 - Full browser compatibility (no direct `node:` imports in `core`, `bidi`, or `pptx`).
 - Deterministic output for golden snapshot tests.
 
-Phase 0 implemented the exact same 3-slide feasibility deck in `spikes/` under two approaches and tested both structurally (`spikes/src/validate-ooxml.ts`) and manually in **Windows desktop PowerPoint (`16.0.20625.20254`)**.
+Phase 0 implemented the exact same 3-slide feasibility deck in `spikes/` under two approaches and validated both structurally (`spikes/src/validate-ooxml.ts` and Microsoft `DocumentFormat.OpenXml 3.5.1` `OpenXmlValidator`) and manually in **Windows desktop PowerPoint (`16.0.20625.20254`)**.
 
 ## Options Considered
 
@@ -25,15 +25,15 @@ Phase 0 implemented the exact same 3-slide feasibility deck in `spikes/` under t
   - Does **not** natively author `p:timing` animations or `p:transition`, requiring XML post-processing anyway.
   - Pulls in `jszip`, `image-size`, and `https` dependencies (`47` ZIP parts including directory entries).
   - TypeScript 7.1.2 `NodeNext` ESM interop requires a constructor cast workaround.
-  - **Empirical ECMA-376 bug:** `pptxgenjs@4.0.1` emits `<p:notesMasterIdLst>` *after* `<p:sldIdLst>` in `ppt/presentation.xml` (flagged by `validate-ooxml.ts`).
+  - **Empirical ECMA-376 bugs (`OpenXmlValidator`: `Errors: 2`):** `pptxgenjs@4.0.1` emits `<p:notesMasterIdLst>` *after* `<p:sldIdLst>` in `ppt/presentation.xml` and emits an unexpected `<a:pPr>` error in `slide2.xml`.
   - **Empirical RTL bug:** emits `marL` instead of `marR` on RTL bullets, and sets non-Arabic charset values (`charset="-120"` / `"-122"`).
-  - **Manual PowerPoint verification:** rendered very poorly compared with direct OOXML (garbled digits/characters observed in secondary preview and broken RTL presentation).
+  - **Manual PowerPoint verification:** rendered very poorly compared with direct OOXML; rejected.
 
 ### Approach B: Direct OOXML writer using `fflate`
 - Prototype: `spikes/src/spike-direct-ooxml.ts`
 - Pros:
   - Zero `node:` imports; single lightweight MIT dependency (`fflate@0.8.4`).
-  - Full control over ECMA-376 element ordering, shape IDs (`cNvPr id`), `p:timing`, `p:transition`, `marR` RTL bullets, `a:cs`/`lang`/`altLang`, and `p:embeddedFontLst`.
+  - Full control over ECMA-376 element ordering, shape IDs (`cNvPr id`), `p:timing`, `p:transition`, `marR` RTL bullets, `a:cs`/`lang`, and `p:embeddedFontLst`.
   - Clean minimal package (`18` ZIP parts without fonts, `20` with embedded Regular+Bold).
   - Deterministic builds (sorted ZIP entry names and fixed `mtime`).
   - Faster and smaller output.
@@ -49,32 +49,25 @@ Phase 0 implemented the exact same 3-slide feasibility deck in `spikes/` under t
 | ZIP parts | `47` | `18` | `20` (`2` `.fntdata`) |
 | Deterministic | Yes (after re-zip) | Yes | Yes |
 | Browser-safe (no `node:`) | Extra bundling shims | Yes (verified) | Yes (core EOT wrapper) |
-| Structural OOXML check | **FAIL** (`p:notesMasterIdLst` order) | **PASS** | **PASS** |
+| Custom OOXML validator | **FAIL** (`p:notesMasterIdLst` order) | **PASS** | **PASS** |
+| Microsoft `OpenXmlValidator 3.5.1` | **FAIL (`Errors: 2`)** | **PASS (`Errors: 0`)** | **PASS (`Errors: 0`)** |
 
-## Manual Windows PowerPoint Findings (2026-12-27)
+## Verification Summary (Windows Desktop PowerPoint `16.0.20625.20254`)
 
-- **Animations & transition:** worked cleanly (`Fade` transition + click 1 `Fade` + click 2 `Fly In` from bottom).
-- **Direct OOXML vs embedded-font output:** visually identical on the test machine (note: font embedding remains **unverified** until tested without `Vazirmatn` installed locally).
-- **`pptxgenjs` output:** visually very poor; rejected.
-- **Unicode Directional Isolates (`LRI`/`PDI`, `U+2066..U+2069`):** Windows PowerPoint renders them as visible dashed square glyphs (`[LRI]`/`[PDI]`) and reverses text such as `std::vector<int>` and `O(n log n)`. **Rule: never emit `U+2066..U+2069` in PPTX output.** Isolates remain an HTML-only option (to be aligned in `docs/SPEC.md` after BiDi matrix selection).
-- **Raw mixed text:** breaks `std::vector<int>` and `(n - 1)`.
-- **`LRM` (`U+200E`):** improved output most, but `O(1)` and some parentheses still rendered incorrectly in single-run mode.
-- **Highlighted code block:** colors and LTR layout rendered cleanly, **except** Persian comments containing English phrases (`Merge Sort`, `O(n)`) reordered awkwardly inside `rtl="0"` paragraphs.
+- **Animations & transition:** passed (`Fade` transition + click 1 `Fade` + click 2 `Fly In` from bottom).
+- **`spike-direct-ooxml.pptx`:** passed structural and visual checks; selected.
+- **`spike-bidi-verified.pptx`:** opened cleanly with **no Repair dialog**; all 4 slides rendered accurately (see [ADR-0002](0002-pptx-bidi-strategy.md)).
+- **`spike-pptxgenjs.pptx`:** visually very poor; rejected.
+- **`spike-font-embed.pptx` (Vazirmatn EOT `0x00020002`):** **unverified** — `Vazirmatn Medium` was installed on the test machine, so clean-PC verification without any local Vazirmatn font is still pending. Promote font embedding to Phase 1 only after clean-PC verification succeeds.
+- **Repair hypothesis note:** `spike-bidi-algo.pptx` triggered a Repair dialog despite returning `Errors: 0` in `OpenXmlValidator`. Removing all 16 standalone `\u202b`/`\u202c` control-char-only `<a:t>` runs coincided with Repair disappearing in `spike-bidi-verified.pptx`. Because no isolated single-variable A/B test was executed, this root cause is recorded as a **hypothesis**, and standalone control-char-only runs are banned as an error in `validate-ooxml.ts`.
 
 ## Decision
 
 Adopt **Approach B: Direct OOXML writer with `fflate`** for `packages/pptx`.
 
-## Status of Phase 0 Gate
-
-**Not yet passed.** Do **not** begin Phase 1 until:
-1. The systematic BiDi matrix spike (`spikes/src/spike-bidi-matrix.ts`) covering 12 hard prose cases and 3 code-comment strategies is tested in Windows PowerPoint.
-2. A manual reference `.pptx` typed directly inside Windows PowerPoint is inspected to learn PowerPoint's native `<a:r>` / `lang` / `rtl` structure.
-3. The winning BiDi strategy is documented in `docs/SPEC.md` and turned into regression tests.
-4. Font embedding is tested on a system without `Vazirmatn` installed (or recorded as deferred to avoid blocking Phase 0).
-
 ## Consequences
 
-- `packages/pptx` will be authored directly against ECMA-376 OOXML using `fflate` and validated in CI by the cross-platform structural validator (`validate-ooxml`).
+- `packages/pptx` emits ECMA-376 OOXML directly using `fflate` and is validated in CI by the cross-platform structural validator (`validate-ooxml`).
 - No `pptxgenjs` or `jszip` dependency will enter production packages.
-- Strict separation between HTML BiDi strategy (isolates allowed) and PPTX BiDi strategy (isolates strictly forbidden).
+- Bidirectional text handling in PPTX follows [ADR-0002](0002-pptx-bidi-strategy.md).
+- Font embedding remains marked **unverified** until tested on a clean system without `Vazirmatn` installed (and optionally tested with `JetBrains Mono` embedded for code blocks).
