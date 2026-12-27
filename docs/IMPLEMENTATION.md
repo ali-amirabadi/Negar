@@ -23,7 +23,7 @@
 Preserve original line numbers in both cases.
 
 ## Step 0: Repository setup
-1. Inspect the remote; never overwrite existing history. (Repository uses Git `sha256` object format.)
+1. Inspect the remote; never overwrite existing history. (Public SHA-1 repository at `github.com/ali-amirabadi/Negar`.)
 2. Translate `Project-Description.md` to `docs/SPEC.md` and `BRAND.md` to English. Keep original Persian source files outside git via `.git/info/exclude` (`Project-Description.md`, `BRAND.fa.md`) so they never enter history.
 3. Add README, LICENSE (MIT, 2026 Ali Amirabadizadeh), community files, `.github/`, initial CI (CodeQL deferred until TypeScript source lands; Changesets starts in Phase 1).
 4. Push the initial baseline commit directly to `main`, create `develop`, and deliver all subsequent changes via branches and PRs targeting `develop`.
