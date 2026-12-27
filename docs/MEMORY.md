@@ -1,11 +1,11 @@
 # Project Memory
 
 ## Current state
-- Phase: **Phase 2 in progress (`P2-0` Stop #1)** — `v0.1.0` released on `main` (`14fe7f4`), synced to `develop` (`4b3f46d`), `macos-latest` restored (PR #28 `b1ff276`). No npm/Marketplace publish.
+- Phase: **Phase 2 in progress (`P2-1` Stop #2)** — `v0.1.0` released (`14fe7f4`), `P2-0` merged (PR #30 `bdf8d52`, `ADR-0003` Accepted, brand SVGs approved). No npm/Marketplace publish.
 - Repository: `https://github.com/ali-amirabadi/Negar.git` (public, Git `sha1`, migrated from `Negar-old` with owner's GitHub noreply email).
 - Original Persian source docs (`Project-Description.md`, `BRAND.fa.md`) remain local-only in `.git/info/exclude` (never committed). `spikes/out/powerpoint-reference.pptx` remains local-only/gitignored (never commit raw).
-- Merged PRs: PR #1–#28 (`v0.1.0` released; `macos-latest` restored on `develop`).
-- Current task: **`P2-0`** (`docs/p2-0-math-adr-brand-svg`) — `ADR-0003` (native editable OMML primary vs SVG fallback), `out/spike-math-compare.pptx` (7 formulas, `validatorOk: true`), and SVG brand logos traced from `Logo/selected-logo.jpeg`.
+- Merged PRs: PR #1–#30 (`v0.1.0` released; `macos-latest` restored; `P2-0` ADR-0003 + SVG logos merged).
+- Current task: **`P2-1`** (`feat/p2-1-latex-math`) — LaTeX math (`remark-math` + `temml` → native PowerPoint OMML, offline HTML MathML), math overflow sizing, all-ZIP XML/SVG validation + regression test, formula & bullet+formula animation tests.
 - Environment: Windows, Git `2.56.0.windows.3`, `gh` at `C:\Program Files\GitHub CLI\gh.exe`, Node `v24.22.1`, pnpm `12.31.0` (`pnpm.cmd`), PowerPoint `16.0.20625.20254`, no LibreOffice. `Vazirmatn Medium` is installed locally; `JetBrains Mono` is **not** installed locally.
 
 ## Locked decisions & verified findings
@@ -23,7 +23,7 @@
 - Owner Phase 1 directives: 3 stops (P1-3, P1-6, P1-7); P1-6 writes explicit installed Windows code font + matching comment offset math until `JetBrains Mono` embedding is verified; **P1-6 must handle & test Tab (`\t`) and Persian text inside string literals *before* an inline comment** (offset shift); **P1-7 must map `fade-up` (directional `fade-*`) to PowerPoint Float In (not plain Fade)**; IR `from` = entry origin, syntax suffix = motion direction; test code+comment grouping with animations; migrate spike code cleanly with tests; module doc + concise Persian decision notes per task.
 
 ## Next step
-- Implement **`P2-1`** (LaTeX math: compare `@quirekit/math-omml` vs custom OMML converter, `remark-math` + `temml`, math overflow sizing, all-ZIP XML/SVG validation + regression test, formula & bullet+formula animation tests), then stop at **Phase 2 Stop #2** with sample `.pptx` + checklist.
+- **STOP #2 (after `P2-1`):** deliver `examples/p2-1-math-sample.md`, `out/p2-1-math-sample.pptx`, `out/p2-1-math-sample.html`, and Windows PowerPoint checklist. Next after approval: `P2-6` (PDF) → `P2-7` (LSP) → `P2-8` (lean VS Code + `.vsix` + Persian install guide) → `P2-2`..`P2-5` → `P2-9`.
 
 ## Unverified (needs owner check)
 - **Font embedding (`spike-font-embed.pptx`):** **unverified** on a clean machine without any local `Vazirmatn` installed (`Vazirmatn Medium` is installed here). Also optionally test embedding `JetBrains Mono` for code blocks.
@@ -37,6 +37,7 @@
 - Measure actual `hmtx` advance widths of OS fallback fonts before trusting monospace offset math.
 
 ## Session log (newest first, keep short)
+- 2026-12-28: Merged PR #30 (`P2-0`, `ADR-0003` Accepted: inline math is OMML-only; brand SVGs approved). Implemented `P2-1` LaTeX math (evaluated `@quirekit/math-omml` vs custom `temml`→OMML converter; chose custom).
 - 2026-12-27: Started Phase 2 `P2-0` (`docs/p2-0-math-adr-brand-svg`): wrote `ADR-0003` (OMML primary; `mathml2omml` rejected for `LGPL-3.0-or-later`), built `out/spike-math-compare.pptx` (7 cases, `validatorOk: true`), traced `assets/brand/negar-logo*.svg` from `Logo/selected-logo.jpeg`.
 - 2026-12-27: Released `v0.1.0` (`PR #27` passed Linux/Windows/`macos-15-intel`/E2E/CodeQL, merged to `main`, tagged `v0.1.0`, published GitHub Release, synced `main` -> `develop`). Opened PR restoring `macos-latest` on `develop`.
 - 2026-12-27: Owner confirmed real course presentation in PPTX (both themes) and HTML; approved `v0.1.0` GitHub Release (no npm/Marketplace). Created `release/0.1.0` and bumped all packages to `0.1.0`.

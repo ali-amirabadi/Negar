@@ -59,14 +59,16 @@ function emitOverflowDiagnostics(
       ),
     );
   }
-  if (overflow.horizontal && box.element.kind === "code") {
+  if (overflow.horizontal && (box.element.kind === "code" || box.element.kind === "math")) {
     diagnostics.push(
       createDiagnostic(
         "NEG-LAYOUT-002",
         "warning",
-        `Slide ${slideIndex + 1} code block may overflow horizontally (${overflow.estimatedWidthIn} in > ${overflow.availableWidthIn} in).`,
+        `Slide ${slideIndex + 1} ${box.element.kind} block may overflow horizontally (${overflow.estimatedWidthIn} in > ${overflow.availableWidthIn} in).`,
         box.element.location,
-        "Wrap long lines or reduce codeSizePt in the theme.",
+        box.element.kind === "math"
+          ? "Split the equation across lines using aligned/cases or shorten sub-expressions."
+          : "Wrap long lines or reduce codeSizePt in the theme.",
       ),
     );
   }

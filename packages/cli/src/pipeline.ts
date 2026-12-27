@@ -3,7 +3,7 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { applyBidiToDeck } from "@negar/bidi";
 import { createDiagnostic, type Diagnostic, hasErrors, layoutDeck, parseDeck } from "@negar/core";
 import { renderHtml } from "@negar/html";
-import { highlightDeckCode, renderPptx } from "@negar/pptx";
+import { highlightDeckCode, renderPptxWithDiagnostics } from "@negar/pptx";
 import { DEFAULT_THEME_ID, getTheme, listThemes } from "@negar/themes";
 import { collectLocalImageAssets, createOsIncludeResolver } from "./fs-sandbox.ts";
 import { fixArabicCharsOutsideProtected } from "./lint-fix.ts";
@@ -161,29 +161,52 @@ export async function buildDeck(
   const stem = stemName(absInput);
   const outputs: BuiltOutput[] = [];
 
+  const pptxDiagnostics: Diagnostic[] = [];
+  const pendingWrites: Array<{ format: OutputFormat; path: string; bytes: Uint8Array }> = [];
+
   for (const format of formats) {
     if (format === "pptx") {
-      const bytes = renderPptx(ir, {
+      const rendered = renderPptxWithDiagnostics(ir, {
         codeFont: theme.typography.codeFont,
         ...(theme.typography.codeFontAdvanceRatio !== undefined
           ? { codeFontAdvanceRatio: theme.typography.codeFontAdvanceRatio }
           : {}),
       });
-      const outPath = join(outDir, `${stem}.pptx`);
-      writeFileSync(outPath, bytes);
-      outputs.push({ format: "pptx", path: outPath, bytes: bytes.byteLength });
+      pptxDiagnostics.push(...rendered.diagnostics);
+      pendingWrites.push({
+        format: "pptx",
+        path: join(outDir, `${stem}.pptx`),
+        bytes: rendered.bytes,
+      });
     } else if (format === "html") {
       const html = renderHtml(ir, { codeFont: theme.typography.codeFont });
       const buf = Buffer.from(html, "utf8");
-      const outPath = join(outDir, `${stem}.html`);
-      writeFileSync(outPath, buf);
-      outputs.push({ format: "html", path: outPath, bytes: buf.byteLength });
+      pendingWrites.push({
+        format: "html",
+        path: join(outDir, `${stem}.html`),
+        bytes: buf,
+      });
     }
+  }
+
+  const finalDiags = sortDiagnostics([...deduped, ...pptxDiagnostics]);
+  if (hasErrors(finalDiags)) {
+    return {
+      outputs: [],
+      diagnostics: finalDiags,
+      hasErrors: true,
+      elapsedMs: Date.now() - started,
+    };
+  }
+
+  for (const pending of pendingWrites) {
+    writeFileSync(pending.path, pending.bytes);
+    outputs.push({ format: pending.format, path: pending.path, bytes: pending.bytes.byteLength });
   }
 
   return {
     outputs,
-    diagnostics: deduped,
+    diagnostics: finalDiags,
     hasErrors: false,
     elapsedMs: Date.now() - started,
   };

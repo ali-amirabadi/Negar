@@ -12,6 +12,7 @@ import type {
   Table,
 } from "mdast";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { createDiagnostic, type Diagnostic, type SourceLocation } from "../diagnostics.ts";
@@ -26,6 +27,7 @@ import type {
   InlineStyle,
   ListElement,
   ListItem,
+  MathElement,
   Paragraph,
   ResolvedDirection,
   SlideElement,
@@ -75,7 +77,7 @@ export interface ParsedDeck {
   readonly diagnostics: Diagnostic[];
 }
 
-const mdProcessor = unified().use(remarkParse).use(remarkGfm);
+const mdProcessor = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
 
 function parseMarkdownChunk(chunk: readonly SourceLine[]): Root {
   const joined = chunk.map((entry) => entry.text).join("\n");
@@ -275,6 +277,11 @@ function convertPhrasing(
         spans.push({ text: node.value, style });
         break;
       }
+      case "inlineMath": {
+        const style = mergeStyle(baseStyle, { math: true });
+        spans.push({ text: node.value, style });
+        break;
+      }
       case "strong": {
         spans.push(
           ...convertPhrasing(
@@ -380,7 +387,7 @@ function stripAttrsFromSpans(
 ): { spans: TextSpan[]; attrs: ParsedAttrs | null } {
   const lastIndex = spans.length - 1;
   const last = spans[lastIndex];
-  if (!last || last.style?.code) {
+  if (!last || last.style?.code || last.style?.math) {
     return { spans, attrs: null };
   }
   const stripped = stripTrailingAttrs(last.text);
@@ -762,6 +769,37 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
             };
             recordAnimation(id, attrs?.animation);
             result.push(codeEl);
+            break;
+          }
+          case "math": {
+            const mNode = node as unknown as {
+              value: string;
+              meta?: string | null;
+              position?: {
+                start: { line: number; column: number };
+                end: { line: number; column: number };
+              };
+            };
+            const loc = mapMdastLocation(chunk, mNode.position, entryFile);
+            let attrs: ParsedAttrs | null = null;
+            if (mNode.meta) {
+              const stripped = stripTrailingAttrs(mNode.meta);
+              if (stripped.rawAttrs !== null) {
+                const parsedMeta = parseAttrs(stripped.rawAttrs, loc);
+                attrs = parsedMeta.attrs;
+                diagnostics.push(...parsedMeta.diagnostics);
+              }
+            }
+            const id = makeId("math");
+            const mathEl: MathElement = {
+              id,
+              kind: "math",
+              latex: normalizeNewlines(mNode.value).trim(),
+              location: loc,
+              ...(attrs?.animation ? { animation: attrs.animation } : {}),
+            };
+            recordAnimation(id, attrs?.animation);
+            result.push(mathEl);
             break;
           }
           case "table": {
