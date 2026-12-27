@@ -4,8 +4,8 @@
 - Phase: **Phase 1 in progress** — owner approved P1-1..P1-11 with 3 mid-phase stops: after **P1-3** (parser output & errors), **P1-6** (first PPTX from real `.md`), and **P1-7** (animations).
 - Repository: `https://github.com/ali-amirabadi/Negar.git` (public, Git `sha1`, migrated from `Negar-old` with owner's GitHub noreply email).
 - Original Persian source docs (`Project-Description.md`, `BRAND.fa.md`) remain local-only in `.git/info/exclude` (never committed). `spikes/out/powerpoint-reference.pptx` remains local-only/gitignored (never commit raw).
-- Merged PRs on `develop`: PR #1–#20 (Step 0, Phase 0 spikes/ADRs, P1-1..P1-6, Stop #1 parser review fixes). **`stop2-sample.pptx` verified by owner in Windows PowerPoint (no Repair, all 4 slides correct).**
-- Current task: **P1-7** (`feat/pptx-animations`) — ECMA-376 transitions & entrance animations (`appear`, `fade`, Float In `presetID="42"` for directional `fade-*`, `fly`, paragraph-by-paragraph bullet `<p:pRg>`, outer `<p:grpSp>` code+comment group animation, `click`/`with`/`after` + `delayMs`/`durationMs`) + optional `delay=` attr in `@negar/core`.
+- Merged PRs on `develop`: PR #1–#21 (Step 0, Phase 0 spikes/ADRs, P1-1..P1-7, Stop #1 parser review fixes). **`stop2-sample.pptx` and `stop3-sample.pptx` verified by owner in Windows PowerPoint (no Repair; all slides, animations, and transitions matched checklist).**
+- Current task: **P1-8** (`feat/html-renderer`) — browser-safe `@negar/html` single-file offline renderer with ADR-0002 Unicode isolates, PPTX-parity `click`/`with`/`after` scheduling, and Playwright E2E suite.
 - Environment: Windows, Git `2.56.0.windows.3`, `gh` at `C:\Program Files\GitHub CLI\gh.exe`, Node `v24.22.1`, pnpm `12.31.0` (`pnpm.cmd`), PowerPoint `16.0.20625.20254`, no LibreOffice. `Vazirmatn Medium` is installed locally; `JetBrains Mono` is **not** installed locally.
 
 ## Locked decisions & verified findings
@@ -22,7 +22,7 @@
 - Owner Phase 1 directives: 3 stops (P1-3, P1-6, P1-7); P1-6 writes explicit installed Windows code font + matching comment offset math until `JetBrains Mono` embedding is verified; **P1-6 must handle & test Tab (`\t`) and Persian text inside string literals *before* an inline comment** (offset shift); **P1-7 must map `fade-up` (directional `fade-*`) to PowerPoint Float In (not plain Fade)**; IR `from` = entry origin, syntax suffix = motion direction; test code+comment grouping with animations; migrate spike code cleanly with tests; module doc + concise Persian decision notes per task.
 
 ## Next step
-- **STOP #3 after P1-7 PR merges:** deliver `examples/stop3-sample.md`, `out/stop3-sample.pptx`, and click-by-click Windows PowerPoint checklist (bullet `pRg`, code+comment `<p:grpSp>` motion, `click`/`with`/`after` + durations/delays). Wait for owner approval before **P1-8** (single-file offline HTML).
+- Complete P1-8 PR, then enforce ≥85% branch coverage on `core`/`bidi` in CI, then **P1-9** (`@negar/themes`), **P1-10** (`@negar/cli` with Windows space+Persian path tests), **P1-11** (`README.md` + examples + fresh clone test), and stop at **Phase 1 Exit Gate**.
 
 ## Unverified (needs owner check)
 - **Font embedding (`spike-font-embed.pptx`):** **unverified** on a clean machine without any local `Vazirmatn` installed (`Vazirmatn Medium` is installed here). Also optionally test embedding `JetBrains Mono` for code blocks.
@@ -36,6 +36,7 @@
 - Measure actual `hmtx` advance widths of OS fallback fonts before trusting monospace offset math.
 
 ## Session log (newest first, keep short)
+- 2026-12-27: Merged PR #21 (P1-7); owner confirmed `stop3-sample.pptx` opened with no Repair and all animations/transitions matched checklist. Implemented P1-8 (`@negar/html` + Playwright E2E).
 - 2026-12-27: Merged PR #20 (P1-6); owner confirmed `stop2-sample.pptx` opened with no Repair and all 4 slides correct. Implemented P1-7 animations/transitions (`feat/pptx-animations`) and `delay=` attribute in `@negar/core`.
 - 2026-12-27: Merged PR #19 (P1-5 layout engine). Implemented P1-6 (`@negar/pptx` writer, Shiki, validator, `Courier New` `hmtx` Persian check: `0.6001` across 31/31 glyphs).
 - 2026-12-27: Merged PR #18 (`@negar/bidi`, P1-4). Implemented P1-5 layout engine & overflow detection (`feat/core-layout`).

@@ -15,6 +15,7 @@
     "format": "biome format --write .",
     "test": "vitest run --passWithNoTests",
     "test:coverage": "vitest run --coverage --passWithNoTests",
+    "test:e2e": "node tests/e2e/html-e2e.ts",
     "check:licenses": "node scripts/check-licenses.ts",
     "changeset": "changeset",
     "version-packages": "changeset version"
@@ -24,6 +25,7 @@
     "@changesets/cli": "3.2.0",
     "@types/node": "24.19.5",
     "@vitest/coverage-v8": "5.1.2",
+    "playwright": "1.66.1",
     "turbo": "2.11.17",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
