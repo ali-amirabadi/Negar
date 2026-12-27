@@ -1,0 +1,121 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hygiene:
+    name: Hygiene (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check repository hygiene
+        shell: bash
+        run: |
+          PYTHON_BIN="python3"
+          if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
+            PYTHON_BIN="python"
+          fi
+          "$PYTHON_BIN" - <<'PY'
+          import json
+          import pathlib
+          import re
+          import subprocess
+          import sys
+
+          BINARY_EXTS = {
+              ".png", ".jpeg", ".jpg", ".gif", ".webp", ".ico",
+              ".pptx", ".potx", ".docx", ".pdf",
+              ".ttf", ".otf", ".woff", ".woff2", ".eot", ".fntdata",
+              ".zip", ".vsix",
+          }
+          FORBIDDEN_NAMES = {"Project-Description.md", "BRAND.fa.md", ".env"}
+          FORBIDDEN_PREFIXES = ("node_modules/", "dist/", "coverage/", "out/", ".turbo/")
+          CONFLICT_RE = re.compile(rb"^(<{7} |={7}$|>{7} )", re.MULTILINE)
+
+          files = subprocess.check_output(["git", "ls-files", "-z"]).decode("utf-8").split("\0")
+          errors = []
+
+          for rel in files:
+              if not rel:
+                  continue
+              p = pathlib.Path(rel)
+              name = p.name
+
+              if rel in FORBIDDEN_NAMES or name in FORBIDDEN_NAMES:
+                  errors.append(f"{rel}: forbidden file is tracked")
+              if name.startswith(".env.") and name != ".env.example":
+                  errors.append(f"{rel}: env file must not be tracked")
+              if rel.startswith(FORBIDDEN_PREFIXES) or rel.endswith(".vsix"):
+                  errors.append(f"{rel}: build or dependency artifact is tracked")
+
+              if p.suffix.lower() in BINARY_EXTS or not p.is_file():
+                  continue
+
+              raw = p.read_bytes()
+              if b"\r\n" in raw:
+                  errors.append(f"{rel}: contains CRLF line endings (expected LF)")
+
+              try:
+                  text = raw.decode("utf-8")
+              except UnicodeDecodeError as exc:
+                  errors.append(f"{rel}: invalid UTF-8 ({exc})")
+                  continue
+
+              if raw and not raw.endswith(b"\n"):
+                  errors.append(f"{rel}: missing final newline")
+
+              if CONFLICT_RE.search(raw):
+                  errors.append(f"{rel}: contains merge conflict markers")
+
+              if p.suffix.lower() != ".md":
+                  for idx, line in enumerate(text.splitlines(), 1):
+                      if line.endswith((" ", "\t")):
+                          errors.append(f"{rel}:{idx}: trailing whitespace")
+                          break
+
+              if p.suffix.lower() == ".json":
+                  try:
+                      json.loads(text)
+                  except json.JSONDecodeError as exc:
+                      errors.append(f"{rel}: invalid JSON ({exc})")
+
+              if rel.startswith(".github/") and p.suffix.lower() in {".yml", ".yaml"}:
+                  for idx, line in enumerate(text.splitlines(), 1):
+                      stripped = line.lstrip(" ")
+                      if stripped.startswith("\t"):
+                          errors.append(f"{rel}:{idx}: tab indentation in YAML")
+                          break
+
+          if errors:
+              print("Repository hygiene check failed:", file=sys.stderr)
+              for err in errors:
+                  print(f"  - {err}", file=sys.stderr)
+              sys.exit(1)
+
+          print(f"Hygiene OK ({len([f for f in files if f])} tracked files checked).")
+          PY
+
+# Planned additions:
+# - Phase 1: frozen-lockfile pnpm install, Biome lint, TypeScript typecheck, Vitest coverage, build, OOXML validation.
+# - After TypeScript source lands: enable CodeQL workflow.

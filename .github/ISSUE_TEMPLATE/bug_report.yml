@@ -1,0 +1,54 @@
+name: Bug Report
+description: Report a bug in Negar (compiler, BiDi, PPTX/HTML output, CLI, or docs).
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please remove any private or sensitive content from sample decks before posting.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A concise description of the bug and how it differs from expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Minimal reproduction
+      description: Include the smallest `.md` snippet and command that reproduces the issue.
+      placeholder: |
+        ```markdown
+        ## عنوان نمونه
+        متن فارسی با `std::vector<int>`
+        ```
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - core / parser / IR
+        - bidi / Persian rules
+        - pptx / OOXML / animations
+        - html output
+        - themes / layout
+        - cli
+        - docs / repo
+        - other
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Node.js version, pnpm version, and viewer version (e.g., PowerPoint Windows 16.x, PowerPoint Web).
+      value: |
+        - OS:
+        - Node.js:
+        - Negar version / commit:
+        - Viewer (if PPTX/HTML):
+    validations:
+      required: true
