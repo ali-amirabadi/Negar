@@ -15,6 +15,18 @@ export default defineConfig({
         functions: 85,
         branches: 80,
         statements: 85,
+        "packages/core/src/**/*.ts": {
+          lines: 85,
+          functions: 85,
+          branches: 85,
+          statements: 85,
+        },
+        "packages/bidi/src/**/*.ts": {
+          lines: 85,
+          functions: 85,
+          branches: 85,
+          statements: 85,
+        },
       },
     },
   },

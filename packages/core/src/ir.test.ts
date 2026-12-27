@@ -353,5 +353,11 @@ describe("DeckIRSchema", () => {
       expect(result.diagnostics.every((d) => d.code === "NEG-IR-001")).toBe(true);
       expect(result.diagnostics.length).toBeGreaterThanOrEqual(3);
     }
+
+    const rootInvalid = validateDeckIR("not-an-object");
+    expect(rootInvalid.ok).toBe(false);
+    if (!rootInvalid.ok) {
+      expect(rootInvalid.diagnostics[0]?.message).toContain("'deck'");
+    }
   });
 });

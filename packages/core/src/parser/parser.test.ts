@@ -8,6 +8,7 @@ import {
   stripTrailingAttrs,
   validateRelativePath,
 } from "../index.ts";
+import { mapMdastLocation, matchFenceOpen } from "./source-lines.ts";
 
 function makeMemoryResolver(
   files: Record<string, string>,
@@ -550,5 +551,43 @@ const u = "https://example.com"; // لینک خارجی
     expect(sql?.kind === "code" && sql.lines[0]?.comment?.text).toBe("واکشی سطرها");
     const js = deck.slides[2]?.elements[0];
     expect(js?.kind === "code" && js.lines[0]?.comment?.text).toBe("لینک خارجی");
+  });
+
+  it("handles invalid frontmatter transition objects, backtick fence info strings, and missing mdast positions", () => {
+    const badObjDeck = parseDeck(
+      `---
+dir: sideways
+digits: roman
+aspectRatio: "21:9"
+transition:
+  type: invalid
+  durationMs: -5
+  direction: diagonal
+---
+
+{layout=content}
+
+# Valid
+`,
+      { file: "bad-fm.md" },
+    );
+    expect(badObjDeck.diagnostics.filter((d) => d.code === "NEG-PARSE-002").length).toBe(5);
+    expect(badObjDeck.slides[0]?.layout).toBe("content");
+
+    const badTypeDeck = parseDeck("---\ntransition: 123\n---\n\n# Ok\n", { file: "bad-tr.md" });
+    expect(badTypeDeck.diagnostics.some((d) => d.code === "NEG-PARSE-002")).toBe(true);
+
+    expect(matchFenceOpen("```js`bad")).toBeNull();
+    expect(matchFenceOpen("```js")?.info).toBe("js");
+    expect(mapMdastLocation([{ text: "hi", line: 7, file: "a.md" }], undefined, "a.md")).toEqual({
+      line: 7,
+      column: 1,
+      file: "a.md",
+    });
+    expect(mapMdastLocation([], undefined, "fallback.md")).toEqual({
+      line: 1,
+      column: 1,
+      file: "fallback.md",
+    });
   });
 });
