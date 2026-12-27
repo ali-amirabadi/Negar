@@ -11,7 +11,8 @@ const FA_LETTER_RE = /[\u0600-\u065F\u066E-\u06EF\u06FA-\u06FF\u0750-\u077F\u08A
 const FA_PUNCT_CHARS = new Set(["،", "؛", "؟", "«", "»", "٪", "٫", "٬"]);
 const DIGIT_FA_RE = /[\u0660-\u0669\u06F0-\u06F9]/;
 const DIGIT_EN_RE = /[0-9]/;
-const EN_LETTER_RE = /[A-Za-z\u00C0-\u024F]/;
+const EN_LETTER_RE = /[A-Za-z\u00C0-\u024F\u0370-\u03FF]/;
+const MATH_SYMBOL_RE = /[\u2100-\u214F\u2190-\u22FF]/;
 const OPEN_BRACKETS = new Map<string, string>([
   ["(", ")"],
   ["[", "]"],
@@ -25,6 +26,10 @@ const EN_SUFFIX_ATTACH = new Set(["%", "°", "+", "-"]);
 const EN_INTERNAL_CHARS = new Set(["_", ":", "/", "\\", ".", ",", "-", "+", "=", "*", "&", "|", "^", "~", "$", "#", "@", "?", "!", "<", ">", "'", "%"]);
 // Sentence-ending punctuation that returns to Persian base direction when ending a clause.
 const SENTENCE_END_PUNCT = new Set([".", "!", "?", ";", ":"]);
+
+function isMathSymbol(ch: string): boolean {
+  return MATH_SYMBOL_RE.test(ch);
+}
 
 function classifyChar(ch: string): CharClass {
   if (ch === " " || ch === "\t") return "SPACE";
@@ -148,7 +153,7 @@ export function segmentBidiRuns(text: string, baseLang: RunLang = "fa-IR"): Lang
             closeIdx = k;
             break;
           }
-        } else if (cls !== "EN" && cls !== "DIGIT_EN" && cls !== "SPACE" && ck !== "," && ck !== ":" && ck !== "_" && ck !== "." && ck !== "?" && ck !== "*") {
+        } else if (cls !== "EN" && cls !== "DIGIT_EN" && cls !== "SPACE" && !isMathSymbol(ck) && ck !== "," && ck !== ":" && ck !== "_" && ck !== "." && ck !== "?" && ck !== "*") {
           validGeneric = false;
           break;
         }
@@ -201,7 +206,7 @@ export function segmentBidiRuns(text: string, baseLang: RunLang = "fa-IR"): Lang
       for (let k = start; k <= end; k++) {
         const ch = chars[k]!;
         const cls = classes[k]!;
-        if (cls !== "SPACE" && !EN_INTERNAL_CHARS.has(ch)) {
+        if (cls !== "SPACE" && !EN_INTERNAL_CHARS.has(ch) && !isMathSymbol(ch)) {
           allBridgeable = false;
           break;
         }

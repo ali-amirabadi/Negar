@@ -12,8 +12,8 @@
   - PR #5 (`feat/spikes-direct-ooxml`): Approach B (direct OOXML + `fflate`, browser-safe) — **selected**.
   - PR #6 (`test/spikes-ooxml-validator`): cross-platform structural OOXML validator.
   - PR #7 (`ci/repo-macos-push-only`): `.github/scripts/check_hygiene.py`; PRs require `ubuntu-latest` + `windows-latest`; `macos-latest` runs on push to `main`/`develop` and `workflow_dispatch`.
-- In progress / latest PR: PR #11 (`feat/spikes-bidi-algo`): general rule-based BiDi segmenter (`bidi-segment.ts`), verification spike (`spike-bidi-algo.pptx`: 12 reference + 10 unseen sentences + 3 new code-comment methods).
-- Previously merged on `develop`: PR #1–#10 (including PR #8 `feat/spikes-font-embed`, PR #9 `feat/spikes-bidi-matrix`, PR #10 `docs/adr-0001-pptx-strategy`).
+- In progress / latest PR: PR #12 (`feat/spikes-bidi-verified`): CS/math/edge-case rules in `bidi-segment.ts`, `fast-check@5.0.1` property-based tests (14 exact + 1,500 property runs), Repair-suspect cleanup (`spike-bidi-verified.pptx` with zero hidden BiDi control chars), and validator warning for control-char-only runs.
+- Previously merged on `develop`: PR #1–#11 (including PR #11 `feat/spikes-bidi-algo`).
 - Environment: Windows, Git `2.56.0.windows.3`, `gh` `2.108.0`, Node `v24.22.1`, pnpm `12.31.0` (`pnpm.cmd`), PowerPoint `16.0.20625.20254`, no LibreOffice.
 
 ## Verified in Windows desktop PowerPoint (2026-12-27)
@@ -28,12 +28,19 @@
   - Even manually typed mixed code comments (`slide2.xml`, no `rtl` attr -> LTR) broke in PowerPoint (`//(Merge Sort` and `merge(a, lo, mid, hi)://O(n)`).
 - `JetBrainsMono-Regular.ttf` exact monospace advance ratio verified from `hmtx`: `600/1000 = 0.6000`.
 
-## Next step (still Phase 0 — do NOT enter Phase 1, do NOT change SPEC yet)
-1. Owner verifies `spikes/out/spike-bidi-algo.pptx` in Windows desktop PowerPoint (12 reference + 10 unseen prose cases + 3 new code-comment methods including separate `rtl="1"` comment box).
-2. After owner confirms the winning prose & code-comment method: lock it in ADR, update `docs/SPEC.md` (`isolate` for HTML only), convert all cases to `bidi` regression tests (sanitizing any XML fixture), and confirm Phase 0 gate.
+- `spike-bidi-algo.pptx` Windows PowerPoint result:
+  - Slide 1 (12 reference sentences): **all correct**.
+  - Slide 2 (10 unseen sentences): **all correct**.
+  - Slide 3 (code comments): **only Method 3 (separate `rtl="1"` comment box)** rendered correctly (Methods 1 and 2 failed).
+  - **Repair dialog triggered!** Microsoft `OpenXmlValidator` (`DocumentFormat.OpenXml 3.5.1`) returned `Errors: 0` on all 4 spike PPTXs (`matrix`, `algo`, `direct-ooxml`, `font-embed`), and `Errors: 2` on `spike-pptxgenjs.pptx`. The prime difference between `matrix` (no Repair) and `algo` (Repair) was 16 standalone `<a:r><a:t>\u202b</a:t></a:r>` / `\u202c` control-char-only runs. Removed completely in `spike-bidi-verified.pptx` (zero hidden BiDi control chars anywhere).
+
+## Next step (still Phase 0 — do NOT enter Phase 1, do NOT lock BiDi ADR or edit SPEC until Repair-free confirmation)
+1. Owner verifies `spikes/out/spike-bidi-verified.pptx` in Windows desktop PowerPoint (no Repair dialog? CS symbols `Θ(n)`, `Σ`, `α`, `≤`, `≥`, `→`, nested/unmatched brackets & quotes, emoji, empty row, Slide 4 Method 3 code comments).
+2. Owner checks `spike-font-embed.pptx` on a clean environment without `Vazirmatn` installed (instructions provided in chat).
+3. Once owner confirms everything renders cleanly without Repair: finalize `ADR-0001`, add `ADR-0002` (BiDi strategy), update `docs/SPEC.md` (`run`/`lang` in PPTX, isolates HTML-only), and present Phase 0 exit gate report.
 
 ## Unverified (needs owner check)
-- `spikes/out/spike-bidi-algo.pptx` visual inspection in Windows PowerPoint.
+- `spikes/out/spike-bidi-verified.pptx` opening without Repair and visual rendering in Windows PowerPoint.
 - Vazirmatn font embedding (`spike-font-embed.pptx`) on a clean system **without** `Vazirmatn` installed locally (`Vazirmatn Medium` is installed here).
 - Owner configuring GitHub branch rulesets (`Required approvals: 0` on both `main` and `develop`; required checks: `Hygiene (ubuntu-latest)` and `Hygiene (windows-latest)`).
 - npm/GitHub/Marketplace name availability (`negar` vs scoped; `@1irani/negar` exists on npm) before first publish.
@@ -52,6 +59,7 @@
 - Never trust theoretical Unicode BiDi behavior in PowerPoint without real screenshot testing (`U+2066..U+2069` broke visibly).
 
 ## Session log (newest first, keep short)
-- 2026-12-27: Inspected `powerpoint-reference.pptx` (kept gitignored) and `spike-bidi-matrix.pptx` results; built general `bidi-segment.ts` algorithm + `spike-bidi-algo.pptx` (PR #11) with 12 reference + 10 unseen sentences + 3 code-comment methods. `SPEC.md` unchanged; Phase 0 gate remains open.
+- 2026-12-27: `spike-bidi-algo.pptx` passed all 22 prose sentences and Slide 3 Method 3 in PowerPoint, but triggered a Repair dialog. Investigated with Microsoft `OpenXmlValidator` (0 schema errors), removed standalone `\u202b`/`\u202c` runs, added Greek/math/edge-case rules + `fast-check@5.0.1` tests (14 exact + 1,500 property runs), built `spike-bidi-verified.pptx` (PR #12). Phase 0 gate remains open pending Repair-free confirmation.
+- 2026-12-27: Inspected `powerpoint-reference.pptx` (kept gitignored) and `spike-bidi-matrix.pptx` results; built general `bidi-segment.ts` algorithm + `spike-bidi-algo.pptx` (PR #11).
 - 2026-12-27: Merged PR #1–#7; recorded Windows PowerPoint test results in ADR-0001 (Approach B accepted, `LRI`/`PDI` banned in PPTX); added font-embedding spike (PR #8) and BiDi matrix + code-comment spike (PR #9).
 - 2026-12-27: Migrated repo from `Negar-old` (SHA-256) to public SHA-1 `Negar` with noreply email and completed Step 0.
