@@ -29,6 +29,7 @@ pnpm.cmd typecheck
 pnpm.cmd spike:pptxgenjs
 pnpm.cmd spike:direct
 pnpm.cmd spike:fonts
+pnpm.cmd spike:bidi
 pnpm.cmd validate
 ```
 

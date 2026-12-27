@@ -11,6 +11,7 @@
     "spike:pptxgenjs": "node src/run-pptxgenjs.ts",
     "spike:direct": "node src/run-direct-ooxml.ts",
     "spike:fonts": "node src/run-font-embed.ts",
+    "spike:bidi": "node src/run-bidi-matrix.ts",
     "validate": "node src/run-validate.ts"
   },
   "dependencies": {
