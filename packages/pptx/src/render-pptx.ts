@@ -1,0 +1,1082 @@
+import { segmentBidiRuns, stripIsolates } from "@negar/bidi";
+import type {
+  BidiRun,
+  CodeElement,
+  DeckIR,
+  HeadingElement,
+  ImageElement,
+  LayoutBox,
+  ListElement,
+  ListItem,
+  Paragraph,
+  ResolvedAsset,
+  ResolvedDirection,
+  ShapeElement,
+  SlideIR,
+  TableCell,
+  TableElement,
+  TextElement,
+  TextSpan,
+  ThemeTokens,
+} from "@negar/core";
+import { strToU8, zipSync } from "fflate";
+import {
+  computeCodePartWidthIn,
+  DEFAULT_CODE_ADVANCE_RATIO,
+  DEFAULT_CODE_FONT,
+  escapeXml,
+  fixedZipDate,
+  inToEmu,
+  PT_PER_INCH,
+  parseHexColor,
+  ptToEmu,
+  ptToHundredths,
+  solidFillXml,
+  XML_HEADER,
+} from "./xml.ts";
+
+export interface RenderPptxOptions {
+  /** Override code font explicitly written into OOXML (default: theme.typography.codeFont or "Courier New"). */
+  readonly codeFont?: string;
+  /** Advance width / upem for the code font (default: 0.6001 for Courier New). */
+  readonly codeFontAdvanceRatio?: number;
+  /** Advance width / upem for Persian glyphs inside code strings before inline comments (default: same as codeFontAdvanceRatio for Courier New). */
+  readonly codePersianAdvanceRatio?: number;
+  /** Tab stop width used to expand `\t` in emitted code runs and comment offset math (default: 4). */
+  readonly tabSize?: number;
+}
+
+interface MediaEntry {
+  readonly ext: string;
+  readonly mimeType: string;
+  readonly fileName: string;
+  readonly bytes: Uint8Array;
+}
+
+interface SlideRenderContext {
+  readonly theme: ThemeTokens;
+  readonly slideDir: ResolvedDirection;
+  readonly codeFont: string;
+  readonly codeAdvanceRatio: number;
+  readonly codePersianAdvanceRatio: number;
+  readonly tabSize: number;
+  readonly assetsById: Map<string, ResolvedAsset>;
+  readonly assetsByPath: Map<string, ResolvedAsset>;
+  readonly mediaEntries: MediaEntry[];
+  readonly slideRels: string[];
+  readonly elementShapeIds: Map<string, number>;
+  nextShapeId: number;
+  nextSlideRelId: number;
+  allocShapeId(): number;
+  allocSlideRelId(): string;
+}
+
+const MIME_TO_EXT = new Map<string, string>([
+  ["image/png", "png"],
+  ["image/jpeg", "jpg"],
+  ["image/jpg", "jpg"],
+  ["image/gif", "gif"],
+  ["image/webp", "webp"],
+]);
+
+function mapAlign(align: Paragraph["align"], dir: ResolvedDirection): "l" | "r" | "ctr" | "just" {
+  switch (align) {
+    case "center":
+      return "ctr";
+    case "justify":
+      return "just";
+    case "start":
+      return dir === "rtl" ? "r" : "l";
+    case "end":
+      return dir === "rtl" ? "l" : "r";
+    default:
+      return dir === "rtl" ? "r" : "l";
+  }
+}
+
+function resolveParaDir(para: Paragraph, slideDir: ResolvedDirection): ResolvedDirection {
+  return para.dir === "auto" ? slideDir : para.dir;
+}
+
+function buildTextRunXml(
+  text: string,
+  opts: {
+    sizePt: number;
+    color: string;
+    lang: "fa-IR" | "en-US";
+    latinFont: string;
+    csFont: string;
+    bold?: boolean;
+    italic?: boolean;
+    underline?: boolean;
+    strike?: boolean;
+  },
+): string {
+  const safeText = stripIsolates(text);
+  if (safeText.length === 0) {
+    return "";
+  }
+  const sz = ptToHundredths(opts.sizePt);
+  const b = opts.bold ? ' b="1"' : "";
+  const i = opts.italic ? ' i="1"' : "";
+  const u = opts.underline ? ' u="sng"' : "";
+  const strike = opts.strike ? ' strike="sngStrike"' : "";
+  const eaFont = opts.latinFont;
+
+  // Omit `altLang` to match native Windows PowerPoint XML (ADR-0002).
+  return (
+    `<a:r><a:rPr lang="${opts.lang}" sz="${sz}"${b}${i}${u}${strike} dirty="0">` +
+    `${solidFillXml(opts.color)}` +
+    `<a:latin typeface="${escapeXml(opts.latinFont)}"/>` +
+    `<a:ea typeface="${escapeXml(eaFont)}"/>` +
+    `<a:cs typeface="${escapeXml(opts.csFont)}"/>` +
+    `</a:rPr><a:t>${escapeXml(safeText)}</a:t></a:r>`
+  );
+}
+
+function spanToRuns(span: TextSpan, baseDir: ResolvedDirection): BidiRun[] {
+  const baseLang = baseDir === "rtl" ? "fa-IR" : "en-US";
+  if (span.style?.code) {
+    return [{ text: stripIsolates(span.text), lang: "en-US", dir: "ltr" }];
+  }
+  if (span.runs && span.runs.length > 0) {
+    return span.runs.map((r) => ({ ...r, text: stripIsolates(r.text) }));
+  }
+  return segmentBidiRuns(stripIsolates(span.text), baseLang);
+}
+
+function buildParagraphRunsXml(
+  paragraph: Paragraph,
+  ctx: SlideRenderContext,
+  opts: { sizePt: number; color: string; bold?: boolean; italic?: boolean },
+): string {
+  const dir = resolveParaDir(paragraph, ctx.slideDir);
+  const persianFont = ctx.theme.typography.persianFont;
+  const latinFont = ctx.theme.typography.latinFont;
+  const parts: string[] = [];
+
+  for (const span of paragraph.spans) {
+    const runs = spanToRuns(span, dir);
+    const isInlineCode = span.style?.code === true;
+    const color = span.style?.color ?? (isInlineCode ? ctx.theme.colors.primary : opts.color);
+    for (const run of runs) {
+      const latin = isInlineCode ? ctx.codeFont : run.lang === "fa-IR" ? persianFont : latinFont;
+      const cs = isInlineCode ? ctx.codeFont : persianFont;
+      parts.push(
+        buildTextRunXml(run.text, {
+          sizePt: isInlineCode ? Math.max(10, opts.sizePt - 1) : opts.sizePt,
+          color,
+          lang: run.lang,
+          latinFont: latin,
+          csFont: cs,
+          bold: Boolean(opts.bold || span.style?.bold),
+          italic: Boolean(opts.italic || span.style?.italic),
+          underline: Boolean(span.style?.underline || span.style?.href),
+          strike: Boolean(span.style?.strikethrough),
+        }),
+      );
+    }
+  }
+  return parts.join("");
+}
+
+function rectShapeXml(opts: {
+  id: number;
+  name: string;
+  xIn: number;
+  yIn: number;
+  wIn: number;
+  hIn: number;
+  fill?: string;
+  borderColor?: string;
+  borderWidthPt?: number;
+  rounded?: boolean;
+  paragraphsXml: string;
+  anchor?: "t" | "ctr" | "b";
+  lInsIn?: number;
+  rInsIn?: number;
+  tInsIn?: number;
+  bInsIn?: number;
+}): string {
+  const geom = opts.rounded ? "roundRect" : "rect";
+  const avLst = opts.rounded
+    ? '<a:avLst><a:gd name="adj" fmla="val 6000"/></a:avLst>'
+    : "<a:avLst/>";
+  const fillXml = opts.fill ? solidFillXml(opts.fill) : "<a:noFill/>";
+  const lnXml = opts.borderColor
+    ? `<a:ln w="${ptToEmu(opts.borderWidthPt ?? 1)}">${solidFillXml(opts.borderColor)}</a:ln>`
+    : "<a:ln><a:noFill/></a:ln>";
+  const lIns = inToEmu(opts.lInsIn ?? 0);
+  const rIns = inToEmu(opts.rInsIn ?? 0);
+  const tIns = inToEmu(opts.tInsIn ?? 0);
+  const bIns = inToEmu(opts.bInsIn ?? 0);
+  const anchor = opts.anchor ?? "t";
+
+  return (
+    `<p:sp><p:nvSpPr><p:cNvPr id="${opts.id}" name="${escapeXml(opts.name)}"/>` +
+    `<p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>` +
+    `<p:spPr><a:xfrm><a:off x="${inToEmu(opts.xIn)}" y="${inToEmu(opts.yIn)}"/>` +
+    `<a:ext cx="${inToEmu(Math.max(0.01, opts.wIn))}" cy="${inToEmu(Math.max(0.01, opts.hIn))}"/></a:xfrm>` +
+    `<a:prstGeom prst="${geom}">${avLst}</a:prstGeom>${fillXml}${lnXml}</p:spPr>` +
+    `<p:txBody><a:bodyPr wrap="square" lIns="${lIns}" rIns="${rIns}" tIns="${tIns}" bIns="${bIns}" anchor="${anchor}">` +
+    `<a:noAutofit/></a:bodyPr><a:lstStyle/>${opts.paragraphsXml}</p:txBody></p:sp>`
+  );
+}
+
+function renderHeading(el: HeadingElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  const id = ctx.allocShapeId();
+  ctx.elementShapeIds.set(el.id, id);
+  const dir = resolveParaDir(el.paragraph, ctx.slideDir);
+  const algn = mapAlign(el.paragraph.align, dir);
+  const sizePt =
+    el.level === 1
+      ? ctx.theme.typography.titleSizePt
+      : el.level === 2
+        ? ctx.theme.typography.headingSizePt
+        : el.level === 3
+          ? ctx.theme.typography.subtitleSizePt
+          : ctx.theme.typography.bodySizePt;
+  const color = el.level === 1 ? ctx.theme.colors.ink : ctx.theme.colors.ink;
+  const runsXml = buildParagraphRunsXml(el.paragraph, ctx, {
+    sizePt,
+    color,
+    bold: true,
+  });
+  const endLang = dir === "rtl" ? "fa-IR" : "en-US";
+  const pXml =
+    `<a:p><a:pPr algn="${algn}" rtl="${dir === "rtl" ? "1" : "0"}"/>` +
+    `${runsXml}<a:endParaRPr lang="${endLang}" sz="${ptToHundredths(sizePt)}"/></a:p>`;
+
+  return rectShapeXml({
+    id,
+    name: `Heading_${el.id}`,
+    xIn: box.rect.x,
+    yIn: box.rect.y,
+    wIn: box.rect.w,
+    hIn: box.rect.h,
+    paragraphsXml: pXml,
+    anchor: el.level === 1 ? "ctr" : "t",
+  });
+}
+
+function renderText(el: TextElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  const id = ctx.allocShapeId();
+  ctx.elementShapeIds.set(el.id, id);
+  const sizePt = ctx.theme.typography.bodySizePt;
+  const lnSpcPct = Math.round(ctx.theme.typography.lineHeight * 100_000);
+
+  const paragraphsXml = el.paragraphs
+    .map((p) => {
+      const dir = resolveParaDir(p, ctx.slideDir);
+      const algn = mapAlign(p.align, dir);
+      const endLang = dir === "rtl" ? "fa-IR" : "en-US";
+      const runs = buildParagraphRunsXml(p, ctx, {
+        sizePt,
+        color: ctx.theme.colors.ink,
+      });
+      return (
+        `<a:p><a:pPr algn="${algn}" rtl="${dir === "rtl" ? "1" : "0"}">` +
+        `<a:lnSpc><a:spcPct val="${lnSpcPct}"/></a:lnSpc></a:pPr>` +
+        `${runs}<a:endParaRPr lang="${endLang}" sz="${ptToHundredths(sizePt)}"/></a:p>`
+      );
+    })
+    .join("");
+
+  return rectShapeXml({
+    id,
+    name: `Text_${el.id}`,
+    xIn: box.rect.x,
+    yIn: box.rect.y,
+    wIn: box.rect.w,
+    hIn: box.rect.h,
+    paragraphsXml,
+  });
+}
+
+function flattenListParagraphs(
+  items: readonly ListItem[],
+  ordered: boolean,
+  depth: number,
+  ctx: SlideRenderContext,
+  listDir: ResolvedDirection,
+): string[] {
+  const sizePt = Math.max(12, ctx.theme.typography.bodySizePt - depth * 1);
+  const lnSpcPct = Math.round(ctx.theme.typography.lineHeight * 100_000);
+  const indentEmu = 228_600;
+  const marginEmu = inToEmu(ctx.theme.spacing.bulletIndentIn * (depth + 1));
+  const out: string[] = [];
+
+  for (const item of items) {
+    const dir = item.paragraph.dir === "auto" ? listDir : item.paragraph.dir;
+    const isRtl = dir === "rtl";
+    // ADR-0001: use marR (not marL) on RTL bullets.
+    const marginAttr = isRtl
+      ? `marR="${marginEmu}" indent="-${indentEmu}" algn="r" rtl="1"`
+      : `marL="${marginEmu}" indent="-${indentEmu}" algn="l" rtl="0"`;
+    const buXml = ordered
+      ? `<a:buClr>${parseHexColor(ctx.theme.colors.primary).rgb ? `<a:srgbClr val="${parseHexColor(ctx.theme.colors.primary).rgb}"/>` : ""}</a:buClr><a:buAutoNum type="arabicPeriod"/>`
+      : `<a:buClr><a:srgbClr val="${parseHexColor(ctx.theme.colors.primary).rgb}"/></a:buClr><a:buChar char="${depth === 0 ? "•" : "◦"}"/>`;
+    const runs = buildParagraphRunsXml(item.paragraph, ctx, {
+      sizePt,
+      color: ctx.theme.colors.ink,
+    });
+    const endLang = isRtl ? "fa-IR" : "en-US";
+    out.push(
+      `<a:p><a:pPr ${marginAttr}><a:lnSpc><a:spcPct val="${lnSpcPct}"/></a:lnSpc>` +
+        `<a:spcAft><a:spcPts val="400"/></a:spcAft>${buXml}</a:pPr>` +
+        `${runs}<a:endParaRPr lang="${endLang}" sz="${ptToHundredths(sizePt)}"/></a:p>`,
+    );
+
+    if (item.children) {
+      for (const childList of item.children) {
+        const childDir = childList.dir === "auto" ? listDir : childList.dir;
+        out.push(
+          ...flattenListParagraphs(childList.items, childList.ordered, depth + 1, ctx, childDir),
+        );
+      }
+    }
+  }
+  return out;
+}
+
+function renderList(el: ListElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  const id = ctx.allocShapeId();
+  ctx.elementShapeIds.set(el.id, id);
+  const listDir: ResolvedDirection = el.dir === "auto" ? ctx.slideDir : el.dir;
+  const paragraphsXml = flattenListParagraphs(el.items, el.ordered, 0, ctx, listDir).join("");
+
+  return rectShapeXml({
+    id,
+    name: `List_${el.id}`,
+    xIn: box.rect.x,
+    yIn: box.rect.y,
+    wIn: box.rect.w,
+    hIn: box.rect.h,
+    paragraphsXml,
+  });
+}
+
+function renderCode(el: CodeElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  const cardId = ctx.allocShapeId();
+  ctx.elementShapeIds.set(el.id, cardId);
+  const sizePt = el.fontSizePt ?? ctx.theme.typography.codeSizePt;
+  const lineHIn = (sizePt / PT_PER_INCH) * ctx.theme.typography.codeLineHeight;
+  const padIn = ctx.theme.spacing.boxPaddingIn;
+  const highlightSet = new Set(el.highlightLines ?? []);
+
+  const parts: string[] = [];
+
+  // Code card background rectangle
+  parts.push(
+    rectShapeXml({
+      id: cardId,
+      name: `CodeCard_${el.id}`,
+      xIn: box.rect.x,
+      yIn: box.rect.y,
+      wIn: box.rect.w,
+      hIn: box.rect.h,
+      fill: ctx.theme.colors.codeBackground,
+      borderColor: ctx.theme.colors.codeBorder,
+      borderWidthPt: 1.25,
+      rounded: true,
+      paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
+    }),
+  );
+
+  const innerX = box.rect.x + padIn;
+  const innerW = Math.max(0.5, box.rect.w - padIn * 2);
+  const innerY = box.rect.y + padIn;
+
+  for (let idx = 0; idx < el.lines.length; idx += 1) {
+    const line = el.lines[idx];
+    if (!line) continue;
+    const lineY = innerY + idx * lineHIn;
+
+    if (highlightSet.has(line.lineNumber)) {
+      const hlId = ctx.allocShapeId();
+      parts.push(
+        rectShapeXml({
+          id: hlId,
+          name: `CodeHL_${el.id}_${line.lineNumber}`,
+          xIn: box.rect.x + 0.04,
+          yIn: lineY,
+          wIn: Math.max(0.1, box.rect.w - 0.08),
+          hIn: lineHIn,
+          fill: "#6D4AFF2E",
+          paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
+        }),
+      );
+    }
+
+    const hasPersianInlineComment = line.comment?.hasPersian && line.comment.startCharIndex > 0;
+
+    if (!hasPersianInlineComment || !line.comment) {
+      // Standard single LTR code line (tabs expanded to 4-column spaces for viewer parity).
+      const runs = buildCodeRunsSlice(
+        line,
+        line.raw.length,
+        ctx,
+        sizePt,
+        ctx.theme.codePalette.foreground,
+      );
+      const spId = ctx.allocShapeId();
+      const pXml =
+        `<a:p><a:pPr algn="l" rtl="0"/>` +
+        `${runs}<a:endParaRPr lang="en-US" sz="${ptToHundredths(sizePt)}"/></a:p>`;
+      parts.push(
+        rectShapeXml({
+          id: spId,
+          name: `CodeLine_${el.id}_${line.lineNumber}`,
+          xIn: innerX,
+          yIn: lineY,
+          wIn: innerW,
+          hIn: lineHIn,
+          paragraphsXml: pXml,
+          anchor: "ctr",
+        }),
+      );
+      continue;
+    }
+
+    // ADR-0002 Method 3: group LTR `CodePart` (`code + // `) + separate RTL `CommentBox` inside `<p:grpSp>`.
+    const splitIdx = line.comment.startCharIndex;
+    const rawCodePart = line.raw.slice(0, splitIdx);
+    const codePartWidthIn = computeCodePartWidthIn(
+      rawCodePart,
+      sizePt,
+      ctx.codeAdvanceRatio,
+      ctx.tabSize,
+      ctx.codePersianAdvanceRatio,
+    );
+    const clampedCodeW = Math.min(innerW, Math.max(0.2, codePartWidthIn + 0.06));
+    const commentX = innerX + Math.min(innerW - 0.25, codePartWidthIn);
+    const commentW = Math.max(0.25, innerX + innerW - commentX);
+
+    const grpId = ctx.allocShapeId();
+    const codeSpId = ctx.allocShapeId();
+    const commentSpId = ctx.allocShapeId();
+    ctx.elementShapeIds.set(`${el.id}:line:${line.lineNumber}`, grpId);
+
+    const codeRuns = buildCodeRunsSlice(
+      line,
+      splitIdx,
+      ctx,
+      sizePt,
+      ctx.theme.codePalette.foreground,
+    );
+    const codeShape = rectShapeXml({
+      id: codeSpId,
+      name: `CodePart_${el.id}_${line.lineNumber}`,
+      xIn: innerX,
+      yIn: lineY,
+      wIn: clampedCodeW,
+      hIn: lineHIn,
+      paragraphsXml:
+        `<a:p><a:pPr algn="l" rtl="0"/>` +
+        `${codeRuns}<a:endParaRPr lang="en-US" sz="${ptToHundredths(sizePt)}"/></a:p>`,
+      anchor: "ctr",
+    });
+
+    const commentRunsList =
+      line.comment.runs && line.comment.runs.length > 0
+        ? line.comment.runs
+        : segmentBidiRuns(stripIsolates(line.comment.text), "fa-IR");
+    const commentRunsXml = commentRunsList
+      .map((r) =>
+        buildTextRunXml(r.text, {
+          sizePt: Math.max(10, sizePt - 0.5),
+          color: ctx.theme.codePalette.comment,
+          lang: r.lang,
+          latinFont: r.lang === "fa-IR" ? ctx.theme.typography.persianFont : ctx.codeFont,
+          csFont: ctx.theme.typography.persianFont,
+          italic: true,
+        }),
+      )
+      .join("");
+    const commentShape = rectShapeXml({
+      id: commentSpId,
+      name: `CommentBox_${el.id}_${line.lineNumber}`,
+      xIn: commentX,
+      yIn: lineY,
+      wIn: commentW,
+      hIn: lineHIn,
+      paragraphsXml:
+        `<a:p><a:pPr algn="l" rtl="1"/>` +
+        `${commentRunsXml}<a:endParaRPr lang="fa-IR" sz="${ptToHundredths(Math.max(10, sizePt - 0.5))}"/></a:p>`,
+      anchor: "ctr",
+    });
+
+    // Keep child offsets in slide coordinates by setting matching chOff/chExt on the group.
+    const grpX = inToEmu(innerX);
+    const grpY = inToEmu(lineY);
+    const grpW = inToEmu(innerW);
+    const grpH = inToEmu(lineHIn);
+    parts.push(
+      `<p:grpSp>` +
+        `<p:nvGrpSpPr><p:cNvPr id="${grpId}" name="${escapeXml(`CodeCommentGroup_${el.id}_${line.lineNumber}`)}"/>` +
+        `<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
+        `<p:grpSpPr><a:xfrm><a:off x="${grpX}" y="${grpY}"/><a:ext cx="${grpW}" cy="${grpH}"/>` +
+        `<a:chOff x="${grpX}" y="${grpY}"/><a:chExt cx="${grpW}" cy="${grpH}"/></a:xfrm></p:grpSpPr>` +
+        `${codeShape}${commentShape}</p:grpSp>`,
+    );
+  }
+
+  return parts.join("");
+}
+
+/**
+ * Emit Shiki-colored (or plain) code runs up to `endCharIndex` of `line.raw`,
+ * expanding `\t` consistently on the configured tab grid. Explicit code font is set on
+ * `<a:latin>`, `<a:ea>`, AND `<a:cs>` so Windows PowerPoint matches offset math.
+ */
+function buildCodeRunsSlice(
+  line: CodeElement["lines"][number],
+  endCharIndex: number,
+  ctx: SlideRenderContext,
+  sizePt: number,
+  defaultColor: string,
+): string {
+  const xmlParts: string[] = [];
+  let rawCursor = 0;
+  let tabCol = 0;
+
+  const emitText = (slice: string, color: string, bold?: boolean, italic?: boolean): void => {
+    let expanded = "";
+    for (const ch of slice) {
+      if (ch === "\t") {
+        const spaces = ctx.tabSize - (tabCol % ctx.tabSize);
+        expanded += " ".repeat(spaces);
+        tabCol += spaces;
+      } else {
+        expanded += ch;
+        tabCol += 1;
+      }
+    }
+    if (expanded.length === 0) return;
+    xmlParts.push(
+      buildTextRunXml(expanded, {
+        sizePt,
+        color,
+        lang: "en-US",
+        latinFont: ctx.codeFont,
+        csFont: ctx.codeFont,
+        bold: Boolean(bold),
+        italic: Boolean(italic),
+      }),
+    );
+  };
+
+  for (const tok of line.tokens) {
+    if (rawCursor >= endCharIndex) break;
+    const tokLen = tok.text.length;
+    const take = Math.min(tokLen, endCharIndex - rawCursor);
+    const slice = tok.text.slice(0, take);
+    const color = tok.color ?? (tok.commentKind ? ctx.theme.codePalette.comment : defaultColor);
+    emitText(slice, color, tok.bold, tok.italic);
+    rawCursor += tokLen;
+  }
+
+  // Fallback if tokens were shorter than raw slice.
+  if (rawCursor < endCharIndex) {
+    emitText(line.raw.slice(rawCursor, endCharIndex), defaultColor);
+  }
+  return xmlParts.join("");
+}
+
+function renderTable(el: TableElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  const id = ctx.allocShapeId();
+  ctx.elementShapeIds.set(el.id, id);
+  const colCount = Math.max(1, el.headers.length, el.rows[0]?.length ?? 1);
+  const totalW = inToEmu(Math.max(0.5, box.rect.w));
+  const colW = Math.floor(totalW / colCount);
+  const tableDir: ResolvedDirection = el.dir === "auto" ? ctx.slideDir : el.dir;
+  const gridCols = Array.from(
+    { length: colCount },
+    (_, i) => `<a:gridCol w="${i === colCount - 1 ? totalW - colW * (colCount - 1) : colW}"/>`,
+  ).join("");
+
+  const borderHex = parseHexColor(ctx.theme.colors.border).rgb;
+  const mkBorder = (tag: string): string =>
+    `<a:${tag} w="9525" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:srgbClr val="${borderHex}"/></a:solidFill></a:${tag}>`;
+
+  const renderCell = (cell: TableCell, fillHex: string, inkHex: string, bold: boolean): string => {
+    const pXml = cell.paragraphs
+      .map((p) => {
+        const dir = resolveParaDir(p, tableDir);
+        const algn = mapAlign(cell.align ?? p.align, dir);
+        const endLang = dir === "rtl" ? "fa-IR" : "en-US";
+        const runs = buildParagraphRunsXml(p, ctx, {
+          sizePt: ctx.theme.typography.tableSizePt,
+          color: inkHex,
+          bold,
+        });
+        return (
+          `<a:p><a:pPr algn="${algn}" rtl="${dir === "rtl" ? "1" : "0"}"/>` +
+          `${runs}<a:endParaRPr lang="${endLang}" sz="${ptToHundredths(ctx.theme.typography.tableSizePt)}"/></a:p>`
+        );
+      })
+      .join("");
+    return (
+      `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>${pXml}</a:txBody>` +
+      `<a:tcPr marL="91440" marR="91440" marT="54864" marB="54864" anchor="ctr">` +
+      `${mkBorder("lnL")}${mkBorder("lnR")}${mkBorder("lnT")}${mkBorder("lnB")}` +
+      `${solidFillXml(fillHex)}</a:tcPr></a:tc>`
+    );
+  };
+
+  const rows: string[] = [];
+  const rowCount = (el.headers.length > 0 ? 1 : 0) + el.rows.length;
+  const rowH = inToEmu(Math.max(0.35, box.rect.h / Math.max(1, rowCount)));
+
+  if (el.headers.length > 0) {
+    const cells = Array.from({ length: colCount }, (_, i) => {
+      const c = el.headers[i] ?? { paragraphs: [], isHeader: true };
+      return renderCell(c, ctx.theme.colors.tableHeaderBg, ctx.theme.colors.tableHeaderInk, true);
+    }).join("");
+    rows.push(`<a:tr h="${rowH}">${cells}</a:tr>`);
+  }
+
+  for (let r = 0; r < el.rows.length; r += 1) {
+    const row = el.rows[r] ?? [];
+    const fillHex = r % 2 === 1 ? ctx.theme.colors.tableStripeBg : ctx.theme.colors.surface;
+    const cells = Array.from({ length: colCount }, (_, i) => {
+      const c = row[i] ?? { paragraphs: [] };
+      return renderCell(c, fillHex, ctx.theme.colors.ink, false);
+    }).join("");
+    rows.push(`<a:tr h="${rowH}">${cells}</a:tr>`);
+  }
+
+  const rtlAttr = tableDir === "rtl" ? ' rtl="1"' : ' rtl="0"';
+  return (
+    `<p:graphicFrame><p:nvGraphicFramePr>` +
+    `<p:cNvPr id="${id}" name="${escapeXml(`Table_${el.id}`)}"/>` +
+    `<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/>` +
+    `</p:nvGraphicFramePr>` +
+    `<p:xfrm><a:off x="${inToEmu(box.rect.x)}" y="${inToEmu(box.rect.y)}"/>` +
+    `<a:ext cx="${totalW}" cy="${inToEmu(Math.max(0.4, box.rect.h))}"/></p:xfrm>` +
+    `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">` +
+    `<a:tbl><a:tblPr${rtlAttr} firstRow="1" bandRow="1"/><a:tblGrid>${gridCols}</a:tblGrid>` +
+    `${rows.join("")}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`
+  );
+}
+
+function renderImage(el: ImageElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  const asset =
+    (el.resolvedAssetId ? ctx.assetsById.get(el.resolvedAssetId) : undefined) ??
+    ctx.assetsByPath.get(el.src);
+  const ext = asset ? MIME_TO_EXT.get(asset.mimeType.toLowerCase()) : undefined;
+
+  if (!asset?.bytes || !ext) {
+    // Emit safe placeholder box instead of dangling image relationship.
+    const id = ctx.allocShapeId();
+    ctx.elementShapeIds.set(el.id, id);
+    const label = el.alt || el.src;
+    const runs = buildTextRunXml(`[Image: ${label}]`, {
+      sizePt: ctx.theme.typography.captionSizePt,
+      color: ctx.theme.colors.inkMuted,
+      lang: "en-US",
+      latinFont: ctx.theme.typography.latinFont,
+      csFont: ctx.theme.typography.persianFont,
+    });
+    return rectShapeXml({
+      id,
+      name: `ImagePlaceholder_${el.id}`,
+      xIn: box.rect.x,
+      yIn: box.rect.y,
+      wIn: box.rect.w,
+      hIn: box.rect.h,
+      fill: ctx.theme.colors.surfaceAlt,
+      borderColor: ctx.theme.colors.border,
+      borderWidthPt: 1,
+      rounded: true,
+      anchor: "ctr",
+      paragraphsXml: `<a:p><a:pPr algn="ctr" rtl="0"/>${runs}<a:endParaRPr lang="en-US"/></a:p>`,
+    });
+  }
+
+  const mediaIdx = ctx.mediaEntries.length + 1;
+  const fileName = `image${mediaIdx}.${ext}`;
+  ctx.mediaEntries.push({ ext, mimeType: asset.mimeType, fileName, bytes: asset.bytes });
+  const rId = ctx.allocSlideRelId();
+  ctx.slideRels.push(
+    `<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${fileName}"/>`,
+  );
+
+  // Preserve aspect ratio ("contain") inside box.rect.
+  let drawW = box.rect.w;
+  let drawH = box.rect.h;
+  if (asset.widthPx && asset.heightPx && asset.heightPx > 0) {
+    const srcRatio = asset.widthPx / asset.heightPx;
+    const boxRatio = box.rect.w / Math.max(0.01, box.rect.h);
+    if (srcRatio > boxRatio) {
+      drawH = box.rect.w / srcRatio;
+    } else {
+      drawW = box.rect.h * srcRatio;
+    }
+  }
+  const offsetX = box.rect.x + (box.rect.w - drawW) / 2;
+  const offsetY = box.rect.y + (box.rect.h - drawH) / 2;
+
+  const id = ctx.allocShapeId();
+  ctx.elementShapeIds.set(el.id, id);
+  return (
+    `<p:pic><p:nvPicPr>` +
+    `<p:cNvPr id="${id}" name="${escapeXml(`Image_${el.id}`)}" descr="${escapeXml(el.alt)}"/>` +
+    `<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>` +
+    `<p:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
+    `<p:spPr><a:xfrm><a:off x="${inToEmu(offsetX)}" y="${inToEmu(offsetY)}"/>` +
+    `<a:ext cx="${inToEmu(drawW)}" cy="${inToEmu(drawH)}"/></a:xfrm>` +
+    `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`
+  );
+}
+
+function renderShape(el: ShapeElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  const id = ctx.allocShapeId();
+  ctx.elementShapeIds.set(el.id, id);
+  if (el.shape === "divider" || el.shape === "line") {
+    return rectShapeXml({
+      id,
+      name: `Divider_${el.id}`,
+      xIn: box.rect.x,
+      yIn: box.rect.y + box.rect.h / 2 - 0.015,
+      wIn: box.rect.w,
+      hIn: 0.03,
+      fill: el.fill ?? ctx.theme.colors.border,
+      paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
+    });
+  }
+  return rectShapeXml({
+    id,
+    name: `Shape_${el.id}`,
+    xIn: box.rect.x,
+    yIn: box.rect.y,
+    wIn: box.rect.w,
+    hIn: box.rect.h,
+    fill: el.fill ?? ctx.theme.colors.surface,
+    ...(el.stroke ? { borderColor: el.stroke } : {}),
+    ...(el.strokeWidthPt !== undefined ? { borderWidthPt: el.strokeWidthPt } : {}),
+    rounded: el.shape === "rounded-rect",
+    paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
+  });
+}
+
+function buildSlideXml(slide: SlideIR, ctx: SlideRenderContext, accentBarHex: string): string {
+  const shapes: string[] = [];
+
+  // Top accent bar matching Negar visual identity.
+  shapes.push(
+    rectShapeXml({
+      id: ctx.allocShapeId(),
+      name: "AccentBar",
+      xIn: 0,
+      yIn: 0,
+      wIn: ctx.theme.slideSize.widthIn,
+      hIn: 0.09,
+      fill: accentBarHex,
+      paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
+    }),
+  );
+
+  for (const box of slide.boxes) {
+    const el = box.element;
+    switch (el.kind) {
+      case "heading":
+        shapes.push(renderHeading(el, box, ctx));
+        break;
+      case "text":
+        shapes.push(renderText(el, box, ctx));
+        break;
+      case "list":
+        shapes.push(renderList(el, box, ctx));
+        break;
+      case "code":
+        shapes.push(renderCode(el, box, ctx));
+        break;
+      case "table":
+        shapes.push(renderTable(el, box, ctx));
+        break;
+      case "image":
+        shapes.push(renderImage(el, box, ctx));
+        break;
+      case "shape":
+        shapes.push(renderShape(el, box, ctx));
+        break;
+    }
+  }
+
+  return (
+    `${XML_HEADER}<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ` +
+    `xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ` +
+    `xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">` +
+    `<p:cSld><p:bg><p:bgPr>${solidFillXml(ctx.theme.colors.background)}<a:effectLst/></p:bgPr></p:bg>` +
+    `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
+    `<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/>` +
+    `<a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>` +
+    `${shapes.join("")}</p:spTree></p:cSld>` +
+    `<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`
+  );
+}
+
+function buildNotesSlideXml(notes: string, theme: ThemeTokens): string {
+  const runs = segmentBidiRuns(stripIsolates(notes), "fa-IR")
+    .map((r) =>
+      buildTextRunXml(r.text, {
+        sizePt: 12,
+        color: theme.colors.ink,
+        lang: r.lang,
+        latinFont: r.lang === "fa-IR" ? theme.typography.persianFont : theme.typography.latinFont,
+        csFont: theme.typography.persianFont,
+      }),
+    )
+    .join("");
+  return (
+    `${XML_HEADER}<p:notes xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ` +
+    `xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ` +
+    `xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">` +
+    `<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
+    `<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/>` +
+    `<a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>` +
+    `<p:sp><p:nvSpPr><p:cNvPr id="2" name="NotesText"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>` +
+    `<p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/>` +
+    `<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:pPr algn="r" rtl="1"/>${runs}` +
+    `<a:endParaRPr lang="fa-IR"/></a:p></p:txBody></p:sp></p:spTree></p:cSld>` +
+    `<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>`
+  );
+}
+
+function buildThemeXml(theme: ThemeTokens): string {
+  const c = theme.colors;
+  const font = escapeXml(theme.typography.persianFont);
+  const rgb = (hex: string): string => parseHexColor(hex).rgb;
+  return (
+    `${XML_HEADER}<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="${escapeXml(theme.name)}">` +
+    `<a:themeElements><a:clrScheme name="${escapeXml(theme.name)}">` +
+    `<a:dk1><a:srgbClr val="${rgb(c.ink)}"/></a:dk1><a:lt1><a:srgbClr val="${rgb(c.background)}"/></a:lt1>` +
+    `<a:dk2><a:srgbClr val="${rgb(c.codeBackground)}"/></a:dk2><a:lt2><a:srgbClr val="${rgb(c.surface)}"/></a:lt2>` +
+    `<a:accent1><a:srgbClr val="${rgb(c.primary)}"/></a:accent1><a:accent2><a:srgbClr val="${rgb(c.secondary)}"/></a:accent2>` +
+    `<a:accent3><a:srgbClr val="${rgb(c.accent)}"/></a:accent3><a:accent4><a:srgbClr val="${rgb(c.primary)}"/></a:accent4>` +
+    `<a:accent5><a:srgbClr val="${rgb(c.secondary)}"/></a:accent5><a:accent6><a:srgbClr val="${rgb(c.accent)}"/></a:accent6>` +
+    `<a:hlink><a:srgbClr val="${rgb(c.primary)}"/></a:hlink><a:folHlink><a:srgbClr val="${rgb(c.secondary)}"/></a:folHlink>` +
+    `</a:clrScheme><a:fontScheme name="${escapeXml(theme.name)}">` +
+    `<a:majorFont><a:latin typeface="${font}"/><a:ea typeface="${font}"/><a:cs typeface="${font}"/></a:majorFont>` +
+    `<a:minorFont><a:latin typeface="${font}"/><a:ea typeface="${font}"/><a:cs typeface="${font}"/></a:minorFont>` +
+    `</a:fontScheme><a:fmtScheme name="${escapeXml(theme.name)}">` +
+    `<a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>` +
+    `<a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="19050"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="25400"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>` +
+    `<a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>` +
+    `<a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst>` +
+    `</a:fmtScheme></a:themeElements><a:objectDefaults/></a:theme>`
+  );
+}
+
+/**
+ * Compile a `DeckIR` into a deterministic, editable OOXML `.pptx` byte array
+ * using Approach B (`fflate`, ADR-0001) and ADR-0002 BiDi rules.
+ * Browser-safe: zero `node:` imports.
+ */
+export function renderPptx(deck: DeckIR, options: RenderPptxOptions = {}): Uint8Array {
+  const { theme } = deck;
+  const codeFont = options.codeFont ?? theme.typography.codeFont ?? DEFAULT_CODE_FONT;
+  const codeAdvanceRatio =
+    options.codeFontAdvanceRatio ??
+    theme.typography.codeFontAdvanceRatio ??
+    DEFAULT_CODE_ADVANCE_RATIO;
+  const codePersianAdvanceRatio = options.codePersianAdvanceRatio ?? codeAdvanceRatio;
+  const tabSize = options.tabSize ?? 4;
+
+  const assetsById = new Map<string, ResolvedAsset>();
+  const assetsByPath = new Map<string, ResolvedAsset>();
+  for (const asset of deck.assets) {
+    assetsById.set(asset.id, asset);
+    assetsByPath.set(asset.sourcePath, asset);
+  }
+
+  const files: Record<string, Uint8Array> = {};
+  const addXml = (path: string, xml: string): void => {
+    files[path] = strToU8(xml);
+  };
+
+  const mediaEntries: MediaEntry[] = [];
+  const slideOverrides: string[] = [];
+  const notesOverrides: string[] = [];
+  const presRels: string[] = [
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>',
+  ];
+  const sldIdEntries: string[] = [];
+
+  let nextNotesIdx = 1;
+  const accentPalette = [theme.colors.primary, theme.colors.secondary, theme.colors.accent];
+
+  for (let i = 0; i < deck.slides.length; i += 1) {
+    const slide = deck.slides[i];
+    if (!slide) continue;
+    const slideNum = i + 1;
+    const slideRid = `rId${i + 2}`;
+    presRels.push(
+      `<Relationship Id="${slideRid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide${slideNum}.xml"/>`,
+    );
+    sldIdEntries.push(`<p:sldId id="${256 + i}" r:id="${slideRid}"/>`);
+    slideOverrides.push(
+      `<Override PartName="/ppt/slides/slide${slideNum}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`,
+    );
+
+    const ctx: SlideRenderContext = {
+      theme,
+      slideDir: slide.dir,
+      codeFont,
+      codeAdvanceRatio,
+      codePersianAdvanceRatio,
+      tabSize,
+      assetsById,
+      assetsByPath,
+      mediaEntries,
+      slideRels: [
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>',
+      ],
+      elementShapeIds: new Map<string, number>(),
+      nextShapeId: 2,
+      nextSlideRelId: 2,
+      allocShapeId() {
+        const id = this.nextShapeId;
+        this.nextShapeId += 1;
+        return id;
+      },
+      allocSlideRelId() {
+        const id = `rId${this.nextSlideRelId}`;
+        this.nextSlideRelId += 1;
+        return id;
+      },
+    };
+
+    const accent = accentPalette[i % accentPalette.length] ?? theme.colors.primary;
+    addXml(`ppt/slides/slide${slideNum}.xml`, buildSlideXml(slide, ctx, accent));
+
+    if (slide.notes && slide.notes.trim().length > 0) {
+      const notesNum = nextNotesIdx;
+      nextNotesIdx += 1;
+      const notesRid = ctx.allocSlideRelId();
+      ctx.slideRels.push(
+        `<Relationship Id="${notesRid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide${notesNum}.xml"/>`,
+      );
+      notesOverrides.push(
+        `<Override PartName="/ppt/notesSlides/notesSlide${notesNum}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"/>`,
+      );
+      addXml(`ppt/notesSlides/notesSlide${notesNum}.xml`, buildNotesSlideXml(slide.notes, theme));
+      addXml(
+        `ppt/notesSlides/_rels/notesSlide${notesNum}.xml.rels`,
+        `${XML_HEADER}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+          `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="../slides/slide${slideNum}.xml"/>` +
+          `</Relationships>`,
+      );
+    }
+
+    addXml(
+      `ppt/slides/_rels/slide${slideNum}.xml.rels`,
+      `${XML_HEADER}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+        `${ctx.slideRels.join("")}</Relationships>`,
+    );
+  }
+
+  // Register media files and Content_Types defaults.
+  const mediaDefaults = new Map<string, string>();
+  for (const media of mediaEntries) {
+    files[`ppt/media/${media.fileName}`] = media.bytes;
+    mediaDefaults.set(media.ext, media.mimeType);
+  }
+
+  const basePresRid = deck.slides.length + 2;
+  presRels.push(
+    `<Relationship Id="rId${basePresRid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/presProps" Target="presProps.xml"/>`,
+    `<Relationship Id="rId${basePresRid + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/viewProps" Target="viewProps.xml"/>`,
+    `<Relationship Id="rId${basePresRid + 2}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/>`,
+    `<Relationship Id="rId${basePresRid + 3}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles" Target="tableStyles.xml"/>`,
+  );
+
+  const mediaDefaultsXml = [...mediaDefaults.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([ext, mime]) => `<Default Extension="${ext}" ContentType="${mime}"/>`)
+    .join("");
+
+  addXml(
+    "[Content_Types].xml",
+    `${XML_HEADER}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+      `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
+      `<Default Extension="xml" ContentType="application/xml"/>${mediaDefaultsXml}` +
+      `<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>` +
+      `<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>` +
+      `<Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>` +
+      `<Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>` +
+      `<Override PartName="/ppt/presProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presProps+xml"/>` +
+      `<Override PartName="/ppt/viewProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.viewProps+xml"/>` +
+      `<Override PartName="/ppt/tableStyles.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml"/>` +
+      `${slideOverrides.join("")}${notesOverrides.join("")}</Types>`,
+  );
+
+  addXml(
+    "_rels/.rels",
+    `${XML_HEADER}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>` +
+      `</Relationships>`,
+  );
+
+  const widthEmu = inToEmu(theme.slideSize.widthIn);
+  const heightEmu = inToEmu(theme.slideSize.heightIn);
+  const rtlAttr = deck.metadata.dir === "rtl" ? ' rtl="1"' : ' rtl="0"';
+  const defLang = deck.metadata.dir === "rtl" ? "fa-IR" : "en-US";
+
+  addXml(
+    "ppt/presentation.xml",
+    `${XML_HEADER}<p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ` +
+      `xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ` +
+      `xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"${rtlAttr}>` +
+      `<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>` +
+      `<p:sldIdLst>${sldIdEntries.join("")}</p:sldIdLst>` +
+      `<p:sldSz cx="${widthEmu}" cy="${heightEmu}"/><p:notesSz cx="${heightEmu}" cy="${widthEmu}"/>` +
+      `<p:defaultTextStyle><a:defPPr><a:defRPr lang="${defLang}"/></a:defPPr></p:defaultTextStyle></p:presentation>`,
+  );
+
+  addXml(
+    "ppt/_rels/presentation.xml.rels",
+    `${XML_HEADER}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      `${presRels.join("")}</Relationships>`,
+  );
+  addXml(
+    "ppt/presProps.xml",
+    `${XML_HEADER}<p:presentationPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"/>`,
+  );
+  addXml(
+    "ppt/viewProps.xml",
+    `${XML_HEADER}<p:viewPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:normalViewPr><p:restoredLeft sz="15620"/><p:restoredTop sz="94660"/></p:normalViewPr><p:slideViewPr><p:cSldViewPr><p:cViewPr varScale="1"><p:scale><a:sx n="100" d="100"/><a:sy n="100" d="100"/></p:scale><p:origin x="0" y="0"/></p:cViewPr></p:cSldViewPr></p:slideViewPr></p:viewPr>`,
+  );
+  addXml(
+    "ppt/tableStyles.xml",
+    `${XML_HEADER}<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>`,
+  );
+  addXml("ppt/theme/theme1.xml", buildThemeXml(theme));
+  addXml(
+    "ppt/slideMasters/slideMaster1.xml",
+    `${XML_HEADER}<p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle/><p:bodyStyle/><p:otherStyle/></p:txStyles></p:sldMaster>`,
+  );
+  addXml(
+    "ppt/slideMasters/_rels/slideMaster1.xml.rels",
+    `${XML_HEADER}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/></Relationships>`,
+  );
+  addXml(
+    "ppt/slideLayouts/slideLayout1.xml",
+    `${XML_HEADER}<p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="blank" preserve="1"><p:cSld name="Blank"><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`,
+  );
+  addXml(
+    "ppt/slideLayouts/_rels/slideLayout1.xml.rels",
+    `${XML_HEADER}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/></Relationships>`,
+  );
+
+  // Sort keys strictly for deterministic ZIP bytes across runs and platforms.
+  const ordered: Record<string, Uint8Array> = {};
+  for (const key of Object.keys(files).sort()) {
+    const val = files[key];
+    if (val) {
+      ordered[key] = val;
+    }
+  }
+  return zipSync(ordered, { level: 6, mtime: fixedZipDate() });
+}

@@ -4,8 +4,8 @@
 - Phase: **Phase 1 in progress** — owner approved P1-1..P1-11 with 3 mid-phase stops: after **P1-3** (parser output & errors), **P1-6** (first PPTX from real `.md`), and **P1-7** (animations).
 - Repository: `https://github.com/ali-amirabadi/Negar.git` (public, Git `sha1`, migrated from `Negar-old` with owner's GitHub noreply email).
 - Original Persian source docs (`Project-Description.md`, `BRAND.fa.md`) remain local-only in `.git/info/exclude` (never committed). `spikes/out/powerpoint-reference.pptx` remains local-only/gitignored (never commit raw).
-- Merged PRs on `develop`: PR #1–#18 (Step 0, Phase 0 spikes/ADRs, P1-1..P1-4, Stop #1 parser review fixes).
-- Current task: **P1-5** (`feat/core-layout`) — browser-safe layout engine and overflow detection in `@negar/core`.
+- Merged PRs on `develop`: PR #1–#19 (Step 0, Phase 0 spikes/ADRs, P1-1..P1-5, Stop #1 parser review fixes).
+- Current task: **P1-6** (`feat/pptx-writer`) — `@negar/pptx` (Approach B direct OOXML, `fflate`, Shiki, explicit `Courier New` measured `0.6001` ASCII & `31/31` Persian, `<p:grpSp>` Method 3 grouping, 4-col tab expansion, validator).
 - Environment: Windows, Git `2.56.0.windows.3`, `gh` at `C:\Program Files\GitHub CLI\gh.exe`, Node `v24.22.1`, pnpm `12.31.0` (`pnpm.cmd`), PowerPoint `16.0.20625.20254`, no LibreOffice. `Vazirmatn Medium` is installed locally; `JetBrains Mono` is **not** installed locally.
 
 ## Locked decisions & verified findings
@@ -22,7 +22,7 @@
 - Owner Phase 1 directives: 3 stops (P1-3, P1-6, P1-7); P1-6 writes explicit installed Windows code font + matching comment offset math until `JetBrains Mono` embedding is verified; **P1-6 must handle & test Tab (`\t`) and Persian text inside string literals *before* an inline comment** (offset shift); **P1-7 must map `fade-up` (directional `fade-*`) to PowerPoint Float In (not plain Fade)**; IR `from` = entry origin, syntax suffix = motion direction; test code+comment grouping with animations; migrate spike code cleanly with tests; module doc + concise Persian decision notes per task.
 
 ## Next step
-- After P1-5 PR merges: execute **P1-6 (`@negar/pptx` + Shiki + explicit Windows code font + Method 3 grouping + Tab/Persian-string tests)**, then **STOP #2** with sample `.md`, `.pptx`, and PowerPoint checklist!
+- **STOP #2 after P1-6 PR merges:** deliver real `.md` sample, generated `.pptx` (in gitignored `out/stop2-sample.pptx`), Windows PowerPoint checklist, and `Courier New` justification. Wait for owner approval before **P1-7** (animations + Float In for `fade-up` + grouping+animation test!).
 
 ## Unverified (needs owner check)
 - **Font embedding (`spike-font-embed.pptx`):** **unverified** on a clean machine without any local `Vazirmatn` installed (`Vazirmatn Medium` is installed here). Also optionally test embedding `JetBrains Mono` for code blocks.
@@ -36,6 +36,7 @@
 - Measure actual `hmtx` advance widths of OS fallback fonts before trusting monospace offset math.
 
 ## Session log (newest first, keep short)
+- 2026-12-27: Merged PR #19 (P1-5 layout engine). Implemented P1-6 (`@negar/pptx` writer, Shiki, validator, `Courier New` `hmtx` Persian check: `0.6001` across 31/31 glyphs).
 - 2026-12-27: Merged PR #18 (`@negar/bidi`, P1-4). Implemented P1-5 layout engine & overflow detection (`feat/core-layout`).
 - 2026-12-27: Merged PR #17 (`fix/core-parser-review`). Implemented P1-4 (`@negar/bidi`, 58/58 tests + 1,500 fast-check runs) and fixed `std::vector<int>` generic parsing in `@negar/core`.
 - 2026-12-27: Merged PR #16 (P1-3 + CodeQL ReDoS fix). Applied owner Stop #1 review fixes in `fix/core-parser-review` (language-aware comment lexer, safe braces + typo warnings, sorted diagnostics, IR `direction` → `from`, SPEC/MEMORY notes for P1-6 & P1-7).

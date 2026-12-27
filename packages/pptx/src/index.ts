@@ -1,0 +1,18 @@
+export { type HighlightDeckOptions, highlightDeckCode } from "./highlight.ts";
+export { type RenderPptxOptions, renderPptx } from "./render-pptx.ts";
+export { type OoxmlValidationResult, validateOoxmlBuffer } from "./validate.ts";
+export {
+  computeCodePartWidthIn,
+  containsPersian,
+  DEFAULT_CODE_ADVANCE_RATIO,
+  DEFAULT_CODE_FONT,
+  DEFAULT_TAB_SIZE,
+  EMU_PER_INCH,
+  escapeXml,
+  expandTabsInCode,
+  fixedZipDate,
+  inToEmu,
+  PT_PER_INCH,
+  ptToEmu,
+  ptToHundredths,
+} from "./xml.ts";

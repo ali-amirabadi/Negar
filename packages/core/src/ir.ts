@@ -6,7 +6,13 @@ import {
   type SourceLocation,
   SourceLocationSchema,
 } from "./diagnostics.ts";
-import { AspectRatioSchema, HexColorSchema, ThemeSchema, type ValidationResult } from "./theme.ts";
+import {
+  AspectRatioSchema,
+  HexColorSchema,
+  ThemeSchema,
+  type ThemeTokens,
+  type ValidationResult,
+} from "./theme.ts";
 
 export const DirectionSchema = z.enum(["rtl", "ltr", "auto"]);
 export type Direction = z.infer<typeof DirectionSchema>;
@@ -317,7 +323,14 @@ export const LayoutBoxSchema = z.strictObject({
   zone: z.exactOptional(LayoutZoneSchema),
   overflow: z.exactOptional(OverflowInfoSchema),
 });
-export type LayoutBox = z.infer<typeof LayoutBoxSchema>;
+export interface LayoutBox {
+  id: string;
+  rect: LayoutRect;
+  element: SlideElement;
+  zIndex: number;
+  zone?: LayoutZone;
+  overflow?: OverflowInfo;
+}
 
 export const SlideIRSchema = z.strictObject({
   id: z.string().min(1),
@@ -331,7 +344,18 @@ export const SlideIRSchema = z.strictObject({
   animations: z.array(AnimationStepSchema),
   location: SourceLocationSchema,
 });
-export type SlideIR = z.infer<typeof SlideIRSchema>;
+export interface SlideIR {
+  id: string;
+  index: number;
+  layout: SlideLayoutType;
+  dir: ResolvedDirection;
+  transition?: SlideTransition;
+  notes?: string;
+  columnRatios?: number[];
+  boxes: LayoutBox[];
+  animations: AnimationStep[];
+  location: SourceLocation;
+}
 
 export const FontRefSchema = z.strictObject({
   family: z.string().min(1),
@@ -375,7 +399,15 @@ export const DeckIRSchema = z.strictObject({
   slides: z.array(SlideIRSchema),
   diagnostics: z.array(DiagnosticSchema),
 });
-export type DeckIR = z.infer<typeof DeckIRSchema>;
+export interface DeckIR {
+  irVersion: "1";
+  metadata: DeckMetadata;
+  theme: ThemeTokens;
+  fonts: FontRef[];
+  assets: ResolvedAsset[];
+  slides: SlideIR[];
+  diagnostics: z.infer<typeof DiagnosticSchema>[];
+}
 
 export function validateDeckIR(input: unknown): ValidationResult<DeckIR> {
   const result = DeckIRSchema.safeParse(input);
