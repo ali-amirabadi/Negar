@@ -10,10 +10,10 @@ export {
   SourceLocationSchema,
 } from "./diagnostics.ts";
 export {
-  type AnimationDirection,
-  AnimationDirectionSchema,
   type AnimationEffect,
   AnimationEffectSchema,
+  type AnimationOrigin,
+  AnimationOriginSchema,
   type AnimationStep,
   AnimationStepSchema,
   type AnimationTrigger,

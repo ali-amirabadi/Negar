@@ -10,7 +10,7 @@ Exported from `packages/core/src/index.ts`:
 
 - **Diagnostics (`src/diagnostics.ts`):** `DiagnosticSchema`, `SourceLocationSchema`, `DiagnosticSeveritySchema`, `DEFAULT_LOCATION`, `createDiagnostic`, `hasErrors`. Diagnostic codes follow `NEG-<AREA>-<NNN>`.
 - **Theme schema (`src/theme.ts`):** `ThemeSchema`, `ThemeTokens`, `ThemeColorsSchema`, `ThemeTypographySchema`, `ThemeSpacingSchema`, `CodePaletteSchema`, `HexColorSchema`, `AspectRatioSchema`, `SlideSizeSchema`, `DEFAULT_SLIDE_SIZES`, `slideSizeForAspectRatio`, `ValidationResult`, `validateTheme`.
-- **Deck IR (`src/ir.ts`):** `DeckIRSchema`, `DeckIR`, `DeckMetadataSchema`, `SlideIRSchema`, `LayoutBoxSchema`, `LayoutRectSchema` (inches), `OverflowInfoSchema`, `SlideElementSchema` (`heading`, `text`, `list`, `code`, `image`, `table`, `shape`), `ParagraphSchema`, `TextSpanSchema`, `BidiRunSchema`, `CodeElementSchema` (`dir: "ltr"` enforced), `CodeLineSchema`, `CodeCommentSchema`, `AnimationStepSchema`, `ElementAnimationSpecSchema`, `SlideTransitionSchema`, `FontRefSchema`, `ResolvedAssetSchema`, `validateDeckIR`.
+- **Deck IR (`src/ir.ts`):** `DeckIRSchema`, `DeckIR`, `DeckMetadataSchema`, `SlideIRSchema`, `LayoutBoxSchema`, `LayoutRectSchema` (inches), `OverflowInfoSchema`, `SlideElementSchema` (`heading`, `text`, `list`, `code`, `image`, `table`, `shape`), `ParagraphSchema`, `TextSpanSchema`, `BidiRunSchema`, `CodeElementSchema` (`dir: "ltr"` enforced), `CodeLineSchema`, `CodeCommentSchema`, `AnimationStepSchema`, `ElementAnimationSpecSchema`, `AnimationOriginSchema` (`from` entry origin), `SlideTransitionSchema`, `FontRefSchema`, `ResolvedAssetSchema`, `validateDeckIR`.
 
 ## Usage
 

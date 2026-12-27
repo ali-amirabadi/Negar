@@ -158,7 +158,7 @@ Legend: **🟢 Phase 1 (`v0.1` lean)** | **🟡 Phase 2–3 (next)** | **🔵 Lo
 - 🟢 Accurate mixing of English terms, numbers, parentheses, and technical expressions (e.g., `std::vector<int>`, `O(n log n)`) inside Persian sentences:
   - **HTML output:** Unicode Directional Isolates (`FSI`/`LRI`/`PDI`, `U+2066..U+2069`).
   - **PPTX output:** contiguous `fa-IR` / `en-US` `<a:r>` runs with `lang` and `<a:pPr algn="r" rtl="1"/>` and **zero hidden BiDi control characters** (isolates `U+2066..U+2069` are strictly forbidden in PPTX because Windows PowerPoint renders them as visible dashed squares and reverses text; see [ADR-0002](adr/0002-pptx-bidi-strategy.md)).
-- 🟢 Code blocks always left-to-right, supporting Persian comments and annotations (inline Persian comments in PPTX use a separate `rtl="1"` comment shape until single-paragraph RTL embedding works reliably; see [ADR-0002](adr/0002-pptx-bidi-strategy.md))
+- 🟢 Code blocks always left-to-right, supporting Persian comments and annotations (inline Persian comments in PPTX use a separate `rtl="1"` comment shape until single-paragraph RTL embedding works reliably; see [ADR-0002](adr/0002-pptx-bidi-strategy.md)). **P1-6 requirement:** tabs (`\t`) and Persian text inside string literals appearing *before* an inline comment shift the rendered horizontal offset of the Method 3 comment box and must be accounted for and tested.
 - 🟢 Configurable Persian or Latin digits (preserving Latin digits inside code and math)
 - 🟢 Default Persian font: Vazirmatn
 - 🟢 Arabic-to-Persian character normalization (`ی`/`ک`) applied to the **IR only** (`negar lint --fix` required to update `.md` files); code, math, and URLs are never altered
@@ -183,6 +183,8 @@ Legend: **🟢 Phase 1 (`v0.1` lean)** | **🟡 Phase 2–3 (next)** | **🔵 Lo
 
 ### Animations
 - 🟢 Entrances: appear, fade, fly
+  - **Motion vs origin contract:** `{anim=...}` suffix describes the **direction of motion** (e.g., `fade-up` moves upward; `fly-left` moves left). In `DeckIR`, the `from` field records the **entry origin edge** (so `fade-up` → `{ effect: "fade", from: "bottom" }`, `fly-left` → `{ effect: "fly", from: "right" }`).
+  - **PowerPoint mapping (`P1-7`):** `fade` without `from` maps to plain PowerPoint **Fade**; `fade-up` (and directional `fade-*`) must **not** degrade to plain Fade — map it to a directional entrance such as **Float In** (or equivalent OOXML entrance preset with vertical/horizontal motion + fade).
 - 🟢 Ordering: on click, with previous, or after delay
 - 🟢 Slide transitions
 - 🟡 Emphasis, exit, zoom, and motion paths

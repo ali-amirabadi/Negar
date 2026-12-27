@@ -4,8 +4,8 @@
 - Phase: **Phase 1 in progress** — owner approved P1-1..P1-11 with 3 mid-phase stops: after **P1-3** (parser output & errors), **P1-6** (first PPTX from real `.md`), and **P1-7** (animations).
 - Repository: `https://github.com/ali-amirabadi/Negar.git` (public, Git `sha1`, migrated from `Negar-old` with owner's GitHub noreply email).
 - Original Persian source docs (`Project-Description.md`, `BRAND.fa.md`) remain local-only in `.git/info/exclude` (never committed). `spikes/out/powerpoint-reference.pptx` remains local-only/gitignored (never commit raw).
-- Merged PRs on `develop`: PR #1–#15 (Step 0 governance, Phase 0 spikes/ADRs, P1-1 monorepo/CI/CodeQL, P1-2 `@negar/core` Deck IR & theme schema).
-- Current task: **P1-3** (`feat/core-parser`) — browser-safe parser in `@negar/core` (`unified@11.0.5`, `remark-parse@11.0.0`, `remark-gfm@4.0.1`, `yaml@2.9.1`, `@types/mdast@4.0.4`), `docs/modules/core-parser.md`, changeset, tests (`93.38%` lines on `parser/`).
+- Merged PRs on `develop`: PR #1–#16 (Step 0, Phase 0 spikes/ADRs, P1-1 monorepo/CI/CodeQL, P1-2 IR/theme schema, P1-3 parser + ReDoS fix).
+- Current task: `fix/core-parser-review` (owner review fixes before P1-4: language-aware comments, safe braces + typo warnings, sorted diagnostics, IR `direction` → `from`).
 - Environment: Windows, Git `2.56.0.windows.3`, `gh` at `C:\Program Files\GitHub CLI\gh.exe`, Node `v24.22.1`, pnpm `12.31.0` (`pnpm.cmd`), PowerPoint `16.0.20625.20254`, no LibreOffice. `Vazirmatn Medium` is installed locally; `JetBrains Mono` is **not** installed locally.
 
 ## Locked decisions & verified findings
@@ -19,10 +19,10 @@
 - **Animations & transitions:** verified in Windows PowerPoint (`Fade` transition + click 1 `Fade` + click 2 `Fly In` from bottom).
 - Owner decisions: MIT license (2026 Ali Amirabadizadeh), noreply email, `npm.cmd`/`pnpm.cmd`, lean Phase 1 per `docs/IMPLEMENTATION.md`, LaTeX/PDF/extra v1 items in Phase 2, IR-only normalization (`.md` only via `negar lint --fix`; code/math/URLs untouched), Windows PowerPoint primary target, Changesets from Phase 1, CodeQL after TS lands, SVG logos + math ADR before Phase 2.
 
-- Owner Phase 1 directives: 3 stops (P1-3, P1-6, P1-7); P1-6 writes explicit installed Windows code font + matching comment offset math until `JetBrains Mono` embedding is verified; test code+comment grouping with animations; migrate spike code cleanly with tests (no blind copy); include module doc + concise Persian explanation of key decisions per task.
+- Owner Phase 1 directives: 3 stops (P1-3, P1-6, P1-7); P1-6 writes explicit installed Windows code font + matching comment offset math until `JetBrains Mono` embedding is verified; **P1-6 must handle & test Tab (`\t`) and Persian text inside string literals *before* an inline comment** (offset shift); **P1-7 must map `fade-up` (directional `fade-*`) to PowerPoint Float In (not plain Fade)**; IR `from` = entry origin, syntax suffix = motion direction; test code+comment grouping with animations; migrate spike code cleanly with tests; module doc + concise Persian decision notes per task.
 
 ## Next step
-- **STOP #1 after P1-3 PR merges:** share real sample parser output and diagnostic errors with owner in Persian and **wait for explicit approval before starting P1-4** (`@negar/bidi`).
+- After `fix/core-parser-review` PR merges: execute **P1-4 (`@negar/bidi`)** → **P1-5 (layout + overflow)** → **P1-6 (`@negar/pptx` + Shiki + explicit Windows code font + Method 3 grouping + Tab/Persian-string tests)**, then **STOP #2** with sample `.md`, `.pptx`, and PowerPoint checklist!
 
 ## Unverified (needs owner check)
 - **Font embedding (`spike-font-embed.pptx`):** **unverified** on a clean machine without any local `Vazirmatn` installed (`Vazirmatn Medium` is installed here). Also optionally test embedding `JetBrains Mono` for code blocks.
@@ -36,6 +36,7 @@
 - Measure actual `hmtx` advance widths of OS fallback fonts before trusting monospace offset math.
 
 ## Session log (newest first, keep short)
+- 2026-12-27: Merged PR #16 (P1-3 + CodeQL ReDoS fix). Applied owner Stop #1 review fixes in `fix/core-parser-review` (language-aware comment lexer, safe braces + typo warnings, sorted diagnostics, IR `direction` → `from`, SPEC/MEMORY notes for P1-6 & P1-7).
 - 2026-12-27: Completed P1-2 (PR #15 merged, CI + CodeQL green). Implemented P1-3 parser (`feat/core-parser`, 25/25 tests, 93.92% overall line coverage, 161 licensed deps OK).
 - 2026-12-27: Completed P1-1 (PR #14 merged, CI + CodeQL green). Implemented P1-2 (`@negar/core` Deck IR v1, diagnostics, Zod v4 theme schema, 100% line coverage).
 - 2026-12-27: Started Phase 1 — implemented P1-1 monorepo, tooling, license checker, CI, CodeQL, and Dependabot (`build/repo-monorepo-ci`).

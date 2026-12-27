@@ -98,13 +98,13 @@ merge(a, lo, mid, hi); // ادغام با هزینه O(n)
     expect(slide2?.animations).toHaveLength(3);
     expect(slide2?.animations[0]).toMatchObject({
       effect: "fade",
-      direction: "bottom",
+      from: "bottom",
       trigger: "click",
       order: 0,
     });
     expect(slide2?.animations[1]).toMatchObject({
       effect: "fly",
-      direction: "right",
+      from: "right",
       trigger: "after",
       delayMs: 300,
       order: 1,
@@ -270,7 +270,7 @@ describe("attribute parsing", () => {
       trigger: "after",
       delayMs: 250,
       durationMs: 400,
-      direction: "bottom",
+      from: "bottom",
     });
 
     const bad = parseAttrs(
