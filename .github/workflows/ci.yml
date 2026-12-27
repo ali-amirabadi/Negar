@@ -86,14 +86,14 @@ jobs:
       - name: Lint and format check
         run: pnpm lint
 
+      - name: Build
+        run: pnpm build
+
       - name: Typecheck
         run: pnpm typecheck
 
       - name: Test with coverage
         run: pnpm test:coverage
-
-      - name: Build
-        run: pnpm build
 
       - name: Check dependency licenses
         run: pnpm check:licenses
@@ -126,14 +126,14 @@ jobs:
       - name: Lint and format check
         run: pnpm lint
 
+      - name: Build
+        run: pnpm build
+
       - name: Typecheck
         run: pnpm typecheck
 
       - name: Test with coverage
         run: pnpm test:coverage
-
-      - name: Build
-        run: pnpm build
 
       - name: Check dependency licenses
         run: pnpm check:licenses
@@ -161,6 +161,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
 
       - name: Install Chromium for Playwright
         run: pnpm exec playwright install --with-deps chromium

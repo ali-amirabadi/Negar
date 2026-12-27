@@ -5,14 +5,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
-import { applyBidiToDeck, LRI, PDI } from "../../packages/bidi/src/index.ts";
+import { applyBidiToDeck, LRI, PDI } from "../../packages/bidi/dist/index.js";
 import {
   DEFAULT_SLIDE_SIZES,
   layoutDeck,
   parseDeck,
   type ThemeTokens,
-} from "../../packages/core/src/index.ts";
-import { renderHtml } from "../../packages/html/src/index.ts";
+} from "../../packages/core/dist/index.js";
+import { renderHtml } from "../../packages/html/dist/index.js";
 
 const TINY_PNG = Uint8Array.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
