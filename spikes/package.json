@@ -12,6 +12,7 @@
     "spike:direct": "node src/run-direct-ooxml.ts",
     "spike:fonts": "node src/run-font-embed.ts",
     "spike:bidi": "node src/run-bidi-matrix.ts",
+    "spike:bidi-algo": "node src/run-bidi-algo.ts",
     "validate": "node src/run-validate.ts"
   },
   "dependencies": {

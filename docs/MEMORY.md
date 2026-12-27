@@ -12,24 +12,28 @@
   - PR #5 (`feat/spikes-direct-ooxml`): Approach B (direct OOXML + `fflate`, browser-safe) — **selected**.
   - PR #6 (`test/spikes-ooxml-validator`): cross-platform structural OOXML validator.
   - PR #7 (`ci/repo-macos-push-only`): `.github/scripts/check_hygiene.py`; PRs require `ubuntu-latest` + `windows-latest`; `macos-latest` runs on push to `main`/`develop` and `workflow_dispatch`.
-- In progress / closing Phase 0 prep: PR #8 (`feat/spikes-font-embed`), PR #9 (`feat/spikes-bidi-matrix`), PR #10 (`docs/adr-0001-pptx-strategy`).
+- In progress / latest PR: PR #11 (`feat/spikes-bidi-algo`): general rule-based BiDi segmenter (`bidi-segment.ts`), verification spike (`spike-bidi-algo.pptx`: 12 reference + 10 unseen sentences + 3 new code-comment methods).
+- Previously merged on `develop`: PR #1–#10 (including PR #8 `feat/spikes-font-embed`, PR #9 `feat/spikes-bidi-matrix`, PR #10 `docs/adr-0001-pptx-strategy`).
 - Environment: Windows, Git `2.56.0.windows.3`, `gh` `2.108.0`, Node `v24.22.1`, pnpm `12.31.0` (`pnpm.cmd`), PowerPoint `16.0.20625.20254`, no LibreOffice.
 
 ## Verified in Windows desktop PowerPoint (2026-12-27)
 - Animations and transitions play cleanly (`Fade` transition + click 1 `Fade` + click 2 `Fly In` from bottom).
 - **Approach B (`direct OOXML + fflate`) selected**; `spike-pptxgenjs.pptx` rendered very poorly (and `pptxgenjs@4.0.1` emits `<p:notesMasterIdLst>` out of ECMA-376 order + `marL` on RTL bullets).
-- **`LRI`/`PDI` (`U+2066..U+2069`) MUST NEVER be emitted in PPTX:** PowerPoint renders them as visible dashed square glyphs and reverses `std::vector<int>` and `O(n log n)`. Isolates are for HTML only.
-- Raw mixed prose breaks `std::vector<int>` and `(n - 1)`; single-run `LRM` improved output but still broke `O(1)` and some parentheses.
-- Shiki-highlighted code block looks clean, **except** Persian comments containing English (`Merge Sort`, `O(n)`) reorder incorrectly inside `rtl="0"` lines.
+- **`LRI`/`PDI` (`U+2066..U+2069`) MUST NEVER be emitted in PPTX:** PowerPoint renders them as visible dashed square glyphs and reverses `std::vector<int>` and `O(n log n)`. Isolates are for HTML only (to be updated in `docs/SPEC.md` after final BiDi sign-off).
+- `spike-bidi-matrix.pptx`: no Repair dialog; `LRE`/`PDF` drew NO square boxes; all 3 prose methods (separate `lang` runs, separate runs + `LRM`, `LRE...PDF`) rendered all 12 rows correctly on Slides 1–2; on Slide 3 code comments, Method 2 (`RLE...PDF`) was best but comments #2 and #3 still had ordering issues.
+- **Native PowerPoint reference XML (`spikes/out/powerpoint-reference.pptx`, kept local/gitignored — never commit raw):**
+  - Zero hidden BiDi control chars anywhere in `slide1.xml` or `slide2.xml`.
+  - Prose paragraphs use `<a:pPr algn="r" rtl="1"/>`, NO `altLang`, NO explicit `<a:cs>`/`<a:ea>`, just `<a:rPr lang="fa-IR|en-US" dirty="0"><a:latin typeface="Vazirmatn"/></a:rPr>`.
+  - Parentheses around English (`(Merge Sort)`) were placed inside the `en-US` run.
+  - Even manually typed mixed code comments (`slide2.xml`, no `rtl` attr -> LTR) broke in PowerPoint (`//(Merge Sort` and `merge(a, lo, mid, hi)://O(n)`).
+- `JetBrainsMono-Regular.ttf` exact monospace advance ratio verified from `hmtx`: `600/1000 = 0.6000`.
 
-## Next step (still Phase 0 — do NOT enter Phase 1)
-1. Owner tests `spikes/out/spike-bidi-matrix.pptx` in Windows desktop PowerPoint (12 hard prose cases × 3 methods + 3 code-comment methods).
-2. Owner manually types the hard sentences in Windows PowerPoint and saves `spikes/out/powerpoint-reference.pptx` (gitignored); inspect its emitted XML as ground truth for `<a:r>`, `lang`, and `rtl`.
-3. Based on empirical results: align `docs/SPEC.md` (isolates for HTML only), decide winning PPTX BiDi + code-comment strategy, add BiDi regression tests, and confirm Phase 0 gate.
+## Next step (still Phase 0 — do NOT enter Phase 1, do NOT change SPEC yet)
+1. Owner verifies `spikes/out/spike-bidi-algo.pptx` in Windows desktop PowerPoint (12 reference + 10 unseen prose cases + 3 new code-comment methods including separate `rtl="1"` comment box).
+2. After owner confirms the winning prose & code-comment method: lock it in ADR, update `docs/SPEC.md` (`isolate` for HTML only), convert all cases to `bidi` regression tests (sanitizing any XML fixture), and confirm Phase 0 gate.
 
 ## Unverified (needs owner check)
-- `spikes/out/spike-bidi-matrix.pptx` visual inspection in Windows PowerPoint.
-- Manual PowerPoint-authored reference `.pptx` XML inspection.
+- `spikes/out/spike-bidi-algo.pptx` visual inspection in Windows PowerPoint.
 - Vazirmatn font embedding (`spike-font-embed.pptx`) on a clean system **without** `Vazirmatn` installed locally (`Vazirmatn Medium` is installed here).
 - Owner configuring GitHub branch rulesets (`Required approvals: 0` on both `main` and `develop`; required checks: `Hygiene (ubuntu-latest)` and `Hygiene (windows-latest)`).
 - npm/GitHub/Marketplace name availability (`negar` vs scoped; `@1irani/negar` exists on npm) before first publish.
@@ -48,5 +52,6 @@
 - Never trust theoretical Unicode BiDi behavior in PowerPoint without real screenshot testing (`U+2066..U+2069` broke visibly).
 
 ## Session log (newest first, keep short)
-- 2026-12-27: Merged PR #1–#7; recorded Windows PowerPoint test results in ADR-0001 (Approach B accepted, `LRI`/`PDI` banned in PPTX); added font-embedding spike (PR #8) and BiDi matrix + code-comment spike (PR #9). Phase 0 gate remains open awaiting owner matrix test & manual PowerPoint reference file.
+- 2026-12-27: Inspected `powerpoint-reference.pptx` (kept gitignored) and `spike-bidi-matrix.pptx` results; built general `bidi-segment.ts` algorithm + `spike-bidi-algo.pptx` (PR #11) with 12 reference + 10 unseen sentences + 3 code-comment methods. `SPEC.md` unchanged; Phase 0 gate remains open.
+- 2026-12-27: Merged PR #1–#7; recorded Windows PowerPoint test results in ADR-0001 (Approach B accepted, `LRI`/`PDI` banned in PPTX); added font-embedding spike (PR #8) and BiDi matrix + code-comment spike (PR #9).
 - 2026-12-27: Migrated repo from `Negar-old` (SHA-256) to public SHA-1 `Negar` with noreply email and completed Step 0.
