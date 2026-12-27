@@ -220,6 +220,27 @@ importers:
         specifier: 5.0.1
         version: 5.0.1
 
+  packages/cli:
+    dependencies:
+      '@negar/bidi':
+        specifier: workspace:*
+        version: link:../bidi
+      '@negar/core':
+        specifier: workspace:*
+        version: link:../core
+      '@negar/html':
+        specifier: workspace:*
+        version: link:../html
+      '@negar/pptx':
+        specifier: workspace:*
+        version: link:../pptx
+      '@negar/themes':
+        specifier: workspace:*
+        version: link:../themes
+      commander:
+        specifier: 15.1.0
+        version: 15.1.0
+
   packages/core:
     dependencies:
       remark-gfm:
@@ -855,6 +876,10 @@ packages:
 
   comma-separated-tokens@2.0.3:
     resolution: {integrity: sha512-Fu4hJdvzeylCfQPp9SGWidpzrMs7tTrlu6Vb8XGaRGck8QSNZJJp538Wrb60Lax4fPwR64ViY468OIUTbRlGZg==}
+
+  commander@15.1.0:
+    resolution: {integrity: sha512-cgnQ88TRrWcC7pVq46RzJVRMktu3W2RcbnoidnfBsl1bmDCBwJS/udcIZpKoCrbAYYaCqsz1yZCVIgbIaU3ddQ==}
+    engines: {node: '>=22.12.0'}
 
   debug@4.4.3:
     resolution: {integrity: sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==}
@@ -1919,6 +1944,8 @@ snapshots:
   character-entities@2.0.2: {}
 
   comma-separated-tokens@2.0.3: {}
+
+  commander@15.1.0: {}
 
   debug@4.4.3:
     dependencies:
