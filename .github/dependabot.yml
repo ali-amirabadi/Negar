@@ -11,4 +11,14 @@ updates:
     commit-message:
       prefix: "ci"
       include: "scope"
-# Note: add an npm ecosystem entry once Phase 0/1 introduces package.json and pnpm-lock.yaml.
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      dev-dependencies:
+        dependency-type: "development"
+    commit-message:
+      prefix: "chore"
+      include: "scope"
