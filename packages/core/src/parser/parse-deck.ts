@@ -38,7 +38,13 @@ import type {
   TextElement,
   TextSpan,
 } from "../ir.ts";
-import { type ParsedAttrs, parseAttrs, stripTrailingAttrs } from "./attrs.ts";
+import {
+  KNOWN_ATTR_FLAGS,
+  KNOWN_ATTR_KEYS,
+  type ParsedAttrs,
+  parseAttrs,
+  stripTrailingAttrs,
+} from "./attrs.ts";
 import { parseDirectiveBlocks, splitSlides } from "./blocks.ts";
 import { buildCodeLines } from "./code-lines.ts";
 import { extractFrontmatter } from "./frontmatter.ts";
@@ -646,6 +652,151 @@ function convertPhrasing(
   return mergeAdjacentPlainSpans(spans);
 }
 
+type AttrFeature = "animation" | "dir" | "layout" | "transition" | "highlight";
+type AttrContext =
+  "heading" | "paragraph" | "image" | "list-item" | "code" | "math" | "table" | "slide";
+
+const KNOWN_CLASSES = new Set(["title-slide"]);
+const ANIM_MODIFIER_KEYS = new Set(["after", "delay", "duration"]);
+
+const HEADING_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir", "layout", "transition"]);
+const PARAGRAPH_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
+const LIST_ITEM_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
+const IMAGE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation"]);
+const CODE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "highlight"]);
+const MATH_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation"]);
+const TABLE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
+const SLIDE_SUPPORTED_ATTRS = new Set<AttrFeature>(["dir", "layout", "transition"]);
+
+function warnUnsupportedAttrs(
+  attrs: ParsedAttrs,
+  supported: ReadonlySet<AttrFeature>,
+  context: AttrContext,
+  location: SourceLocation,
+  diagnostics: Diagnostic[],
+): void {
+  const pushWarn = (msg: string, suggestion: string): void => {
+    diagnostics.push(createDiagnostic("NEG-PARSE-005", "warning", msg, location, suggestion));
+  };
+
+  for (const key of Object.keys(attrs.entries)) {
+    if (!KNOWN_ATTR_KEYS.has(key)) {
+      pushWarn(
+        `Unknown attribute '${key}' on ${context}.`,
+        `Supported keys: ${[...KNOWN_ATTR_KEYS].join(", ")}.`,
+      );
+      continue;
+    }
+    if (ANIM_MODIFIER_KEYS.has(key)) {
+      if (!supported.has("animation")) {
+        pushWarn(
+          `Attribute '${key}' is not supported on ${context}.`,
+          "Remove this animation modifier or place it on an animatable element.",
+        );
+      } else if (attrs.entries["anim"] === undefined) {
+        pushWarn(
+          `Animation modifier '${key}' has no effect without 'anim=...' on ${context}.`,
+          "Add an animation effect such as anim=fade or remove the modifier.",
+        );
+      }
+    }
+  }
+
+  for (const flag of attrs.flags) {
+    if (!KNOWN_ATTR_FLAGS.has(flag)) {
+      pushWarn(
+        `Unknown attribute flag '${flag}' on ${context}.`,
+        `Supported flags: ${[...KNOWN_ATTR_FLAGS].join(", ")}.`,
+      );
+      continue;
+    }
+    if (!supported.has("animation")) {
+      pushWarn(
+        `Animation flag '${flag}' is not supported on ${context}.`,
+        "Remove this flag or place it on an animatable element.",
+      );
+    } else if (attrs.entries["anim"] === undefined) {
+      pushWarn(
+        `Animation flag '${flag}' has no effect without 'anim=...' on ${context}.`,
+        "Add an animation effect such as anim=fade or remove the flag.",
+      );
+    }
+  }
+
+  for (const cls of attrs.classes) {
+    if (!KNOWN_CLASSES.has(cls)) {
+      pushWarn(
+        `Unsupported class '.${cls}' on ${context}.`,
+        "Only '.title-slide' is supported in this version.",
+      );
+    } else if (!supported.has("layout")) {
+      pushWarn(
+        `Class '.${cls}' is only supported on slide headings or standalone slide attributes (not ${context}).`,
+        "Move '.title-slide' to the slide heading.",
+      );
+    }
+  }
+
+  if (attrs.entries["anim"] !== undefined && !supported.has("animation")) {
+    pushWarn(
+      `Attribute 'anim' is not supported on ${context}.`,
+      "Remove 'anim=...' or attach it to a heading, paragraph, list item, image, code block, math block, or table.",
+    );
+  }
+  if (attrs.entries["dir"] !== undefined && !supported.has("dir")) {
+    pushWarn(
+      `Attribute 'dir' is not supported on ${context}.`,
+      "Use 'dir=' on a slide, heading, paragraph, list item, or table.",
+    );
+  }
+  if (attrs.entries["layout"] !== undefined && !supported.has("layout")) {
+    pushWarn(
+      `Attribute 'layout' is not supported on ${context}.`,
+      "Move 'layout=' to the slide heading or a standalone slide attribute line.",
+    );
+  }
+  if (attrs.entries["transition"] !== undefined && !supported.has("transition")) {
+    pushWarn(
+      `Attribute 'transition' is not supported on ${context}.`,
+      "Move 'transition=' to the slide heading or a standalone slide attribute line.",
+    );
+  }
+  if (attrs.entries["highlight"] !== undefined && !supported.has("highlight")) {
+    pushWarn(
+      `Attribute 'highlight' is only supported on fenced code blocks (not ${context}).`,
+      "Remove 'highlight=' or move it to a code fence header.",
+    );
+  }
+}
+
+function parseMetaAttrs(
+  meta: string | null | undefined,
+  supported: ReadonlySet<AttrFeature>,
+  context: AttrContext,
+  location: SourceLocation,
+  diagnostics: Diagnostic[],
+): ParsedAttrs | null {
+  if (!meta) return null;
+  const stripped = stripTrailingAttrs(meta);
+  if (stripped.warningSuggestion !== undefined) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-PARSE-005",
+        "warning",
+        `Braces look like a misspelled attribute block on line ${location.line}.`,
+        location,
+        stripped.warningSuggestion,
+      ),
+    );
+    return null;
+  }
+  if (stripped.rawAttrs === null) return null;
+  const parsed = parseAttrs(stripped.rawAttrs, location);
+  diagnostics.push(...parsed.diagnostics);
+  warnUnsupportedAttrs(parsed.attrs, supported, context, location, diagnostics);
+  return parsed.attrs;
+}
+
 function stripAttrsFromSpans(
   spans: TextSpan[],
   location: SourceLocation,
@@ -829,6 +980,13 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
             paragraphSpans = [...paragraphSpans, ...stripped.spans];
             if (stripped.attrs) {
               itemAttrs = stripped.attrs;
+              warnUnsupportedAttrs(
+                stripped.attrs,
+                LIST_ITEM_SUPPORTED_ATTRS,
+                "list-item",
+                itemLoc,
+                diagnostics,
+              );
             }
           } else if (child.type === "list") {
             children.push(convertList(child, chunk, itemAttrs?.dir ?? defaultDir));
@@ -867,6 +1025,7 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
       chunk: readonly SourceLine[],
     ): SlideElement[] => {
       const result: SlideElement[] = [];
+      let lastTableEndLine = -1;
       for (const node of nodes) {
         switch (node.type) {
           case "heading": {
@@ -874,6 +1033,9 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
             const loc = mapMdastLocation(chunk, hNode.position, entryFile);
             const rawSpans = convertPhrasing(hNode.children, chunk, entryFile, diagnostics);
             const { spans, attrs } = stripAttrsFromSpans(rawSpans, loc, diagnostics);
+            if (attrs) {
+              warnUnsupportedAttrs(attrs, HEADING_SUPPORTED_ATTRS, "heading", loc, diagnostics);
+            }
             if (attrs?.layout && !explicitLayout) {
               explicitLayout = attrs.layout;
             }
@@ -943,6 +1105,7 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
               if (stripped.rawAttrs !== null && stripped.text.length === 0) {
                 const { attrs, diagnostics: attrDiags } = parseAttrs(stripped.rawAttrs, loc);
                 diagnostics.push(...attrDiags);
+                warnUnsupportedAttrs(attrs, IMAGE_SUPPORTED_ATTRS, "image", loc, diagnostics);
                 const safeUrl = sanitizeHref(img.url);
                 if (safeUrl === null) {
                   diagnostics.push(
@@ -973,8 +1136,30 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
 
             const rawSpans = convertPhrasing(pNode.children, chunk, entryFile, diagnostics);
             const { spans, attrs } = stripAttrsFromSpans(rawSpans, loc, diagnostics);
-            // If paragraph was solely slide-level attrs like `{transition=fade}`:
+            // Standalone attr-only paragraph (`{...}`):
+            // 1) Right after a GFM table (or carrying `anim=` without slide-level keys), attach to the table.
+            // 2) Otherwise treat as slide-level attributes and warn on unsupported keys.
             if (spans.length === 0 && attrs) {
+              const prev = result[result.length - 1];
+              const isAdjacentToTable = prev?.kind === "table" && loc.line === lastTableEndLine + 1;
+              const attachToTable =
+                prev?.kind === "table" &&
+                (isAdjacentToTable ||
+                  (attrs.animation !== undefined &&
+                    attrs.transition === undefined &&
+                    attrs.layout === undefined));
+              if (attachToTable && prev?.kind === "table") {
+                warnUnsupportedAttrs(attrs, TABLE_SUPPORTED_ATTRS, "table", loc, diagnostics);
+                const updatedTable: TableElement = {
+                  ...prev,
+                  ...(attrs.dir ? { dir: attrs.dir } : {}),
+                  ...(attrs.animation ? { animation: attrs.animation } : {}),
+                };
+                result[result.length - 1] = updatedTable;
+                recordAnimation(prev.id, attrs.animation);
+                break;
+              }
+              warnUnsupportedAttrs(attrs, SLIDE_SUPPORTED_ATTRS, "slide", loc, diagnostics);
               if (attrs.transition) {
                 slideTransition = attrs.transition;
               }
@@ -985,6 +1170,9 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
                 slideDir = attrs.dir;
               }
               break;
+            }
+            if (attrs) {
+              warnUnsupportedAttrs(attrs, PARAGRAPH_SUPPORTED_ATTRS, "paragraph", loc, diagnostics);
             }
             const id = makeId("text");
             const paragraph: Paragraph = {
@@ -1010,15 +1198,13 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
           case "code": {
             const cNode = node as Code;
             const loc = mapMdastLocation(chunk, cNode.position, entryFile);
-            let attrs: ParsedAttrs | null = null;
-            if (cNode.meta) {
-              const stripped = stripTrailingAttrs(cNode.meta);
-              if (stripped.rawAttrs !== null) {
-                const parsedMeta = parseAttrs(stripped.rawAttrs, loc);
-                attrs = parsedMeta.attrs;
-                diagnostics.push(...parsedMeta.diagnostics);
-              }
-            }
+            const attrs = parseMetaAttrs(
+              cNode.meta,
+              CODE_SUPPORTED_ATTRS,
+              "code",
+              loc,
+              diagnostics,
+            );
             const normalizedCode = normalizeNewlines(cNode.value);
             const language = cNode.lang ?? "";
             const id = makeId("code");
@@ -1047,15 +1233,13 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
               };
             };
             const loc = mapMdastLocation(chunk, mNode.position, entryFile);
-            let attrs: ParsedAttrs | null = null;
-            if (mNode.meta) {
-              const stripped = stripTrailingAttrs(mNode.meta);
-              if (stripped.rawAttrs !== null) {
-                const parsedMeta = parseAttrs(stripped.rawAttrs, loc);
-                attrs = parsedMeta.attrs;
-                diagnostics.push(...parsedMeta.diagnostics);
-              }
-            }
+            const attrs = parseMetaAttrs(
+              mNode.meta,
+              MATH_SUPPORTED_ATTRS,
+              "math",
+              loc,
+              diagnostics,
+            );
             const id = makeId("math");
             const mathEl: MathElement = {
               id,
@@ -1089,16 +1273,70 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
               });
 
             const headerRow = tNode.children[0];
+            const rawBodyRows = tNode.children.slice(1);
+            let tableAttrs: ParsedAttrs | null = null;
+            let tableAttrLoc: SourceLocation = loc;
+            let bodyRows = rawBodyRows;
+
+            // `remark-gfm` absorbs an unpiped `{anim=...}` line immediately following a table
+            // row as a final 1-cell row. Detect and strip it when it parses as an attribute block.
+            const lastBodyRow = rawBodyRows[rawBodyRows.length - 1];
+            if (lastBodyRow && lastBodyRow.children.length === 1) {
+              const rowLoc = mapMdastLocation(chunk, lastBodyRow.position, entryFile);
+              const rawLastLine = chunk.find((l) => l.line === rowLoc.line)?.text.trim();
+              if (rawLastLine?.startsWith("{") && !rawLastLine.startsWith("|")) {
+                const stripped = stripTrailingAttrs(rawLastLine);
+                if (stripped.text.length === 0 && stripped.warningSuggestion !== undefined) {
+                  diagnostics.push(
+                    createDiagnostic(
+                      "NEG-PARSE-005",
+                      "warning",
+                      `Braces look like a misspelled attribute block on line ${rowLoc.line}.`,
+                      rowLoc,
+                      stripped.warningSuggestion,
+                    ),
+                  );
+                  bodyRows = rawBodyRows.slice(0, -1);
+                } else if (stripped.text.length === 0 && stripped.rawAttrs !== null) {
+                  const parsed = parseAttrs(stripped.rawAttrs, rowLoc);
+                  diagnostics.push(...parsed.diagnostics);
+                  tableAttrs = parsed.attrs;
+                  tableAttrLoc = rowLoc;
+                  bodyRows = rawBodyRows.slice(0, -1);
+                }
+              }
+            }
+
+            if (tableAttrs) {
+              warnUnsupportedAttrs(
+                tableAttrs,
+                TABLE_SUPPORTED_ATTRS,
+                "table",
+                tableAttrLoc,
+                diagnostics,
+              );
+            }
+
             const headers = headerRow ? convertRow(headerRow.children, true) : [];
-            const rows = tNode.children.slice(1).map((row) => convertRow(row.children, false));
+            const rows = bodyRows.map((row) => convertRow(row.children, false));
+            const tableId = makeId("table");
             const tableEl: TableElement = {
-              id: makeId("table"),
+              id: tableId,
               kind: "table",
               headers,
               rows,
-              dir: slideDir,
+              dir: tableAttrs?.dir ?? slideDir,
               location: loc,
+              ...(tableAttrs?.animation ? { animation: tableAttrs.animation } : {}),
             };
+            recordAnimation(tableId, tableAttrs?.animation);
+            lastTableEndLine = tNode.position?.end
+              ? mapMdastLocation(
+                  chunk,
+                  { start: tNode.position.end, end: tNode.position.end },
+                  entryFile,
+                ).line
+              : loc.line;
             result.push(tableEl);
             break;
           }

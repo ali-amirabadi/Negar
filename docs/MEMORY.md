@@ -1,11 +1,11 @@
 # Project Memory
 
 ## Current state
-- Phase: **Phase 2 in progress (`P2-1` follow-up PR)** — `v0.1.0` released (`14fe7f4`), `P2-0` merged (PR #30 `bdf8d52`), `P2-1` merged (PR #31 `92db274`, confirmed in Windows PowerPoint by owner). No npm/Marketplace publish.
+- Phase: **Phase 2 in progress (`P2-1` table-anim PR -> `P2-6` PDF)** — `v0.1.0` released (`14fe7f4`), `P2-0` merged (PR #30), `P2-1` merged (PR #31), table-cell OMML + currency guard merged (PR #32 `265358d`, confirmed in Windows PowerPoint by owner). No npm/Marketplace publish.
 - Repository: `https://github.com/ali-amirabadi/Negar.git` (public, Git `sha1`, migrated from `Negar-old` with owner's GitHub noreply email).
 - Original Persian source docs (`Project-Description.md`, `BRAND.fa.md`) remain local-only in `.git/info/exclude` (never committed). `spikes/out/powerpoint-reference.pptx` remains local-only/gitignored (never commit raw).
-- Merged PRs: PR #1–#31 (`v0.1.0` released; `macos-latest` restored; `P2-0` ADR-0003 + SVG logos; `P2-1` LaTeX math verified by owner in PowerPoint).
-- Current task: **`fix/p2-1-math-followups`** — native OMML inside table cells (`<mc:AlternateContent>` wrapping `<p:graphicFrame>`), linear-time Pandoc-style currency `$` guard + `\$` tests, and docs.
+- Merged PRs: PR #1–#32 (`v0.1.0` released; `macos-latest` restored; `P2-0`, `P2-1`, and table-cell OMML + `$` currency guard verified by owner in PowerPoint).
+- Current task: **`feat/p2-1-table-anim-attr-warnings`** — whole-table `{anim=...}` on GFM tables, `NEG-PARSE-005` warnings for unsupported attrs across all blocks, table+formula animation test & sample (`out/p2-1-table-anim-sample.pptx`), followed immediately by `P2-6` (PDF via Playwright).
 - Environment: Windows, Git `2.56.0.windows.3`, `gh` at `C:\Program Files\GitHub CLI\gh.exe`, Node `v24.22.1`, pnpm `12.31.0` (`pnpm.cmd`), PowerPoint `16.0.20625.20254`, no LibreOffice. `Vazirmatn Medium` is installed locally; `JetBrains Mono` is **not** installed locally.
 
 ## Locked decisions & verified findings
@@ -23,7 +23,7 @@
 - Owner Phase 1 directives: 3 stops (P1-3, P1-6, P1-7); P1-6 writes explicit installed Windows code font + matching comment offset math until `JetBrains Mono` embedding is verified; **P1-6 must handle & test Tab (`\t`) and Persian text inside string literals *before* an inline comment** (offset shift); **P1-7 must map `fade-up` (directional `fade-*`) to PowerPoint Float In (not plain Fade)**; IR `from` = entry origin, syntax suffix = motion direction; test code+comment grouping with animations; migrate spike code cleanly with tests; module doc + concise Persian decision notes per task.
 
 ## Next step
-- **STOP (table-cell OMML check):** deliver `examples/p2-1-table-math-sample.md`, `out/p2-1-table-math-sample.pptx`, `out/p2-1-table-math-sample.html`, and Windows PowerPoint checklist. Next after approval: `P2-6` (PDF) → `P2-7` (LSP) → `P2-8` (lean VS Code + `.vsix` + Persian install guide) → `P2-2`..`P2-5` → `P2-9`.
+- **Next:** merge table-anim PR (CI green), implement **`P2-6`** (PDF via Playwright in `@negar/cli`), then deliver `out/p2-1-table-anim-sample.pptx` checklist with the next stop report (`P2-7` LSP → `P2-8` lean VS Code + `.vsix` + Persian install guide → `P2-2`..`P2-5` → `P2-9`).
 
 ## Unverified (needs owner check)
 - **Font embedding (`spike-font-embed.pptx`):** **unverified** on a clean machine without any local `Vazirmatn` installed (`Vazirmatn Medium` is installed here). Also optionally test embedding `JetBrains Mono` for code blocks.
@@ -37,6 +37,7 @@
 - Measure actual `hmtx` advance widths of OS fallback fonts before trusting monospace offset math.
 
 ## Session log (newest first, keep short)
+- 2026-12-28: Owner confirmed `out/p2-1-table-math-sample.pptx` (no Repair, editable table OMML, plain currency `$`). Merged PR #32 (`265358d`). Added GFM table `{anim=...}` + all-block unsupported-attr warnings (`feat/p2-1-table-anim-attr-warnings`).
 - 2026-12-28: Owner confirmed `out/p2-1-math-sample.pptx` worked in Windows PowerPoint (PR #31 `92db274` merged). Opened `fix/p2-1-math-followups` for table-cell OMML (`<mc:AlternateContent>` wrapping `<p:graphicFrame>`) and Pandoc-style currency `$` guard (`$5 تا $10`, `\$`).
 - 2026-12-28: Merged PR #30 (`P2-0`, `ADR-0003` Accepted: inline math is OMML-only; brand SVGs approved). Implemented `P2-1` LaTeX math (evaluated `@quirekit/math-omml` vs custom `temml`→OMML converter; chose custom).
 - 2026-12-27: Started Phase 2 `P2-0` (`docs/p2-0-math-adr-brand-svg`): wrote `ADR-0003` (OMML primary; `mathml2omml` rejected for `LGPL-3.0-or-later`), built `out/spike-math-compare.pptx` (7 cases, `validatorOk: true`), traced `assets/brand/negar-logo*.svg` from `Logo/selected-logo.jpeg`.
