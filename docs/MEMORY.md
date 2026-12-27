@@ -1,11 +1,11 @@
 # Project Memory
 
 ## Current state
-- Phase: **Phase 2 in progress (`P2-6` PDF export)** — `v0.1.0` released (`14fe7f4`), `P2-0` merged (PR #30), `P2-1` merged (PR #31), table-cell OMML + currency guard merged (PR #32 `265358d`), GFM table animations + all-block attr warnings merged (PR #33 `294a026`). No npm/Marketplace publish.
+- Phase: **Phase 2 in progress (`P2-7` `@negar/lsp` -> `P2-8` lean VS Code + `.vsix`)** — `v0.1.0` released (`14fe7f4`), `P2-0`–`P2-1` + follow-ups (PR #30–#33) and `P2-6` PDF export (PR #34 `847c435`) merged. No npm/Marketplace publish.
 - Repository: `https://github.com/ali-amirabadi/Negar.git` (public, Git `sha1`, migrated from `Negar-old` with owner's GitHub noreply email).
 - Original Persian source docs (`Project-Description.md`, `BRAND.fa.md`) remain local-only in `.git/info/exclude` (never committed). `spikes/out/powerpoint-reference.pptx` remains local-only/gitignored (never commit raw).
-- Merged PRs: PR #1–#33 (`v0.1.0` released; `macos-latest` restored; `P2-0`, `P2-1`, table-cell OMML + `$` currency guard verified by owner; table animations + attr warnings merged).
-- Current task: **`feat/p2-6-pdf-export`** — offline vector PDF export via Playwright Chromium (`--to pdf`, `--pdf-steps`, `@media print`, `NEG-PDF-001`/`002`, E2E test).
+- Merged PRs: PR #1–#34 (`v0.1.0` released; `macos-latest` restored; `P2-0`, `P2-1`, table OMML + currency `$`, table animations + attr warnings, `P2-6` offline PDF export).
+- Current task: **`feat/p2-7-lsp`** — `@negar/lsp` live diagnostics, completions, and quick fixes (`vscode-languageserver@11.0.2` MIT).
 - Environment: Windows, Git `2.56.0.windows.3`, `gh` at `C:\Program Files\GitHub CLI\gh.exe`, Node `v24.22.1`, pnpm `12.31.0` (`pnpm.cmd`), PowerPoint `16.0.20625.20254`, no LibreOffice. `Vazirmatn Medium` is installed locally; `JetBrains Mono` is **not** installed locally.
 
 ## Locked decisions & verified findings
@@ -23,7 +23,7 @@
 - Owner Phase 1 directives: 3 stops (P1-3, P1-6, P1-7); P1-6 writes explicit installed Windows code font + matching comment offset math until `JetBrains Mono` embedding is verified; **P1-6 must handle & test Tab (`\t`) and Persian text inside string literals *before* an inline comment** (offset shift); **P1-7 must map `fade-up` (directional `fade-*`) to PowerPoint Float In (not plain Fade)**; IR `from` = entry origin, syntax suffix = motion direction; test code+comment grouping with animations; migrate spike code cleanly with tests; module doc + concise Persian decision notes per task.
 
 ## Next step
-- **Next:** merge `P2-6` PR (CI green), then deliver **`P2-6` report + `out/p2-1-table-anim-sample.pptx` checklist + `out/p2-1-math-sample.pdf`**, and continue to `P2-7` (LSP) → `P2-8` (lean VS Code + `.vsix` + Persian install guide, **Stop #3**) → `P2-2`..`P2-5` → `P2-9`.
+- **Next:** merge `P2-7` PR (CI green), implement **`P2-8`** (lean `packages/vscode` + local `.vsix` + short Persian install guide), then **STOP #3** (deliver `.vsix`, Persian guide, `out/p2-1-table-anim-sample.pptx` checklist, and sample PDFs). After Stop #3: `P2-2`..`P2-5` → `P2-9`.
 
 ## Unverified (needs owner check)
 - **Font embedding (`spike-font-embed.pptx`):** **unverified** on a clean machine without any local `Vazirmatn` installed (`Vazirmatn Medium` is installed here). Also optionally test embedding `JetBrains Mono` for code blocks.
@@ -37,6 +37,7 @@
 - Measure actual `hmtx` advance widths of OS fallback fonts before trusting monospace offset math.
 
 ## Session log (newest first, keep short)
+- 2026-12-28: Merged PR #34 (`847c435`, `P2-6` offline PDF export + `--pdf-steps`, real Chromium E2E `5`/`11` pages). Implemented `P2-7` (`@negar/lsp`).
 - 2026-12-28: Merged PR #33 (`294a026`, GFM table `{anim=...}` + all-block attr warnings). Implemented `P2-6` PDF export (`feat/p2-6-pdf-export`, offline Playwright Chromium + `--pdf-steps` + `tests/e2e/pdf-e2e.ts`).
 - 2026-12-28: Owner confirmed `out/p2-1-table-math-sample.pptx` (no Repair, editable table OMML, plain currency `$`). Merged PR #32 (`265358d`). Added GFM table `{anim=...}` + all-block unsupported-attr warnings (`feat/p2-1-table-anim-attr-warnings`).
 - 2026-12-28: Owner confirmed `out/p2-1-math-sample.pptx` worked in Windows PowerPoint (PR #31 `92db274` merged). Opened `fix/p2-1-math-followups` for table-cell OMML (`<mc:AlternateContent>` wrapping `<p:graphicFrame>`) and Pandoc-style currency `$` guard (`$5 تا $10`, `\$`).
