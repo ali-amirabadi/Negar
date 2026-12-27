@@ -20,6 +20,7 @@ import type {
   ThemeTokens,
 } from "@negar/core";
 import { strToU8, zipSync } from "fflate";
+import { buildSlideTimingXml, buildTransitionXml, type ResolvedAnimationTarget } from "./timing.ts";
 import {
   computeCodePartWidthIn,
   DEFAULT_CODE_ADVANCE_RATIO,
@@ -64,7 +65,8 @@ interface SlideRenderContext {
   readonly assetsByPath: Map<string, ResolvedAsset>;
   readonly mediaEntries: MediaEntry[];
   readonly slideRels: string[];
-  readonly elementShapeIds: Map<string, number>;
+  readonly animatedTargets: Set<string>;
+  readonly animationTargets: Map<string, ResolvedAnimationTarget>;
   nextShapeId: number;
   nextSlideRelId: number;
   allocShapeId(): number;
@@ -225,7 +227,7 @@ function rectShapeXml(opts: {
 
 function renderHeading(el: HeadingElement, box: LayoutBox, ctx: SlideRenderContext): string {
   const id = ctx.allocShapeId();
-  ctx.elementShapeIds.set(el.id, id);
+  ctx.animationTargets.set(el.id, { spid: id, kind: "sp" });
   const dir = resolveParaDir(el.paragraph, ctx.slideDir);
   const algn = mapAlign(el.paragraph.align, dir);
   const sizePt =
@@ -261,7 +263,7 @@ function renderHeading(el: HeadingElement, box: LayoutBox, ctx: SlideRenderConte
 
 function renderText(el: TextElement, box: LayoutBox, ctx: SlideRenderContext): string {
   const id = ctx.allocShapeId();
-  ctx.elementShapeIds.set(el.id, id);
+  ctx.animationTargets.set(el.id, { spid: id, kind: "sp" });
   const sizePt = ctx.theme.typography.bodySizePt;
   const lnSpcPct = Math.round(ctx.theme.typography.lineHeight * 100_000);
 
@@ -299,6 +301,8 @@ function flattenListParagraphs(
   depth: number,
   ctx: SlideRenderContext,
   listDir: ResolvedDirection,
+  listShapeId: number,
+  pCounter: { value: number },
 ): string[] {
   const sizePt = Math.max(12, ctx.theme.typography.bodySizePt - depth * 1);
   const lnSpcPct = Math.round(ctx.theme.typography.lineHeight * 100_000);
@@ -307,6 +311,13 @@ function flattenListParagraphs(
   const out: string[] = [];
 
   for (const item of items) {
+    ctx.animationTargets.set(item.id, {
+      spid: listShapeId,
+      kind: "sp",
+      paragraphIndex: pCounter.value,
+    });
+    pCounter.value += 1;
+
     const dir = item.paragraph.dir === "auto" ? listDir : item.paragraph.dir;
     const isRtl = dir === "rtl";
     // ADR-0001: use marR (not marL) on RTL bullets.
@@ -331,7 +342,15 @@ function flattenListParagraphs(
       for (const childList of item.children) {
         const childDir = childList.dir === "auto" ? listDir : childList.dir;
         out.push(
-          ...flattenListParagraphs(childList.items, childList.ordered, depth + 1, ctx, childDir),
+          ...flattenListParagraphs(
+            childList.items,
+            childList.ordered,
+            depth + 1,
+            ctx,
+            childDir,
+            listShapeId,
+            pCounter,
+          ),
         );
       }
     }
@@ -341,9 +360,18 @@ function flattenListParagraphs(
 
 function renderList(el: ListElement, box: LayoutBox, ctx: SlideRenderContext): string {
   const id = ctx.allocShapeId();
-  ctx.elementShapeIds.set(el.id, id);
+  ctx.animationTargets.set(el.id, { spid: id, kind: "sp" });
   const listDir: ResolvedDirection = el.dir === "auto" ? ctx.slideDir : el.dir;
-  const paragraphsXml = flattenListParagraphs(el.items, el.ordered, 0, ctx, listDir).join("");
+  const pCounter = { value: 0 };
+  const paragraphsXml = flattenListParagraphs(
+    el.items,
+    el.ordered,
+    0,
+    ctx,
+    listDir,
+    id,
+    pCounter,
+  ).join("");
 
   return rectShapeXml({
     id,
@@ -357,8 +385,15 @@ function renderList(el: ListElement, box: LayoutBox, ctx: SlideRenderContext): s
 }
 
 function renderCode(el: CodeElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  const wrapWholeBlock = ctx.animatedTargets.has(el.id);
+  const outerGroupId = wrapWholeBlock ? ctx.allocShapeId() : undefined;
   const cardId = ctx.allocShapeId();
-  ctx.elementShapeIds.set(el.id, cardId);
+  ctx.animationTargets.set(
+    el.id,
+    outerGroupId !== undefined
+      ? { spid: outerGroupId, kind: "grpSp" }
+      : { spid: cardId, kind: "sp" },
+  );
   const sizePt = el.fontSizePt ?? ctx.theme.typography.codeSizePt;
   const lineHIn = (sizePt / PT_PER_INCH) * ctx.theme.typography.codeLineHeight;
   const padIn = ctx.theme.spacing.boxPaddingIn;
@@ -455,7 +490,7 @@ function renderCode(el: CodeElement, box: LayoutBox, ctx: SlideRenderContext): s
     const grpId = ctx.allocShapeId();
     const codeSpId = ctx.allocShapeId();
     const commentSpId = ctx.allocShapeId();
-    ctx.elementShapeIds.set(`${el.id}:line:${line.lineNumber}`, grpId);
+    ctx.animationTargets.set(`${el.id}:line:${line.lineNumber}`, { spid: grpId, kind: "grpSp" });
 
     const codeRuns = buildCodeRunsSlice(
       line,
@@ -518,6 +553,21 @@ function renderCode(el: CodeElement, box: LayoutBox, ctx: SlideRenderContext): s
         `<p:grpSpPr><a:xfrm><a:off x="${grpX}" y="${grpY}"/><a:ext cx="${grpW}" cy="${grpH}"/>` +
         `<a:chOff x="${grpX}" y="${grpY}"/><a:chExt cx="${grpW}" cy="${grpH}"/></a:xfrm></p:grpSpPr>` +
         `${codeShape}${commentShape}</p:grpSp>`,
+    );
+  }
+
+  if (outerGroupId !== undefined) {
+    const gx = inToEmu(box.rect.x);
+    const gy = inToEmu(box.rect.y);
+    const gw = inToEmu(Math.max(0.1, box.rect.w));
+    const gh = inToEmu(Math.max(0.1, box.rect.h));
+    return (
+      `<p:grpSp>` +
+      `<p:nvGrpSpPr><p:cNvPr id="${outerGroupId}" name="${escapeXml(`CodeBlockGroup_${el.id}`)}"/>` +
+      `<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
+      `<p:grpSpPr><a:xfrm><a:off x="${gx}" y="${gy}"/><a:ext cx="${gw}" cy="${gh}"/>` +
+      `<a:chOff x="${gx}" y="${gy}"/><a:chExt cx="${gw}" cy="${gh}"/></a:xfrm></p:grpSpPr>` +
+      `${parts.join("")}</p:grpSp>`
     );
   }
 
@@ -585,7 +635,7 @@ function buildCodeRunsSlice(
 
 function renderTable(el: TableElement, box: LayoutBox, ctx: SlideRenderContext): string {
   const id = ctx.allocShapeId();
-  ctx.elementShapeIds.set(el.id, id);
+  ctx.animationTargets.set(el.id, { spid: id, kind: "graphicFrame" });
   const colCount = Math.max(1, el.headers.length, el.rows[0]?.length ?? 1);
   const totalW = inToEmu(Math.max(0.5, box.rect.w));
   const colW = Math.floor(totalW / colCount);
@@ -669,7 +719,7 @@ function renderImage(el: ImageElement, box: LayoutBox, ctx: SlideRenderContext):
   if (!asset?.bytes || !ext) {
     // Emit safe placeholder box instead of dangling image relationship.
     const id = ctx.allocShapeId();
-    ctx.elementShapeIds.set(el.id, id);
+    ctx.animationTargets.set(el.id, { spid: id, kind: "sp" });
     const label = el.alt || el.src;
     const runs = buildTextRunXml(`[Image: ${label}]`, {
       sizePt: ctx.theme.typography.captionSizePt,
@@ -718,7 +768,7 @@ function renderImage(el: ImageElement, box: LayoutBox, ctx: SlideRenderContext):
   const offsetY = box.rect.y + (box.rect.h - drawH) / 2;
 
   const id = ctx.allocShapeId();
-  ctx.elementShapeIds.set(el.id, id);
+  ctx.animationTargets.set(el.id, { spid: id, kind: "pic" });
   return (
     `<p:pic><p:nvPicPr>` +
     `<p:cNvPr id="${id}" name="${escapeXml(`Image_${el.id}`)}" descr="${escapeXml(el.alt)}"/>` +
@@ -732,7 +782,7 @@ function renderImage(el: ImageElement, box: LayoutBox, ctx: SlideRenderContext):
 
 function renderShape(el: ShapeElement, box: LayoutBox, ctx: SlideRenderContext): string {
   const id = ctx.allocShapeId();
-  ctx.elementShapeIds.set(el.id, id);
+  ctx.animationTargets.set(el.id, { spid: id, kind: "sp" });
   if (el.shape === "divider" || el.shape === "line") {
     return rectShapeXml({
       id,
@@ -804,6 +854,9 @@ function buildSlideXml(slide: SlideIR, ctx: SlideRenderContext, accentBarHex: st
     }
   }
 
+  const transitionXml = buildTransitionXml(slide.transition);
+  const { timingXml } = buildSlideTimingXml(slide.animations, ctx.animationTargets);
+
   return (
     `${XML_HEADER}<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ` +
     `xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ` +
@@ -813,7 +866,7 @@ function buildSlideXml(slide: SlideIR, ctx: SlideRenderContext, accentBarHex: st
     `<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/>` +
     `<a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>` +
     `${shapes.join("")}</p:spTree></p:cSld>` +
-    `<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`
+    `<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${transitionXml}${timingXml}</p:sld>`
   );
 }
 
@@ -933,7 +986,8 @@ export function renderPptx(deck: DeckIR, options: RenderPptxOptions = {}): Uint8
       slideRels: [
         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>',
       ],
-      elementShapeIds: new Map<string, number>(),
+      animatedTargets: new Set(slide.animations.map((a) => a.targetId)),
+      animationTargets: new Map<string, ResolvedAnimationTarget>(),
       nextShapeId: 2,
       nextSlideRelId: 2,
       allocShapeId() {

@@ -1,5 +1,11 @@
 export { type HighlightDeckOptions, highlightDeckCode } from "./highlight.ts";
 export { type RenderPptxOptions, renderPptx } from "./render-pptx.ts";
+export {
+  buildSlideTimingXml,
+  buildTransitionXml,
+  type ResolvedAnimationTarget,
+  type SlideTimingResult,
+} from "./timing.ts";
 export { type OoxmlValidationResult, validateOoxmlBuffer } from "./validate.ts";
 export {
   computeCodePartWidthIn,

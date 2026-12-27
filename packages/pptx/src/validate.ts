@@ -15,6 +15,10 @@ export interface OoxmlValidationResult {
     readonly groupShapeCount: number;
     readonly timingNodeCount: number;
     readonly clickEffectCount: number;
+    readonly withEffectCount: number;
+    readonly afterEffectCount: number;
+    readonly paragraphRangeCount: number;
+    readonly floatPresetCount: number;
   };
 }
 
@@ -103,6 +107,10 @@ export function validateOoxmlBuffer(zipBytes: Uint8Array, label: string): OoxmlV
     groupShapeCount: 0,
     timingNodeCount: 0,
     clickEffectCount: 0,
+    withEffectCount: 0,
+    afterEffectCount: 0,
+    paragraphRangeCount: 0,
+    floatPresetCount: 0,
   };
 
   let entries: Record<string, Uint8Array>;
@@ -288,14 +296,14 @@ export function validateOoxmlBuffer(zipBytes: Uint8Array, label: string): OoxmlV
     const sRels = relMaps.get(relsName);
 
     const shapeIds = new Set<string>();
-    const animatableShapeIds = new Set<string>();
+    const spShapeIds = new Set<string>();
     const cTnIds = new Set<string>();
     const spTargets: string[] = [];
     const bldTargets: string[] = [];
     let hasTmRoot = false;
     let hasMainSeq = false;
 
-    const walk = (nodes: readonly OrderedNode[], inAnimatable: boolean): void => {
+    const walk = (nodes: readonly OrderedNode[], currentOwner: string): void => {
       for (const node of nodes) {
         const t = tagName(node);
         if (!t) continue;
@@ -312,8 +320,8 @@ export function validateOoxmlBuffer(zipBytes: Uint8Array, label: string): OoxmlV
               errors.push(`${sName}: duplicate p:cNvPr id="${id}"`);
             }
             shapeIds.add(id);
-            if (inAnimatable) {
-              animatableShapeIds.add(id);
+            if (currentOwner === "p:sp") {
+              spShapeIds.add(id);
             }
           }
         }
@@ -337,6 +345,14 @@ export function validateOoxmlBuffer(zipBytes: Uint8Array, label: string): OoxmlV
           if (a["@_nodeType"] === "tmRoot") hasTmRoot = true;
           if (a["@_nodeType"] === "mainSeq") hasMainSeq = true;
           if (a["@_nodeType"] === "clickEffect") stats.clickEffectCount += 1;
+          if (a["@_nodeType"] === "withEffect") stats.withEffectCount += 1;
+          if (a["@_nodeType"] === "afterEffect") stats.afterEffectCount += 1;
+          if (a["@_presetID"] === "42" && a["@_presetClass"] === "entr") {
+            stats.floatPresetCount += 1;
+          }
+        }
+        if (t === "p:pRg") {
+          stats.paragraphRangeCount += 1;
         }
         if (t === "p:spTgt" && a["@_spid"]) {
           spTargets.push(a["@_spid"]);
@@ -362,17 +378,15 @@ export function validateOoxmlBuffer(zipBytes: Uint8Array, label: string): OoxmlV
           }
         }
 
-        const nextAnimatable =
-          inAnimatable ||
-          t === "p:sp" ||
-          t === "p:grpSp" ||
-          t === "p:pic" ||
-          t === "p:graphicFrame";
-        walk(kids, nextAnimatable);
+        const nextOwner =
+          t === "p:sp" || t === "p:grpSp" || t === "p:pic" || t === "p:graphicFrame"
+            ? t
+            : currentOwner;
+        walk(kids, nextOwner);
       }
     };
 
-    walk(sldChildren, false);
+    walk(sldChildren, "");
 
     const timingNode = sldChildren.find((n) => tagName(n) === "p:timing");
     if (timingNode) {
@@ -385,8 +399,10 @@ export function validateOoxmlBuffer(zipBytes: Uint8Array, label: string): OoxmlV
       }
     }
     for (const spid of bldTargets) {
-      if (!animatableShapeIds.has(spid)) {
-        errors.push(`${sName}: p:bldP spid="${spid}" does not match any shape id`);
+      if (!spShapeIds.has(spid)) {
+        errors.push(
+          `${sName}: p:bldP spid="${spid}" must target a <p:sp> text shape (not <p:grpSp> or missing id)`,
+        );
       }
     }
   }

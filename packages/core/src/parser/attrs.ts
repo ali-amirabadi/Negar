@@ -34,6 +34,7 @@ const DEFAULT_ANIM_DURATION_MS = 400;
 const KNOWN_ATTR_KEYS = new Set([
   "anim",
   "after",
+  "delay",
   "duration",
   "dir",
   "layout",
@@ -586,6 +587,25 @@ export function parseAttrs(
     }
   }
 
+  let parsedDelayMs: number | undefined;
+  const rawDelay = entries["delay"];
+  if (rawDelay !== undefined) {
+    const parsedDelay = parseDurationMs(rawDelay);
+    if (parsedDelay === null) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-PARSE-005",
+          "error",
+          `Invalid animation delay '${rawDelay}'.`,
+          location,
+          "Use a duration such as delay=0.2s or delay=200ms.",
+        ),
+      );
+    } else {
+      parsedDelayMs = parsedDelay;
+    }
+  }
+
   let parsedDurationMs: number | undefined;
   const rawDuration = entries["duration"];
   if (rawDuration !== undefined) {
@@ -632,6 +652,9 @@ export function parseAttrs(
       if (parsedAfterMs !== undefined) {
         trigger = "after";
         delayMs = parsedAfterMs;
+      }
+      if (parsedDelayMs !== undefined) {
+        delayMs = parsedDelayMs;
       }
       if (parsedDurationMs !== undefined) {
         durationMs = parsedDurationMs;

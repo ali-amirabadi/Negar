@@ -144,6 +144,15 @@ unclosed`;
     expect(second).toMatchObject({ effect: "fly", from: "right", trigger: "after", delayMs: 200 });
     expect("direction" in (first ?? {})).toBe(false);
     expect("direction" in (second ?? {})).toBe(false);
+
+    const withDelay = parseDeck("- تست تأخیر {anim=fade with delay=0.2s duration=0.5s}");
+    expect(withDelay.diagnostics).toEqual([]);
+    expect(withDelay.slides[0]?.animations[0]).toMatchObject({
+      effect: "fade",
+      trigger: "with",
+      delayMs: 200,
+      durationMs: 500,
+    });
   });
 
   it("preserves non-HTML generic type params like std::vector<int> while blocking HTML tags", () => {
