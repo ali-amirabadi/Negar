@@ -381,5 +381,43 @@ $$
       makeTheme(),
     );
     expect(unclosedTextMath.widthIn).toBeGreaterThan(0.5);
+
+    const plainTable = measurer.measureElement(
+      {
+        id: "t-plain",
+        kind: "table",
+        dir: "rtl",
+        headers: [],
+        rows: [[{ paragraphs: [{ id: "p1", dir: "rtl", spans: [{ text: "ساده" }] }] }]],
+        location: { line: 1, column: 1 },
+      },
+      4,
+      makeTheme(),
+    );
+    const mathTable = measurer.measureElement(
+      {
+        id: "t-math",
+        kind: "table",
+        dir: "rtl",
+        headers: [],
+        rows: [
+          [
+            {
+              paragraphs: [
+                {
+                  id: "p2",
+                  dir: "rtl",
+                  spans: [{ text: "\\frac{a+b}{c-d}", style: { math: true } }],
+                },
+              ],
+            },
+          ],
+        ],
+        location: { line: 1, column: 1 },
+      },
+      4,
+      makeTheme(),
+    );
+    expect(mathTable.heightIn).toBeGreaterThan(plainTable.heightIn);
   });
 });

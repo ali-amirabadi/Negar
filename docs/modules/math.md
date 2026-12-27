@@ -18,13 +18,19 @@ Parses LaTeX math (`$...$` inline and `$$...$$` display) into `DeckIR`, preserve
 
 - `@quirekit/math-omml@0.4.0` vs custom converter comparison is recorded in `docs/adr/0003-math-rendering-strategy.md`: custom wins due to single `temml` parser parity, native DrawingML `<a:rPr>`, zero `<w:rPr>` rewriting, and zero extra dependencies.
 - Supported OMML MathML tags: `math`, `mrow` (with fence detection → `<m:d>`), `mstyle`, `mpadded`, `mi`, `mn`, `mo`, `mtext` (`<m:nor/>`), `mspace`, `mfrac`, `msup`, `msub`, `msubsup`, `munder`, `mover` (`<m:acc>` / `<m:limUpp>`), `munderover` (`<m:nary>` for `∑`/`∏`/`∫`/`⋃`/`⋂`), `msqrt`, `mroot`, `mtable`/`mtr`/`mtd` (with `left`/`center` alignment). Any other tag returns `{ ok: false }` → `NEG-MATH-001`.
-- Display math animations target the `<p:sp>` inside `<mc:Choice Requires="a14">`; `<mc:Fallback>` always allocates a distinct `cNvPr id`.
+- **Currency vs inline math (`$` rule):** `maskCurrencyDollars` in `packages/core/src/parser/parse-deck.ts` applies a linear-time (`O(n)`) Pandoc-style single-dollar delimiter guard before `remark-math` parses a chunk:
+  - Opening `$` must be immediately followed by a non-whitespace character.
+  - Closing `$` must be immediately preceded by a non-whitespace character and **not** immediately followed by an ASCII, Persian, or Arabic-Indic digit (`0-9`, `۰-۹`, `٠-٩`).
+  - Therefore ordinary currency text such as `قیمت $5 تا $10`, `هزینه $100 و سود $20`, `($5) و ($10)`, `قیمت $۵ تا $۱۰`, and `نرخ $ 5 تا $ 10` stays plain text, while `\$5` / `\$x\$` always unescapes to literal `$` via CommonMark.
+  - Real inline formulas (`$O(n \log n)$`, `$x + 1$`, `$\frac{a}{b}$`) and display blocks (`$$...$$`) continue to parse as math. Fenced code blocks and inline code spans are untouched.
+- **Table cells:** when any cell in a table contains inline math, `renderTable` wraps `<p:graphicFrame>` inside `<mc:AlternateContent>` (`<mc:Choice Requires="a14">` holding `<a14:m><m:oMath>` directly inside `<a:tc><a:txBody><a:p>`, and `<mc:Fallback>` holding plain text with a distinct `cNvPr id`). `buildParagraphRunsXml` runs once per cell paragraph so `NEG-MATH-001` is never duplicated. Table row measurement in `measure.ts` also uses `paragraphMetrics` for inline math sizing.
+- **Display math animations:** target the `<p:sp>` inside `<mc:Choice Requires="a14">`; `<mc:Fallback>` always allocates a distinct `cNvPr id`.
 
 ## Limitations
 
 - Exotic LaTeX packages (`tikz`, `mhchem`, custom macros) are intentionally rejected with `NEG-MATH-001` instead of silently downgrading to image overlays.
-- Inline math inside table cells currently emits the plain-text fallback (`runs.fallbackXml`) inside `<a:tc>` rather than wrapping the `<p:graphicFrame>` in `<mc:AlternateContent>`.
-- Visual rendering and editability of `out/p2-1-math-sample.pptx` in Windows desktop PowerPoint remain **unverified** until confirmed by the owner at Phase 2 Stop #2.
+- Visual rendering and editability of `out/p2-1-math-sample.pptx` (5 slides: title, inline bullets, display formulas, matrix/roots, Persian `\text{...}`) were **confirmed by the owner** in Windows desktop PowerPoint.
+- Rendering and editability of inline OMML inside table cells (`out/p2-1-table-math-sample.pptx`, `<mc:AlternateContent>` wrapping `<p:graphicFrame>`) remain **unverified** in Windows desktop PowerPoint until confirmed by the owner. If PowerPoint rejects this structure, we will document the exact reason and switch to an explicit `NEG-MATH-*` error/warning instead of silently emitting plain text. Trailing `{anim=...}` attributes on GFM tables are also not yet parsed by `parse-deck.ts`.
 
 ## How to Test
 
