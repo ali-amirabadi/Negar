@@ -88,7 +88,8 @@ jobs:
               if CONFLICT_RE.search(raw):
                   errors.append(f"{rel}: contains merge conflict markers")
 
-              if p.suffix.lower() != ".md":
+              is_third_party_license = rel.startswith("assets/fonts/") and name in {"OFL.txt", "AUTHORS.txt"}
+              if p.suffix.lower() != ".md" and not is_third_party_license:
                   for idx, line in enumerate(text.splitlines(), 1):
                       if line.endswith((" ", "\t")):
                           errors.append(f"{rel}:{idx}: trailing whitespace")
