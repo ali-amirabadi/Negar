@@ -63,16 +63,19 @@ const deck = parseDeck(markdown, {
 - **Source-line mapping:** Every line is wrapped as `{ text, line, file }` before preprocessing. When `@include` expands a file or `splitSlides` splits on `---`, every line keeps its exact originating `file` and 1-based `line`. `remark` mdast positions are mapped back via `mapMdastLocation`.
 - **Setext heading trap solved:** `splitSlides` splits on `---` *before* running `remark`, while respecting CommonMark backtick/tilde code fences and directive nesting depth. Blank lines around separators are trimmed so `slide.location` points to the first content line.
 - **Custom `:::` / `+++` block parser:** Implemented directly rather than via `remark-directive` so `::: columns 60/40` and `+++` work cleanly and nested code fences containing `:::`/`+++` do not break blocks.
-- **Animation presets:** `fade-up`/`fade-down`/`fade-left`/`fade-right` map to `effect: "fade"` with the corresponding `direction` (`bottom`/`top`/`right`/`left`); `fly`/`fly-up`/`fly-down`/`fly-left`/`fly-right` map to `effect: "fly"`. Invalid `after=` and `duration=` values are reported even if `anim=` is invalid.
+- **Animation presets:** `{anim=...}` suffixes express the **direction of motion**, while `DeckIR` stores the entry origin edge in `from`: `fade-up`/`fade-down`/`fade-left`/`fade-right` map to `effect: "fade"` with `from: "bottom" | "top" | "right" | "left"` (note: **P1-7** maps directional `fade-*` to PowerPoint **Float In**, never plain Fade); `fly`/`fly-up`/`fly-down`/`fly-left`/`fly-right` map to `effect: "fly"` with matching `from`. Invalid `after=` and `duration=` values are reported even if `anim=` is invalid.
+- **Safe brace handling:** trailing `{...}` blocks are stripped only when recognized as valid Negar attributes (`.class`, known keys/flags). Braces inside inline code, math (`$...$` / `$$...$$`), and literal prose sets such as `{1, 2, 3}` stay untouched with zero diagnostics. Misspelled attribute-like braces (e.g. `{anmi=fade click}`, `{transtion=fade}`, `{clik}`) preserve the text and emit a `NEG-PARSE-005` warning with the closest keyword.
+- **Language-aware code comments:** `buildCodeLines` uses explicit syntax tables per fence language family (`c-like`, `js/ts/go`, `css`, `python`, `shell`, `hash`, `sql`, `haskell`, `lua`). It avoids false splits on `i--`/`--i` (C/Java), `#include` (C), `//` floor division (Python), `${#x}`/`$#` (shell), URLs, single/multi-line strings (JS template literals, Python triple quotes, SQL `''`), and multi-line block comments (`/* ... */`, `{- ... -}`). Unknown or empty fence languages are never comment-split.
+- **Deterministic diagnostics:** `parseDeck` sorts `diagnostics` by `(file, line, column, code, message)`.
 - **Security defense in depth:** `@include` paths are validated both inside `@negar/core` (pure POSIX rules, zero `node:` imports) and via the host resolver's `resolveCanonical` (for OS symlink resolution). Raw HTML and unsafe URL schemes are never passed through.
 - **Dependencies:** `unified@11.0.5` (MIT), `remark-parse@11.0.0` (MIT), `remark-gfm@4.0.1` (MIT), `yaml@2.9.1` (ISC), `@types/mdast@4.0.4` (MIT, dev). All browser-safe.
 
 ## Limitations
 
+- Multi-line block comments (`/* ... */`, `{- ... -}`) are tracked across lines as `commentKind: "block"` tokens and do not emit trailing Method 3 comment boxes (while a real trailing line comment after `*/` on the same line is still extracted).
 - `parseDeck` is synchronous; CLI/Node hosts inject a synchronous `IncludeResolver` (or pre-read files). An async helper can be added if needed for web/VS Code hosts.
 - BiDi run segmentation and IR-only Persian character normalization (`ی`/`ک`) are handled in **P1-4** (`@negar/bidi`), not in the parser.
 - Syntax highlighting tokens (Shiki) are populated in **P1-6**; in P1-3, `CodeLine.tokens` contains plain code/comment splits.
-- Multi-line block comments (`/* ... */`, `""" ... """`) are not yet split into `CodeComment`; inline and full-line comments (`//`, `#`, `--`) are supported.
 - Future directives (`::: algorithm`, `::: memory`, `::: diagram`, `::: chart`, `::: qr`, `::: only`) emit `NEG-PARSE-007` warnings and are skipped in Phase 1.
 
 ## How to Test

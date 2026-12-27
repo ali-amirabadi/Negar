@@ -231,7 +231,7 @@ function makeSampleDeckIR(): DeckIR {
             trigger: "click",
             delayMs: 0,
             durationMs: 400,
-            direction: "bottom",
+            from: "bottom",
             order: 0,
           },
         ],

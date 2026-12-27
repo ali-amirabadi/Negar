@@ -45,15 +45,16 @@ export type AnimationEffect = z.infer<typeof AnimationEffectSchema>;
 export const AnimationTriggerSchema = z.enum(["click", "with", "after"]);
 export type AnimationTrigger = z.infer<typeof AnimationTriggerSchema>;
 
-export const AnimationDirectionSchema = z.enum(["bottom", "top", "left", "right"]);
-export type AnimationDirection = z.infer<typeof AnimationDirectionSchema>;
+/** Origin edge from which an animated element enters (e.g. fade-up moves upward, so `from: "bottom"`). */
+export const AnimationOriginSchema = z.enum(["bottom", "top", "left", "right"]);
+export type AnimationOrigin = z.infer<typeof AnimationOriginSchema>;
 
 export const ElementAnimationSpecSchema = z.strictObject({
   effect: AnimationEffectSchema,
   trigger: AnimationTriggerSchema,
   delayMs: z.number().int().nonnegative().max(60_000),
   durationMs: z.number().int().nonnegative().max(10_000),
-  direction: z.exactOptional(AnimationDirectionSchema),
+  from: z.exactOptional(AnimationOriginSchema),
 });
 export type ElementAnimationSpec = z.infer<typeof ElementAnimationSpecSchema>;
 
@@ -64,7 +65,7 @@ export const AnimationStepSchema = z.strictObject({
   trigger: AnimationTriggerSchema,
   delayMs: z.number().int().nonnegative().max(60_000),
   durationMs: z.number().int().nonnegative().max(10_000),
-  direction: z.exactOptional(AnimationDirectionSchema),
+  from: z.exactOptional(AnimationOriginSchema),
   order: z.number().int().nonnegative(),
 });
 export type AnimationStep = z.infer<typeof AnimationStepSchema>;

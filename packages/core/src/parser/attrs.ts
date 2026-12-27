@@ -1,7 +1,7 @@
 import { createDiagnostic, type Diagnostic, type SourceLocation } from "../diagnostics.ts";
 import {
-  type AnimationDirection,
   type AnimationEffect,
+  type AnimationOrigin,
   type AnimationTrigger,
   type Direction,
   type ElementAnimationSpec,
@@ -26,13 +26,164 @@ export interface StripAttrsResult {
   readonly text: string;
   readonly rawAttrs: string | null;
   readonly startColumnOffset: number;
+  readonly warningSuggestion?: string;
 }
 
 const DEFAULT_ANIM_DURATION_MS = 400;
 
+const KNOWN_ATTR_KEYS = new Set([
+  "anim",
+  "after",
+  "duration",
+  "dir",
+  "layout",
+  "transition",
+  "highlight",
+]);
+
+const KNOWN_ATTR_FLAGS = new Set(["click", "with"]);
+const KNOWN_CLASS_TOKEN_RE = /^\.[A-Za-z][A-Za-z0-9_-]*$/;
+
+function levenshtein(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (Math.abs(m - n) > 2) {
+    return 3;
+  }
+  const prev = Array.from({ length: n + 1 }, (_, idx) => idx);
+  for (let i = 1; i <= m; i += 1) {
+    let diag = prev[0] ?? 0;
+    prev[0] = i;
+    for (let j = 1; j <= n; j += 1) {
+      const temp = prev[j] ?? 0;
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      prev[j] = Math.min(temp + 1, (prev[j - 1] ?? 0) + 1, diag + cost);
+      diag = temp;
+    }
+  }
+  return prev[n] ?? 3;
+}
+
+function findClosestKeyword(token: string, candidates: ReadonlySet<string>): string | null {
+  const lower = token.toLowerCase();
+  if (lower.length < 3) {
+    return null;
+  }
+  let best: string | null = null;
+  let bestDist = 3;
+  for (const candidate of candidates) {
+    const dist = levenshtein(lower, candidate);
+    if (dist > 0 && dist < bestDist) {
+      bestDist = dist;
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+function tokenizeAttrCandidate(rawAttrs: string): string[] {
+  const tokens: string[] = [];
+  let i = 0;
+  const len = rawAttrs.length;
+  while (i < len) {
+    while (i < len && /\s/.test(rawAttrs[i] ?? "")) {
+      i += 1;
+    }
+    if (i >= len) {
+      break;
+    }
+    let current = "";
+    let inQuote: '"' | "'" | null = null;
+    let escaped = false;
+    while (i < len) {
+      const ch = rawAttrs[i] ?? "";
+      if (escaped) {
+        current += ch;
+        escaped = false;
+        i += 1;
+        continue;
+      }
+      if (inQuote) {
+        current += ch;
+        if (ch === "\\") {
+          escaped = true;
+        } else if (ch === inQuote) {
+          inQuote = null;
+        }
+        i += 1;
+        continue;
+      }
+      if (/\s/.test(ch)) {
+        break;
+      }
+      if (ch === '"' || ch === "'") {
+        inQuote = ch;
+      }
+      current += ch;
+      i += 1;
+    }
+    if (current.length > 0) {
+      tokens.push(current);
+    }
+  }
+  return tokens;
+}
+
+function classifyCandidate(
+  rawAttrs: string,
+): { kind: "attrs" } | { kind: "typo"; suggestion: string } | { kind: "literal" } {
+  if (rawAttrs.length === 0) {
+    return { kind: "literal" };
+  }
+  const tokens = tokenizeAttrCandidate(rawAttrs);
+  if (tokens.length === 0) {
+    return { kind: "literal" };
+  }
+
+  let hasKnownAttr = false;
+  const typoSuggestions: string[] = [];
+
+  for (const token of tokens) {
+    const eqIdx = token.indexOf("=");
+    if (eqIdx > 0) {
+      const key = token.slice(0, eqIdx);
+      if (KNOWN_ATTR_KEYS.has(key)) {
+        hasKnownAttr = true;
+      } else {
+        const closest = findClosestKeyword(key, KNOWN_ATTR_KEYS);
+        if (closest) {
+          typoSuggestions.push(`'${key}' -> '${closest}'`);
+        }
+      }
+      continue;
+    }
+    if (KNOWN_CLASS_TOKEN_RE.test(token) || KNOWN_ATTR_FLAGS.has(token)) {
+      hasKnownAttr = true;
+      continue;
+    }
+    const closestFlag = findClosestKeyword(token, KNOWN_ATTR_FLAGS);
+    if (closestFlag) {
+      typoSuggestions.push(`'${token}' -> '${closestFlag}'`);
+    }
+  }
+
+  if (typoSuggestions.length > 0) {
+    return {
+      kind: "typo",
+      suggestion: `Did you mean ${typoSuggestions.join(", ")}?`,
+    };
+  }
+  if (hasKnownAttr) {
+    return { kind: "attrs" };
+  }
+  return { kind: "literal" };
+}
+
 /**
- * Strip a trailing `{...}` attribute block from a line, ignoring inline code spans
- * and unmatched braces.
+ * Strip a trailing `{...}` attribute block from a line only when it contains valid
+ * Negar attributes (`.class`, known keys/flags). Ignores inline code spans, math
+ * formulas (`$...$` / `$$...$$`), and literal braces like `{1, 2, 3}`.
+ * Returns `warningSuggestion` when braces look like misspelled attributes.
  */
 export function stripTrailingAttrs(input: string): StripAttrsResult {
   const trimmedEnd = input.trimEnd();
@@ -40,8 +191,8 @@ export function stripTrailingAttrs(input: string): StripAttrsResult {
     return { text: input, rawAttrs: null, startColumnOffset: 0 };
   }
 
-  // Scan forward to track inline code spans (`...`) and find top-level `{` candidates.
   let inCodeTicks = 0;
+  let inMathDollars = 0;
   let inQuote: '"' | "'" | null = null;
   let lastOpenIndex = -1;
   let escaped = false;
@@ -65,12 +216,38 @@ export function stripTrailingAttrs(input: string): StripAttrsResult {
       }
       continue;
     }
+    if (inMathDollars > 0) {
+      if (ch === "\\") {
+        escaped = true;
+        continue;
+      }
+      if (ch === "$") {
+        let count = 1;
+        while (trimmedEnd[i + count] === "$") {
+          count += 1;
+        }
+        if (count === inMathDollars) {
+          inMathDollars = 0;
+        }
+        i += count - 1;
+      }
+      continue;
+    }
     if (ch === "`") {
       let count = 1;
       while (trimmedEnd[i + count] === "`") {
         count += 1;
       }
       inCodeTicks = count;
+      i += count - 1;
+      continue;
+    }
+    if (ch === "$") {
+      let count = 1;
+      while (trimmedEnd[i + count] === "$") {
+        count += 1;
+      }
+      inMathDollars = count;
       i += count - 1;
       continue;
     }
@@ -86,6 +263,10 @@ export function stripTrailingAttrs(input: string): StripAttrsResult {
       inQuote = ch;
       continue;
     }
+    if (ch === "\\") {
+      escaped = true;
+      continue;
+    }
     if (ch === "{") {
       lastOpenIndex = i;
     } else if (ch === "}") {
@@ -93,15 +274,27 @@ export function stripTrailingAttrs(input: string): StripAttrsResult {
     }
   }
 
-  if (lastOpenIndex === -1 || inCodeTicks > 0 || inQuote !== null) {
+  if (lastOpenIndex === -1 || inCodeTicks > 0 || inMathDollars > 0 || inQuote !== null) {
+    return { text: input, rawAttrs: null, startColumnOffset: 0 };
+  }
+
+  const before = trimmedEnd.slice(0, lastOpenIndex);
+  if (before.length > 0 && !/\s$/.test(before)) {
     return { text: input, rawAttrs: null, startColumnOffset: 0 };
   }
 
   const rawAttrs = trimmedEnd.slice(lastOpenIndex + 1, -1).trim();
-  // Require a space before `{` unless the entire trimmed line is an attribute block.
-  const before = trimmedEnd.slice(0, lastOpenIndex);
-  if (before.length > 0 && !/\s$/.test(before)) {
+  const classification = classifyCandidate(rawAttrs);
+  if (classification.kind === "literal") {
     return { text: input, rawAttrs: null, startColumnOffset: 0 };
+  }
+  if (classification.kind === "typo") {
+    return {
+      text: input,
+      rawAttrs: null,
+      startColumnOffset: lastOpenIndex,
+      warningSuggestion: classification.suggestion,
+    };
   }
 
   return {
@@ -159,9 +352,13 @@ function parseLineRanges(raw: string): number[] | null {
   return [...result].sort((a, b) => a - b);
 }
 
+/**
+ * Motion-based preset mapping: suffix names the motion direction,
+ * and `from` stores the origin edge from which the element enters.
+ */
 function mapAnimationPreset(
   value: string,
-): { effect: AnimationEffect; direction?: AnimationDirection } | null {
+): { effect: AnimationEffect; from?: AnimationOrigin } | null {
   const normalized = value.trim().toLowerCase();
   switch (normalized) {
     case "appear":
@@ -169,22 +366,22 @@ function mapAnimationPreset(
     case "fade":
       return { effect: "fade" };
     case "fade-up":
-      return { effect: "fade", direction: "bottom" };
+      return { effect: "fade", from: "bottom" };
     case "fade-down":
-      return { effect: "fade", direction: "top" };
+      return { effect: "fade", from: "top" };
     case "fade-left":
-      return { effect: "fade", direction: "right" };
+      return { effect: "fade", from: "right" };
     case "fade-right":
-      return { effect: "fade", direction: "left" };
+      return { effect: "fade", from: "left" };
     case "fly":
     case "fly-up":
-      return { effect: "fly", direction: "bottom" };
+      return { effect: "fly", from: "bottom" };
     case "fly-down":
-      return { effect: "fly", direction: "top" };
+      return { effect: "fly", from: "top" };
     case "fly-left":
-      return { effect: "fly", direction: "right" };
+      return { effect: "fly", from: "right" };
     case "fly-right":
-      return { effect: "fly", direction: "left" };
+      return { effect: "fly", from: "left" };
     default:
       return null;
   }
@@ -210,7 +407,6 @@ export function parseAttrs(
       break;
     }
 
-    // Read key/token until whitespace or '='.
     let token = "";
     while (i < len && !/[\s=]/.test(rawAttrs[i] ?? "")) {
       token += rawAttrs[i];
@@ -447,8 +643,8 @@ export function parseAttrs(
         delayMs,
         durationMs,
       };
-      if (preset.direction !== undefined) {
-        animation.direction = preset.direction;
+      if (preset.from !== undefined) {
+        animation.from = preset.from;
       }
     }
   }

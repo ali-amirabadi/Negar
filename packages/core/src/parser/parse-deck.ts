@@ -212,6 +212,18 @@ function stripAttrsFromSpans(
     return { spans, attrs: null };
   }
   const stripped = stripTrailingAttrs(last.text);
+  if (stripped.warningSuggestion !== undefined) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-PARSE-005",
+        "warning",
+        `Braces look like a misspelled attribute block on line ${location.line}.`,
+        location,
+        stripped.warningSuggestion,
+      ),
+    );
+    return { spans, attrs: null };
+  }
   if (stripped.rawAttrs === null) {
     return { spans, attrs: null };
   }
@@ -222,6 +234,27 @@ function stripAttrsFromSpans(
     updated.push(last.style ? { text: stripped.text, style: last.style } : { text: stripped.text });
   }
   return { spans: updated, attrs };
+}
+
+function sortDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
+  return [...diagnostics].sort((a, b) => {
+    const fileA = a.location.file ?? "";
+    const fileB = b.location.file ?? "";
+    if (fileA !== fileB) {
+      return fileA.localeCompare(fileB);
+    }
+    if (a.location.line !== b.location.line) {
+      return a.location.line - b.location.line;
+    }
+    if (a.location.column !== b.location.column) {
+      return a.location.column - b.location.column;
+    }
+    const codeCmp = a.code.localeCompare(b.code);
+    if (codeCmp !== 0) {
+      return codeCmp;
+    }
+    return a.message.localeCompare(b.message);
+  });
 }
 
 function parseTableAlign(
@@ -325,7 +358,7 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
         trigger: spec.trigger,
         delayMs: spec.delayMs,
         durationMs: spec.durationMs,
-        ...(spec.direction !== undefined ? { direction: spec.direction } : {}),
+        ...(spec.from !== undefined ? { from: spec.from } : {}),
         order: animations.length,
       });
     };
@@ -681,6 +714,6 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
   return {
     metadata: frontmatter.metadata,
     slides,
-    diagnostics,
+    diagnostics: sortDiagnostics(diagnostics),
   };
 }
