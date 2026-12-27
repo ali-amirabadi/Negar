@@ -4,8 +4,8 @@
 - Phase: **Phase 1 in progress** — owner approved P1-1..P1-11 with 3 mid-phase stops: after **P1-3** (parser output & errors), **P1-6** (first PPTX from real `.md`), and **P1-7** (animations).
 - Repository: `https://github.com/ali-amirabadi/Negar.git` (public, Git `sha1`, migrated from `Negar-old` with owner's GitHub noreply email).
 - Original Persian source docs (`Project-Description.md`, `BRAND.fa.md`) remain local-only in `.git/info/exclude` (never committed). `spikes/out/powerpoint-reference.pptx` remains local-only/gitignored (never commit raw).
-- Merged PRs on `develop`: PR #1–#13 (Step 0 governance + Phase 0 spikes, ADRs, SPEC update, validator hardening).
-- Current task: **P1-1** (`build/repo-monorepo-ci`) — pnpm workspace (`packages/*`, `spikes/` isolated), Turborepo `2.11.17`, TypeScript `7.1.2`, Biome `2.6.12`, Vitest `5.1.2` + V8 coverage, Changesets `3.2.0`, `scripts/check-licenses.ts` + tests (`94.3%` lines), CI + CodeQL + npm Dependabot, `docs/modules/monorepo.md`.
+- Merged PRs on `develop`: PR #1–#14 (Step 0 governance, Phase 0 spikes/ADRs, P1-1 monorepo/CI/CodeQL).
+- Current task: **P1-2** (`feat/core-ir-theme-schema`) — `@negar/core` (`0.0.0`, private, browser-safe) with `diagnostics.ts`, `theme.ts`, `ir.ts` (`zod@4.6.7`, MIT), unit tests (`100%` lines in `packages/core/src`), `docs/modules/core-ir.md`, changeset.
 - Environment: Windows, Git `2.56.0.windows.3`, `gh` at `C:\Program Files\GitHub CLI\gh.exe`, Node `v24.22.1`, pnpm `12.31.0` (`pnpm.cmd`), PowerPoint `16.0.20625.20254`, no LibreOffice. `Vazirmatn Medium` is installed locally; `JetBrains Mono` is **not** installed locally.
 
 ## Locked decisions & verified findings
@@ -22,7 +22,7 @@
 - Owner Phase 1 directives: 3 stops (P1-3, P1-6, P1-7); P1-6 writes explicit installed Windows code font + matching comment offset math until `JetBrains Mono` embedding is verified; test code+comment grouping with animations; migrate spike code cleanly with tests (no blind copy); include module doc + concise Persian explanation of key decisions per task.
 
 ## Next step
-- After P1-1 PR merges: start **P1-2** (`Deck IR` types and theme schema in `packages/core` and/or `packages/themes`). Remember intermediate stop after **P1-3**.
+- After P1-2 PR merges: implement **P1-3** (parser: frontmatter, slide splitting ignoring fences, `{attrs}`, `:::`/`+++`, safe `@include` with injected file resolver). **STOP after P1-3** and show owner sample parser output and errors!
 
 ## Unverified (needs owner check)
 - **Font embedding (`spike-font-embed.pptx`):** **unverified** on a clean machine without any local `Vazirmatn` installed (`Vazirmatn Medium` is installed here). Also optionally test embedding `JetBrains Mono` for code blocks.
@@ -36,6 +36,7 @@
 - Measure actual `hmtx` advance widths of OS fallback fonts before trusting monospace offset math.
 
 ## Session log (newest first, keep short)
+- 2026-12-27: Completed P1-1 (PR #14 merged, CI + CodeQL green). Implemented P1-2 (`@negar/core` Deck IR v1, diagnostics, Zod v4 theme schema, 100% line coverage).
 - 2026-12-27: Started Phase 1 — implemented P1-1 monorepo, tooling, license checker, CI, CodeQL, and Dependabot (`build/repo-monorepo-ci`).
 - 2026-12-27: Closed Phase 0 — `spike-bidi-verified.pptx` opened with no Repair and all 4 slides correct. Finalized ADR-0001, wrote ADR-0002 with Windows fallback font drift table, updated `SPEC.md`, promoted control-only `<a:t>` check to error + unit test (PR #13). Font embedding marked unverified. Awaiting approval to enter Phase 1.
 - 2026-12-27: Ran Phase 0 spikes (PR #2–#12), inspected `powerpoint-reference.pptx` XML, verified Approach B & animations, added `fast-check` tests.
