@@ -145,4 +145,17 @@ unclosed`;
     expect("direction" in (first ?? {})).toBe(false);
     expect("direction" in (second ?? {})).toBe(false);
   });
+
+  it("preserves non-HTML generic type params like std::vector<int> while blocking HTML tags", () => {
+    const deck = parseDeck("ساختار std::vector<int> و <span>x</span> و <script>alert(1)</script>", {
+      file: "generics.md",
+    });
+    const el = deck.slides[0]?.elements[0];
+    expect(el?.kind).toBe("text");
+    if (el?.kind === "text") {
+      expect(el.paragraphs[0]?.spans.map((s) => s.text).join("")).toContain("std::vector<int>");
+    }
+    expect(deck.diagnostics.every((d) => d.code === "NEG-PARSE-008")).toBe(true);
+    expect(deck.diagnostics.length).toBeGreaterThanOrEqual(2);
+  });
 });

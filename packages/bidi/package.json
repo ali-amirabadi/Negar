@@ -1,0 +1,27 @@
+{
+  "name": "@negar/bidi",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser-safe Persian/BiDi run segmentation, direction detection, HTML directional isolates, digit conversion, and IR-only Persian normalization.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "clean": "node -e \"import('node:fs').then(f=>f.rmSync('dist',{recursive:true,force:true}))\""
+  },
+  "dependencies": {
+    "@negar/core": "workspace:*"
+  },
+  "devDependencies": {
+    "fast-check": "5.0.1"
+  }
+}

@@ -3,6 +3,7 @@ import {
   createDiagnostic,
   DEFAULT_LOCATION,
   DiagnosticSchema,
+  type SourceLocation,
   SourceLocationSchema,
 } from "./diagnostics.ts";
 import { AspectRatioSchema, HexColorSchema, ThemeSchema, type ValidationResult } from "./theme.ts";
@@ -130,6 +131,25 @@ export const TextElementSchema = z.strictObject({
 });
 export type TextElement = z.infer<typeof TextElementSchema>;
 
+export interface ListItem {
+  id: string;
+  paragraph: Paragraph;
+  children?: ListElement[];
+  animation?: ElementAnimationSpec;
+  location: SourceLocation;
+}
+
+export interface ListElement {
+  id: string;
+  kind: "list";
+  ordered: boolean;
+  start?: number;
+  items: ListItem[];
+  dir: Direction;
+  animation?: ElementAnimationSpec;
+  location: SourceLocation;
+}
+
 export const ListItemSchema = z.strictObject({
   id: z.string().min(1),
   paragraph: ParagraphSchema,
@@ -139,7 +159,6 @@ export const ListItemSchema = z.strictObject({
   animation: z.exactOptional(ElementAnimationSpecSchema),
   location: SourceLocationSchema,
 });
-export type ListItem = z.infer<typeof ListItemSchema>;
 
 export const ListElementSchema = z.strictObject({
   id: z.string().min(1),
@@ -153,7 +172,6 @@ export const ListElementSchema = z.strictObject({
   animation: z.exactOptional(ElementAnimationSpecSchema),
   location: SourceLocationSchema,
 });
-export type ListElement = z.infer<typeof ListElementSchema>;
 
 export const CodeTokenSchema = z.strictObject({
   text: z.string(),
