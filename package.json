@@ -1,0 +1,31 @@
+{
+  "name": "negar",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.31.0",
+  "engines": {
+    "node": ">=24.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "typecheck": "tsc --noEmit && turbo run typecheck",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write .",
+    "test": "vitest run --passWithNoTests",
+    "test:coverage": "vitest run --coverage --passWithNoTests",
+    "check:licenses": "node scripts/check-licenses.ts",
+    "changeset": "changeset",
+    "version-packages": "changeset version"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@changesets/cli": "3.2.0",
+    "@types/node": "24.19.5",
+    "@vitest/coverage-v8": "5.1.2",
+    "turbo": "2.11.17",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}
