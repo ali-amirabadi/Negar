@@ -82,6 +82,174 @@ function parseMarkdownChunk(chunk: readonly SourceLine[]): Root {
   return mdProcessor.parse(joined) as Root;
 }
 
+const KNOWN_HTML_TAGS = new Set([
+  "a",
+  "abbr",
+  "address",
+  "area",
+  "article",
+  "aside",
+  "audio",
+  "b",
+  "base",
+  "bdi",
+  "bdo",
+  "blockquote",
+  "body",
+  "br",
+  "button",
+  "canvas",
+  "caption",
+  "cite",
+  "code",
+  "col",
+  "colgroup",
+  "data",
+  "datalist",
+  "dd",
+  "del",
+  "details",
+  "dfn",
+  "dialog",
+  "div",
+  "dl",
+  "dt",
+  "em",
+  "embed",
+  "fieldset",
+  "figcaption",
+  "figure",
+  "footer",
+  "form",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "head",
+  "header",
+  "hgroup",
+  "hr",
+  "html",
+  "i",
+  "iframe",
+  "img",
+  "input",
+  "ins",
+  "kbd",
+  "label",
+  "legend",
+  "li",
+  "link",
+  "main",
+  "map",
+  "mark",
+  "math",
+  "menu",
+  "meta",
+  "meter",
+  "nav",
+  "noscript",
+  "object",
+  "ol",
+  "optgroup",
+  "option",
+  "output",
+  "p",
+  "param",
+  "picture",
+  "pre",
+  "progress",
+  "q",
+  "rp",
+  "rt",
+  "ruby",
+  "s",
+  "samp",
+  "script",
+  "search",
+  "section",
+  "select",
+  "slot",
+  "small",
+  "source",
+  "span",
+  "strong",
+  "style",
+  "sub",
+  "summary",
+  "sup",
+  "svg",
+  "table",
+  "tbody",
+  "td",
+  "template",
+  "textarea",
+  "tfoot",
+  "th",
+  "thead",
+  "time",
+  "title",
+  "tr",
+  "track",
+  "u",
+  "ul",
+  "var",
+  "video",
+  "wbr",
+]);
+
+/**
+ * Treat non-HTML angle-bracket type parameters (e.g. `<int>`, `<T>`, `<K, V>`) as plain literal
+ * text instead of dropping them as inline raw HTML. Known HTML tags (`<span>`, `<script>`, ...)
+ * remain blocked with `NEG-PARSE-008`. Linear O(n) scan to avoid regex backtracking.
+ */
+function isGenericTypeParamToken(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (trimmed.length < 3 || !trimmed.startsWith("<") || !trimmed.endsWith(">")) {
+    return false;
+  }
+  const inner = trimmed.slice(1, -1);
+  if (inner.includes("=") || inner.includes("/")) {
+    return false;
+  }
+  // Read leading identifier (`int`, `T`, `String`, etc.).
+  const first = inner[0];
+  if (first === undefined || !/[A-Za-z_]/.test(first)) {
+    return false;
+  }
+  let i = 1;
+  while (i < inner.length && /[A-Za-z0-9_]/.test(inner[i] ?? "")) {
+    i += 1;
+  }
+  const tagName = inner.slice(0, i).toLowerCase();
+  if (KNOWN_HTML_TAGS.has(tagName)) {
+    return false;
+  }
+  // Allow only type-parameter characters in the remainder (`<K, V>`, `<List<T>>`, etc.).
+  for (let k = i; k < inner.length; k += 1) {
+    const ch = inner[k];
+    if (ch === undefined || !/[A-Za-z0-9_.,:\s?*<>]/.test(ch)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function mergeAdjacentPlainSpans(spans: TextSpan[]): TextSpan[] {
+  const merged: TextSpan[] = [];
+  for (const span of spans) {
+    const prev = merged[merged.length - 1];
+    if (prev && !prev.style && !span.style) {
+      prev.text += span.text;
+    } else {
+      merged.push({ ...span });
+    }
+  }
+  return merged;
+}
+
 function mergeStyle(base: InlineStyle | undefined, extra: InlineStyle): InlineStyle {
   return { ...(base ?? {}), ...extra };
 }
@@ -176,15 +344,19 @@ function convertPhrasing(
         break;
       }
       case "html": {
-        diagnostics.push(
-          createDiagnostic(
-            "NEG-PARSE-008",
-            "warning",
-            "Inline raw HTML is ignored for security.",
-            mapMdastLocation(chunk, node.position, fallbackFile),
-            "Replace inline HTML with standard Markdown formatting.",
-          ),
-        );
+        if (isGenericTypeParamToken(node.value)) {
+          spans.push(baseStyle ? { text: node.value, style: baseStyle } : { text: node.value });
+        } else {
+          diagnostics.push(
+            createDiagnostic(
+              "NEG-PARSE-008",
+              "warning",
+              "Inline raw HTML is ignored for security.",
+              mapMdastLocation(chunk, node.position, fallbackFile),
+              "Replace inline HTML with standard Markdown formatting.",
+            ),
+          );
+        }
         break;
       }
       case "image": {
@@ -198,7 +370,7 @@ function convertPhrasing(
         break;
     }
   }
-  return spans;
+  return mergeAdjacentPlainSpans(spans);
 }
 
 function stripAttrsFromSpans(
