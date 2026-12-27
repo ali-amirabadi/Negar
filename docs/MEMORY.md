@@ -1,11 +1,11 @@
 # Project Memory
 
 ## Current state
-- Phase: **Releasing `v0.1.0`** (`release/0.1.0` -> `main`, tag `v0.1.0`, GitHub Release, merge back to `develop`). **Owner confirmed real course presentation worked in PPTX (both `negar-light` and `negar-dark`) and offline HTML.** No npm or Marketplace publish in `v0.1.0`.
+- Phase: **Phase 1 released (`v0.1.0` on `main` `14fe7f4`, synced back to `develop` `4b3f46d`)**. Owner confirmed real course presentation worked in PPTX (both `negar-light` and `negar-dark`) and offline HTML. **No npm or Marketplace publish.**
 - Repository: `https://github.com/ali-amirabadi/Negar.git` (public, Git `sha1`, migrated from `Negar-old` with owner's GitHub noreply email).
 - Original Persian source docs (`Project-Description.md`, `BRAND.fa.md`) remain local-only in `.git/info/exclude` (never committed). `spikes/out/powerpoint-reference.pptx` remains local-only/gitignored (never commit raw).
-- Merged PRs on `develop`: PR #1–#26 (Step 0, Phase 0 spikes/ADRs, P1-1..P1-11, Stop #1 parser fixes, ≥85% CI coverage gate on `core`/`bidi`).
-- Current task: `release/0.1.0` — versioned all 6 workspace packages to `0.1.0` via Changesets, updated `CHANGELOG.md`/`README.md`/CLI dynamic version, enabled macOS CI on release/`main` PRs.
+- Merged PRs: PR #1–#27 (`v0.1.0` released via annotated tag `v0.1.0` and GitHub Release; `main` synced back to `develop`).
+- Current task: restoring `macos-latest` CI label on `develop` (`ci/restore-macos-latest`); awaiting owner approval on **Phase 2 plan**.
 - Environment: Windows, Git `2.56.0.windows.3`, `gh` at `C:\Program Files\GitHub CLI\gh.exe`, Node `v24.22.1`, pnpm `12.31.0` (`pnpm.cmd`), PowerPoint `16.0.20625.20254`, no LibreOffice. `Vazirmatn Medium` is installed locally; `JetBrains Mono` is **not** installed locally.
 
 ## Locked decisions & verified findings
@@ -22,7 +22,7 @@
 - Owner Phase 1 directives: 3 stops (P1-3, P1-6, P1-7); P1-6 writes explicit installed Windows code font + matching comment offset math until `JetBrains Mono` embedding is verified; **P1-6 must handle & test Tab (`\t`) and Persian text inside string literals *before* an inline comment** (offset shift); **P1-7 must map `fade-up` (directional `fade-*`) to PowerPoint Float In (not plain Fade)**; IR `from` = entry origin, syntax suffix = motion direction; test code+comment grouping with animations; migrate spike code cleanly with tests; module doc + concise Persian decision notes per task.
 
 ## Next step
-- Merge `release/0.1.0` into `main` after all 3 OS CI matrices + CodeQL + E2E pass, tag `v0.1.0`, create GitHub Release, merge `main` back into `develop`, then present the **Phase 2 plan** and wait for owner approval.
+- Wait for owner approval on **Phase 2 plan** (pre-phase prerequisites: SVG brand assets from `Logo/` JPEGs + math-engine ADR comparing KaTeX vs MathJax SVG). Do not start Phase 2 implementation before approval.
 
 ## Unverified (needs owner check)
 - **Font embedding (`spike-font-embed.pptx`):** **unverified** on a clean machine without any local `Vazirmatn` installed (`Vazirmatn Medium` is installed here). Also optionally test embedding `JetBrains Mono` for code blocks.
@@ -36,6 +36,7 @@
 - Measure actual `hmtx` advance widths of OS fallback fonts before trusting monospace offset math.
 
 ## Session log (newest first, keep short)
+- 2026-12-27: Released `v0.1.0` (`PR #27` passed Linux/Windows/`macos-15-intel`/E2E/CodeQL, merged to `main`, tagged `v0.1.0`, published GitHub Release, synced `main` -> `develop`). Opened PR restoring `macos-latest` on `develop`.
 - 2026-12-27: Owner confirmed real course presentation in PPTX (both themes) and HTML; approved `v0.1.0` GitHub Release (no npm/Marketplace). Created `release/0.1.0` and bumped all packages to `0.1.0`.
 - 2026-12-27: Merged PR #26 (P1-11); verified fresh GitHub `develop` clone build (`mergesort-lecture.pptx` valid, offline HTML OK).
 - 2026-12-27: Merged PR #24 (P1-9 `@negar/themes` light/dark). Implemented P1-10 (`@negar/cli` with sandboxed `@include`/images, `lint --fix`, `new`, `watch`, Windows space+Persian path tests).
