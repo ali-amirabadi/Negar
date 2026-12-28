@@ -41,10 +41,13 @@ export function parseHexColor(hex: string): { rgb: string; alpha?: number } {
   return { rgb: clean.slice(0, 6).padEnd(6, "0") };
 }
 
-export function solidFillXml(hex: string): string {
+export function solidFillXml(hex: string, opacity?: number): string {
   const { rgb, alpha } = parseHexColor(hex);
-  if (alpha !== undefined && alpha < 100_000) {
-    return `<a:solidFill><a:srgbClr val="${rgb}"><a:alpha val="${alpha}"/></a:srgbClr></a:solidFill>`;
+  const clampedOpacity = opacity !== undefined ? Math.max(0, Math.min(1, opacity)) : undefined;
+  const effectiveAlpha =
+    clampedOpacity !== undefined ? Math.round(clampedOpacity * 100_000) : alpha;
+  if (effectiveAlpha !== undefined && effectiveAlpha < 100_000) {
+    return `<a:solidFill><a:srgbClr val="${rgb}"><a:alpha val="${effectiveAlpha}"/></a:srgbClr></a:solidFill>`;
   }
   return `<a:solidFill><a:srgbClr val="${rgb}"/></a:solidFill>`;
 }

@@ -27,7 +27,8 @@ const html = renderHtml(ir);
 ## Design Notes
 
 - **Completely offline:** inlines all CSS, runtime navigation script, JSON deck schedule/notes, and base64 `data:` image URIs (validated against `image/*` MIME types). Emits zero `<link>`, `<script src>`, or external `http(s)` asset requests.
-- **Slide chrome & progress bar (`P2-3`):** renders `header`, `footer` (expanding `{{title}}`/`{{author}}`/`{{date}}`/`{{slide}}`/`{{total}}` with `digits` policy and BiDi isolates), base64 PNG/SVG `logo`, and bottom progress bar (`right: 0` growing right-to-left on RTL slides, `left: 0` on LTR slides), honoring title-slide default hiding and per-slide overrides (`{chrome=false}`, `{no-chrome}`, `{header=false}`, etc.).
+- **Slide chrome & progress bar (`P2-3`):** renders `header`, `footer` (expanding `{{title}}`/`{{author}}`/`{{date}}`/`{{slide}}`/`{{total}}` with `digits` policy and BiDi isolates), base64 PNG/SVG `logo`, and bottom progress bar (`right: 0` growing right-to-left on RTL slides, `left: 0` on LTR slides), honoring title/`full-bleed` default hiding and per-slide overrides (`{chrome=false}`, `{no-chrome}`, `{header=false}`, `{chrome=true}`). When `slide.chrome.onDark` is set (`full-bleed`), chrome renders above the scrim in `#FAF7F2` / `#A78BFA`.
+- **Extra layouts & internal links (`P2-4`):** emits `id="slide-N"` on every `<section class="negar-slide">`, renders `ellipse` (`border-radius: 50%`), `fillOpacity` (`rgba(...)`), element-level `fontSizePt`/`color`/`anchor`/`bold`/`italic`, inline `span.style.color`, and clickable internal slide links (`<a class="negar-slide-link" href="#slide-N" data-goto-slide="N-1">`) intercepted in the offline runtime and preserved as internal anchor links in Chromium PDF export.
 - **ADR-0002 BiDi isolates:** unlike PPTX, HTML retains Unicode `LRI`/`RLI` + `PDI` isolates via `wrapHtmlIsolates` from `@negar/bidi` so mixed Persian/English prose, inline code, and Persian inline code comments render accurately.
 - **PPTX animation parity (`src/schedule.ts`):**
   - `click` begins a new click group at `delayMs`.
@@ -42,6 +43,7 @@ const html = renderHtml(ir);
 
 ## Limitations
 
+- **Static progress bar (`P2-3`):** `negar-progress-fill` widths are baked at compile time as `(i + 1) / totalSlides * 100%` (rebuilding updates them if slides change order).
 - Webfont files (`Vazirmatn`, `Sora`, `JetBrains Mono`) are not yet base64-embedded in Phase 1; the CSS falls back cleanly to locally installed system fonts while keeping zero network requests.
 - Phase 1 HTML renders Shiki token colors populated by `highlightDeckCode`; without calling `highlightDeckCode`, code lines fall back to the theme's foreground/comment colors.
 

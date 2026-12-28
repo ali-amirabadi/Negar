@@ -135,6 +135,28 @@ export async function buildDeck(
   }
 
   const assets = collectLocalImageAssets(parsed.slides, rootDir, diagnostics);
+  if (formats.includes("pptx")) {
+    const assetById = new Map(assets.map((a) => [a.id, a]));
+    for (const slide of parsed.slides) {
+      if (slide.layout !== "full-bleed") continue;
+      for (const el of slide.elements) {
+        if (el.kind === "image" && el.resolvedAssetId) {
+          const asset = assetById.get(el.resolvedAssetId);
+          if (asset?.mimeType === "image/svg+xml") {
+            diagnostics.push(
+              createDiagnostic(
+                "NEG-ASSET-002",
+                "warning",
+                `SVG full-bleed image '${asset.sourcePath}' renders in HTML/PDF/Preview, but PowerPoint requires a PNG/JPEG image for reliable display.`,
+                el.location,
+                "Supply a `.png` or `.jpg` background image for full-bleed slides.",
+              ),
+            );
+          }
+        }
+      }
+    }
+  }
   const logoAsset = collectLogoAsset(parsed.metadata.logo, rootDir, diagnostics, entryFile);
   if (logoAsset) {
     assets.push(logoAsset);

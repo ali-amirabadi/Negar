@@ -321,7 +321,7 @@ export function createHeuristicTextMeasurer(codeAdvanceRatioOverride?: number): 
 
       switch (element.kind) {
         case "heading": {
-          const sizePt = headingFontSizePt(element.level, theme);
+          const sizePt = element.fontSizePt ?? headingFontSizePt(element.level, theme);
           const fontKind: FontKind = element.paragraph.dir === "ltr" ? "latin" : "persian";
           const wrapped = estimateWrappedLines(
             paragraphText(element.paragraph),
@@ -338,7 +338,7 @@ export function createHeuristicTextMeasurer(codeAdvanceRatioOverride?: number): 
         }
         case "text": {
           const textEl = element as TextElement;
-          const sizePt = theme.typography.bodySizePt;
+          const sizePt = textEl.fontSizePt ?? theme.typography.bodySizePt;
           const lineH = (sizePt / PT_PER_INCH) * lineHeightFactor;
           let heightIn = 0;
           let widthIn = 0;

@@ -55,7 +55,20 @@ const ANIM_VALUES = [
   "fly-right",
 ];
 const DIR_VALUES = ["rtl", "ltr", "auto"];
-const LAYOUT_VALUES = ["title", "content", "two-column", "image", "table", "code", "blank"];
+const LAYOUT_VALUES = [
+  "title",
+  "content",
+  "two-column",
+  "image",
+  "table",
+  "code",
+  "comparison",
+  "full-bleed",
+  "quote",
+  "timeline",
+  "toc",
+  "blank",
+];
 const TRANSITION_VALUES = [
   "none",
   "fade",
@@ -430,6 +443,18 @@ export function getCompletions(
         kind: CompletionItemKind.Snippet,
         insertTextFormat: InsertTextFormat.Snippet,
         insertText: "::: columns 50/50\n$1\n+++\n$2\n:::",
+      },
+      {
+        label: "::: comparison",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText: "::: comparison\n### $1\n- $2\n+++\n### $3\n- $4\n:::",
+      },
+      {
+        label: "::: timeline",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText: "::: timeline\n- $1 | $2\n- $3 | $4\n:::",
       },
       {
         label: "::: notes",

@@ -1,11 +1,11 @@
 # Project Memory
 
 ## Current state
-- Phase: **Phase 2 (`P2-3` header, footer, logo, progress bar -> `negar-0.4.0.vsix`)** — `v0.1.0` released (`14fe7f4`), `P2-0`–`P2-2` (PR #30–#38), `P2-6` PDF, `P2-7` LSP, `P2-8` v0.3.0 merged and confirmed by owner.
+- Phase: **Phase 2 (`P2-4` extra layouts & TOC -> `negar-0.5.0.vsix`)** — `v0.1.0` released (`14fe7f4`), `P2-0`–`P2-3` (PR #30–#39), `P2-6` PDF, `P2-7` LSP, `P2-8` v0.3.0/v0.4.0 merged and confirmed by owner.
 - Repository: `https://github.com/ali-amirabadi/Negar.git` (public, Git `sha1`, migrated from `Negar-old` with owner's GitHub noreply email).
 - Original Persian source docs (`Project-Description.md`, `BRAND.fa.md`) remain local-only in `.git/info/exclude` (never committed). `spikes/out/powerpoint-reference.pptx` remains local-only/gitignored (never commit raw).
-- Merged PRs: PR #1–#28, #30–#38 (`v0.1.0` released; `macos-latest` restored; `P2-0`, `P2-1`, `P2-2`, `P2-6`, `P2-7`, `P2-8` v0.3.0). Closed PR #29 (`@types/node` major `24` -> `26`); `.github/dependabot.yml` now ignores `@types/node` major updates and targets `develop`.
-- Current task: **`feat/p2-3-chrome-master-progress`** — Slide Master/Layout (`slideLayout2.xml`) header/footer/logo + native `<a:fld type="slidenum">`, RTL-aware progress bar, default title-slide hide + per-slide overrides, layout overflow reservation, sandboxed local PNG/SVG logo (`NEG-ASSET-002` on SVG PPTX), LSP completions, `negar-vscode` v0.4.0.
+- Merged PRs: PR #1–#28, #30–#39 (`v0.1.0` released; `macos-latest` restored; `P2-0`, `P2-1`, `P2-2`, `P2-3`, `P2-6`, `P2-7`, `P2-8`). Closed PR #29 (`@types/node` major `24` -> `26`); `.github/dependabot.yml` now ignores `@types/node` major updates and targets `develop`.
+- Current task: **`feat/p2-4-extra-layouts-toc`** — `comparison`, `full-bleed`, `quote`, `timeline`, `toc` with native editable shapes/text, RTL mirroring (`{dir=ltr}` flips), internal `#slide-N` TOC links (`<a:hlinkClick>` + HTML + PDF), safe local-only `full-bleed` image + 72% dark scrim + `onDark` chrome, P2-3 static progress-bar limitation documented, `negar-vscode` v0.5.0.
 - Environment: Windows, Git `2.56.0.windows.3`, `gh` at `C:\Program Files\GitHub CLI\gh.exe`, Node `v24.22.1`, pnpm `12.31.0` (`pnpm.cmd`), PowerPoint `16.0.20625.20254`, no LibreOffice. `Vazirmatn Medium` is installed locally; `JetBrains Mono` is **not** installed locally.
 
 ## Locked decisions & verified findings
@@ -23,9 +23,11 @@
 - Owner Phase 1 directives: 3 stops (P1-3, P1-6, P1-7); P1-6 writes explicit installed Windows code font + matching comment offset math until `JetBrains Mono` embedding is verified; **P1-6 must handle & test Tab (`\t`) and Persian text inside string literals *before* an inline comment** (offset shift); **P1-7 must map `fade-up` (directional `fade-*`) to PowerPoint Float In (not plain Fade)**; IR `from` = entry origin, syntax suffix = motion direction; test code+comment grouping with animations; migrate spike code cleanly with tests; module doc + concise Persian decision notes per task.
 
 ## Next step
-- **P2-3 stop:** deliver `examples/p2-3-chrome-sample.md`, `out/p2-3-chrome-sample.{pptx,html,pdf}`, and `out/negar-0.4.0.vsix`; wait for owner PowerPoint/VS Code approval before `P2-4` → `P2-5` → `P2-9`.
+- **P2-4 stop:** deliver `examples/p2-4-layouts-sample.md`, `out/p2-4-layouts-sample.{pptx,html,pdf}`, and `out/negar-0.5.0.vsix`; wait for owner PowerPoint/VS Code approval before `P2-5` → `P2-9`.
 
 ## Unverified (needs owner check)
+- **P2-3 static progress bar:** unlike `{{slide}}` (`<a:fld type="slidenum">`), `ProgressBarFill` is a static `<p:sp>` rectangle baked at compile time as `(i + 1) / totalSlides`; manually moving/adding/deleting slides in PowerPoint does not update it (rebuild from Markdown required). Documented in `docs/modules/pptx.md` and `docs/modules/html.md`.
+- **P2-4 visual check:** **unverified** in Windows PowerPoint (`comparison`, `full-bleed` `<a:srcRect>` + `<a:alpha>`, `quote`, `timeline` `<a:prstGeom prst="ellipse">`, `toc` `<a:hlinkClick>` slide jumps) until confirmed by owner.
 - **Font embedding (`spike-font-embed.pptx`):** **unverified** on a clean machine without any local `Vazirmatn` installed (`Vazirmatn Medium` is installed here). Also optionally test embedding `JetBrains Mono` for code blocks.
 - Owner configuring GitHub branch rulesets (`Required approvals: 0` on both `main` and `develop`; required checks: `Hygiene (ubuntu-latest)`, `Hygiene (windows-latest)`).
 - Owner non-blocking Phase 0 research: 20 real sample slides and 5 student/TA interviews.
@@ -37,6 +39,7 @@
 - Measure actual `hmtx` advance widths of OS fallback fonts before trusting monospace offset math.
 
 ## Session log (newest first, keep short)
+- 2026-12-28: Owner confirmed `P2-3` & `negar-0.4.0.vsix` worked (PR #39 `f9d8a70` merged). Verified and documented P2-3 static progress-bar limitation. Implemented `P2-4` (`feat/p2-4-extra-layouts-toc`, `negar-vscode` v0.5.0).
 - 2026-12-28: Owner confirmed `P2-2` & `negar-0.3.0.vsix` worked (PR #38 `57235bf` merged). Closed PR #29 and updated `.github/dependabot.yml` (ignore `@types/node` major, target `develop`). Implemented `P2-3` (`feat/p2-3-chrome-master-progress`, `negar-0.4.0.vsix`).
 - 2026-12-28: Owner confirmed `negar-0.2.0.vsix` worked (PR #37 `9ab8d06` merged). Left Dependabot PR #29 (`@types/node` major `24` -> `26`) open. Implemented `P2-2` (`feat/p2-2-typography-jalali-vars`, `negar-0.3.0.vsix`).
 - 2026-12-28: Owner confirmed table animations & PDF samples; requested 9 VS Code polish items (scaling, counter, submenu, logo icon, Export button, Shiki, cursor sync, standalone PDF, guide in `out/`). Implemented in `fix/p2-8-stop3-polish` (`negar-0.2.0.vsix`).

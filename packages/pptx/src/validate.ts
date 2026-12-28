@@ -338,6 +338,13 @@ export function validateOoxmlBuffer(zipBytes: Uint8Array, label: string): OoxmlV
             errors.push(`${sName}: a:blip r:embed="${rid}" missing in ${relsName}`);
           }
         }
+        if (t === "a:hlinkClick" && a["@_r:id"]) {
+          const rid = a["@_r:id"];
+          const rel = sRels?.get(rid);
+          if (!rel || (!rel.resolved && rel.target === "")) {
+            errors.push(`${sName}: a:hlinkClick r:id="${rid}" missing or dangling in ${relsName}`);
+          }
+        }
         if (t === "p:cTn") {
           stats.timingNodeCount += 1;
           const id = a["@_id"];

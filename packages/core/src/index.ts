@@ -90,6 +90,8 @@ export {
   TableElementSchema,
   type TextAlign,
   TextAlignSchema,
+  type TextAnchor,
+  TextAnchorSchema,
   type TextElement,
   TextElementSchema,
   type TextSpan,

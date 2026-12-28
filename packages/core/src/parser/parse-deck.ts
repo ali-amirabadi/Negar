@@ -50,7 +50,7 @@ import { parseDirectiveBlocks, splitSlides } from "./blocks.ts";
 import { buildCodeLines } from "./code-lines.ts";
 import { extractFrontmatter } from "./frontmatter.ts";
 import { expandIncludes } from "./include.ts";
-import { type IncludeResolver, sanitizeHref } from "./security.ts";
+import { type IncludeResolver, sanitizeHref, validateRelativePath } from "./security.ts";
 import {
   mapMdastLocation,
   normalizeNewlines,
@@ -899,15 +899,26 @@ function inferLayout(
   hasColumns: boolean,
   explicitLayout: SlideLayoutType | undefined,
   slideIndex: number,
+  directiveHint?: "comparison" | "timeline",
+  isPureBlockquote = false,
 ): SlideLayoutType {
   if (explicitLayout) {
     return explicitLayout;
+  }
+  if (directiveHint === "comparison") {
+    return "comparison";
+  }
+  if (directiveHint === "timeline") {
+    return "timeline";
   }
   if (hasColumns) {
     return "two-column";
   }
   if (elements.length === 0) {
     return "blank";
+  }
+  if (isPureBlockquote) {
+    return "quote";
   }
   const nonHeading = elements.filter((el) => el.kind !== "heading");
   const firstHeading = elements.find((el) => el.kind === "heading");
@@ -969,6 +980,9 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
     let explicitLayout: SlideLayoutType | undefined;
     let columnRatios: number[] | undefined;
     let slideChrome: Partial<SlideChrome> | undefined;
+    let directiveHint: "comparison" | "timeline" | undefined;
+    let blockquoteCount = 0;
+    let nonHeadingNonBlockquoteCount = 0;
 
     const recordAnimation = (targetId: string, spec: ElementAnimationSpec | undefined): void => {
       if (!spec) {
@@ -1375,7 +1389,8 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
             break;
           }
           case "blockquote": {
-            // Convert blockquote paragraphs into indented text elements for Phase 1.
+            // Convert blockquote paragraphs into text elements; track pure blockquote slides for `quote` layout.
+            blockquoteCount += 1;
             const inner = convertNodes(node.children, chunk);
             result.push(...inner);
             break;
@@ -1421,10 +1436,21 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
             .join("\n")
             .trim(),
         );
-      } else if (seg.kind === "markdown") {
+      } else if (seg.kind === "markdown" || seg.kind === "timeline") {
+        if (seg.kind === "timeline") {
+          directiveHint = "timeline";
+        }
         const tree = parseMarkdownChunk(seg.lines);
+        for (const child of tree.children) {
+          if (child.type !== "heading" && child.type !== "blockquote") {
+            nonHeadingNonBlockquoteCount += 1;
+          }
+        }
         elements.push(...convertNodes(tree.children, seg.lines));
-      } else if (seg.kind === "columns") {
+      } else if (seg.kind === "columns" || seg.kind === "comparison") {
+        if (seg.kind === "comparison") {
+          directiveHint = "comparison";
+        }
         columnRatios = seg.ratios;
         for (const colLines of seg.columns) {
           const tree = parseMarkdownChunk(colLines);
@@ -1435,12 +1461,45 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
       }
     }
 
+    const isPureBlockquote = blockquoteCount === 1 && nonHeadingNonBlockquoteCount === 0;
     const layout = inferLayout(
       elements,
       columnElements.length >= 2,
       explicitLayout,
       rawSlide.index,
+      directiveHint,
+      isPureBlockquote,
     );
+
+    // Security hardening: `full-bleed` accepts only safe local relative image files inside the deck root.
+    let finalElements = elements;
+    if (layout === "full-bleed") {
+      const kept: SlideElement[] = [];
+      let coverAssigned = false;
+      for (const el of elements) {
+        if (el.kind === "image" && !coverAssigned) {
+          const checked = validateRelativePath(el.src, el.location.file ?? entryFile);
+          if (!checked.ok) {
+            diagnostics.push(
+              createDiagnostic(
+                "NEG-ASSET-001",
+                "warning",
+                `Blocked unsafe full-bleed image '${el.src}': ${checked.reason}. Only local relative image files inside the deck root are allowed.`,
+                el.location,
+                "Store the background image inside the deck directory and reference it via a relative path such as `./assets/hero.png`.",
+              ),
+            );
+            continue;
+          }
+          coverAssigned = true;
+          kept.push({ ...el, fit: "cover" });
+          continue;
+        }
+        kept.push(el);
+      }
+      finalElements = kept;
+    }
+
     const notes = noteParts.filter((p) => p.length > 0).join("\n\n");
 
     const parsedSlide: ParsedSlide = {
@@ -1448,7 +1507,7 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
       index: rawSlide.index,
       layout,
       dir: slideDir,
-      elements,
+      elements: finalElements,
       animations,
       location: rawSlide.location,
       ...(slideTransition ? { transition: slideTransition } : {}),

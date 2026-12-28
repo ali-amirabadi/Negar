@@ -530,7 +530,7 @@ export function parseAttrs(
           "error",
           `Invalid layout attribute '${rawLayout}'.`,
           location,
-          "Use one of: title, content, two-column, image, table, code, blank.",
+          "Use one of: title, content, two-column, image, table, code, comparison, full-bleed, quote, timeline, toc, blank.",
         ),
       );
     } else {

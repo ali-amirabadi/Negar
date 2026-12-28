@@ -112,6 +112,9 @@ export const ParagraphSchema = z.strictObject({
 });
 export type Paragraph = z.infer<typeof ParagraphSchema>;
 
+export const TextAnchorSchema = z.enum(["t", "ctr", "b"]);
+export type TextAnchor = z.infer<typeof TextAnchorSchema>;
+
 export const HeadingElementSchema = z.strictObject({
   id: z.string().min(1),
   kind: z.literal("heading"),
@@ -124,6 +127,9 @@ export const HeadingElementSchema = z.strictObject({
     z.literal(6),
   ]),
   paragraph: ParagraphSchema,
+  fontSizePt: z.exactOptional(z.number().finite().positive()),
+  color: z.exactOptional(HexColorSchema),
+  anchor: z.exactOptional(TextAnchorSchema),
   animation: z.exactOptional(ElementAnimationSpecSchema),
   location: SourceLocationSchema,
 });
@@ -133,6 +139,11 @@ export const TextElementSchema = z.strictObject({
   id: z.string().min(1),
   kind: z.literal("text"),
   paragraphs: z.array(ParagraphSchema),
+  fontSizePt: z.exactOptional(z.number().finite().positive()),
+  color: z.exactOptional(HexColorSchema),
+  bold: z.exactOptional(z.boolean()),
+  italic: z.exactOptional(z.boolean()),
+  anchor: z.exactOptional(TextAnchorSchema),
   animation: z.exactOptional(ElementAnimationSpecSchema),
   location: SourceLocationSchema,
 });
@@ -256,8 +267,9 @@ export type TableElement = z.infer<typeof TableElementSchema>;
 export const ShapeElementSchema = z.strictObject({
   id: z.string().min(1),
   kind: z.literal("shape"),
-  shape: z.enum(["rect", "rounded-rect", "line", "divider"]),
+  shape: z.enum(["rect", "rounded-rect", "ellipse", "line", "divider"]),
   fill: z.exactOptional(HexColorSchema),
+  fillOpacity: z.exactOptional(z.number().finite().min(0).max(1)),
   stroke: z.exactOptional(HexColorSchema),
   strokeWidthPt: z.exactOptional(z.number().finite().nonnegative()),
   animation: z.exactOptional(ElementAnimationSpecSchema),
@@ -301,6 +313,11 @@ export const SlideLayoutTypeSchema = z.enum([
   "image",
   "table",
   "code",
+  "comparison",
+  "full-bleed",
+  "quote",
+  "timeline",
+  "toc",
   "blank",
 ]);
 export type SlideLayoutType = z.infer<typeof SlideLayoutTypeSchema>;
@@ -324,7 +341,19 @@ export const OverflowInfoSchema = z.strictObject({
 });
 export type OverflowInfo = z.infer<typeof OverflowInfoSchema>;
 
-export const LayoutZoneSchema = z.enum(["title", "subtitle", "body", "col-0", "col-1", "full"]);
+export const LayoutZoneSchema = z.enum([
+  "title",
+  "subtitle",
+  "body",
+  "col-0",
+  "col-1",
+  "full",
+  "background",
+  "quote",
+  "attribution",
+  "timeline",
+  "toc",
+]);
 export type LayoutZone = z.infer<typeof LayoutZoneSchema>;
 
 export const LayoutBoxSchema = z.strictObject({
@@ -349,6 +378,7 @@ export const SlideChromeSchema = z.strictObject({
   footer: z.boolean(),
   logo: z.boolean(),
   progress: z.boolean(),
+  onDark: z.exactOptional(z.boolean()),
 });
 export type SlideChrome = z.infer<typeof SlideChromeSchema>;
 
