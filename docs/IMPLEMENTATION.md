@@ -55,9 +55,10 @@ In order, one branch each:
 
 **Acceptance:** a real course presentation builds to both outputs; 30 slides in under 3 s; snapshot tests for IR and XML.
 
-## Phase 2: VS Code (v0.5)
+## Phase 2: VS Code (`v0.2.0` — formerly planned as `v0.5`; `negar-vscode` versioned separately at `0.6.0`)
 Pre-phase prerequisites: SVG brand assets (from `Logo/` JPEGs) and math-engine ADR.
-Scope: live preview, completion, diagnostics and quick fixes (`lsp`), PDF via Playwright, LaTeX math, header/footer/university logo, progress bar, table of contents, extra layouts (comparison, full-bleed image, quote, timeline), guillemet IR normalization (`<< >>` -> `«»`), university templates, Marketplace package. (Finalize npm/marketplace name before the first publish.)
+Scope: live preview, completion, diagnostics and quick fixes (`lsp`), PDF via Playwright, LaTeX math, header/footer/university logo, progress bar, table of contents, extra layouts (comparison, full-bleed image, quote, timeline), guillemet IR normalization (`<< >>` -> `«»`), university templates, Marketplace packaging readiness (actual Marketplace publish held until npm/marketplace name is finalized and owner approves).
+**Gate:** 10 real users — **not yet completed**.
 
 ## Phase 3: Technical content (v1.0)
 Plugin API, code steps and callouts, Magic Move, QR and CSV charts, BibTeX, Mermaid, two algorithms, `::: memory`, `only slide/handout`, custom themes, Agent Skill, docs site.

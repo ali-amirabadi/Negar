@@ -8,7 +8,7 @@
   "baseBranch": "develop",
   "updateInternalDependencies": "patch",
   "format": false,
-  "ignore": [],
+  "ignore": ["negar-vscode"],
   "privatePackages": {
     "version": true,
     "tag": false

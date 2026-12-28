@@ -1,6 +1,6 @@
 {
   "name": "@negar/bidi",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Browser-safe Persian/BiDi run segmentation, direction detection, HTML directional isolates, digit conversion, and IR-only Persian normalization.",

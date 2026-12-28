@@ -6,7 +6,8 @@
 
 **Persian-first Markdown presentation compiler: write plain text, ship editable slides.**
 
-> **Status:** Phase 2 complete on `develop` (latest GitHub release: `v0.1.0`; **not yet published to npm, VS Code Marketplace, or Open VSX**).
+> **Status:** `v0.2.0` release candidate (Phase 2 complete on `release/0.2.0`; latest published GitHub release: `v0.1.0`; **not yet published to npm, VS Code Marketplace, or Open VSX**).
+> Core/compiler packages are versioned at `0.2.0`; `negar-vscode` tracks its own independent preview version (`0.6.0`).
 > The name **Negar** is provisional; npm and marketplace availability will be finalized before the first publish.
 
 ## Why Negar?

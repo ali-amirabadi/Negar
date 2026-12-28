@@ -1,6 +1,6 @@
 {
   "name": "@negar/pptx",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Browser-safe direct OOXML PPTX writer, Shiki code highlighter, and structural validator for Negar (Approach B, ADR-0001/ADR-0002).",
