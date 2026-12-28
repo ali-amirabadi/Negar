@@ -21,6 +21,8 @@ updates:
     ignore:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # Keep @types/vscode pinned to engines.vscode (^1.95.0) to avoid newer API drift.
+      - dependency-name: "@types/vscode"
     groups:
       dev-dependencies:
         dependency-type: "development"
