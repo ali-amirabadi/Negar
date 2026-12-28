@@ -1,6 +1,6 @@
 # ADR-0004: Plugin API Strategy (Explicit Opt-In, IR-Only)
 
-- **Status:** Proposed (Stage 0)
+- **Status:** Accepted (2026-12-28)
 - **Date:** 2026-12-28
 - **Deciders:** Repository owner (`@ali-amirabadi`)
 
