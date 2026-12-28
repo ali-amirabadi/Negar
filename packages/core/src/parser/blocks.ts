@@ -26,6 +26,17 @@ export type SlideSegment =
       readonly location: SourceLocation;
     }
   | {
+      readonly kind: "comparison";
+      readonly ratios: number[];
+      readonly columns: SourceLine[][];
+      readonly location: SourceLocation;
+    }
+  | {
+      readonly kind: "timeline";
+      readonly lines: SourceLine[];
+      readonly location: SourceLocation;
+    }
+  | {
       readonly kind: "notes";
       readonly lines: SourceLine[];
       readonly location: SourceLocation;
@@ -409,7 +420,9 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
 
     if (name === "notes") {
       segments.push({ kind: "notes", lines: body, location: startLoc });
-    } else if (name === "columns") {
+    } else if (name === "timeline") {
+      segments.push({ kind: "timeline", lines: body, location: startLoc });
+    } else if (name === "columns" || name === "comparison") {
       const columns: SourceLine[][] = [];
       let colBuffer: SourceLine[] = [];
       let colFence: FenceState | null = null;
@@ -443,14 +456,14 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
           createDiagnostic(
             "NEG-PARSE-006",
             "error",
-            "A '::: columns' block must contain at least two columns separated by '+++'.",
+            `A '::: ${name}' block must contain at least two columns separated by '+++'.`,
             startLoc,
             "Separate columns with a line containing `+++`.",
           ),
         );
       }
       segments.push({
-        kind: "columns",
+        kind: name,
         ratios,
         columns,
         location: startLoc,
@@ -460,9 +473,9 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
         createDiagnostic(
           "NEG-PARSE-007",
           "warning",
-          `Directive '::: ${name}' is scheduled for a later phase and is skipped in Phase 1.`,
+          `Directive '::: ${name}' is scheduled for a later phase and is skipped in this version.`,
           startLoc,
-          `Remove '::: ${name}' for Phase 1 builds or replace it with supported Markdown content.`,
+          `Remove '::: ${name}' or replace it with supported Markdown content.`,
         ),
       );
     } else {
@@ -472,7 +485,7 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
           "warning",
           `Unknown directive '::: ${name}'.`,
           startLoc,
-          "Supported Phase 1 directives are `::: columns` and `::: notes`.",
+          "Supported directives are `::: columns`, `::: comparison`, `::: timeline`, and `::: notes`.",
         ),
       );
     }

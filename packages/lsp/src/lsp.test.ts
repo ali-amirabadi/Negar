@@ -67,6 +67,8 @@ $$
 
     const dirItems = getCompletions("::: ", { line: 0, character: 4 });
     expect(dirItems.map((i) => i.label)).toContain("::: columns 50/50");
+    expect(dirItems.map((i) => i.label)).toContain("::: comparison");
+    expect(dirItems.map((i) => i.label)).toContain("::: timeline");
     expect(dirItems.map((i) => i.label)).toContain("::: notes");
 
     const includeItems = getCompletions(
@@ -188,9 +190,15 @@ $$
     expect(getCompletions("x {", { line: 0, character: 3 }).map((i) => i.label)).toContain(
       "chrome",
     );
-    expect(getCompletions("x {layout=", { line: 0, character: 10 }).map((i) => i.label)).toContain(
-      "two-column",
+    const layoutItems = getCompletions("x {layout=", { line: 0, character: 10 }).map(
+      (i) => i.label,
     );
+    expect(layoutItems).toContain("two-column");
+    expect(layoutItems).toContain("comparison");
+    expect(layoutItems).toContain("full-bleed");
+    expect(layoutItems).toContain("quote");
+    expect(layoutItems).toContain("timeline");
+    expect(layoutItems).toContain("toc");
     expect(
       getCompletions("x {transition=", { line: 0, character: 14 }).map((i) => i.label),
     ).toContain("wipe-left");

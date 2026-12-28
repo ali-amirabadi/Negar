@@ -72,6 +72,7 @@ interface MediaEntry {
 interface SlideRenderContext {
   readonly theme: ThemeTokens;
   readonly slideDir: ResolvedDirection;
+  readonly totalSlides: number;
   readonly codeFont: string;
   readonly codeAdvanceRatio: number;
   readonly codePersianAdvanceRatio: number;
@@ -80,6 +81,7 @@ interface SlideRenderContext {
   readonly assetsByPath: Map<string, ResolvedAsset>;
   readonly mediaEntries: MediaEntry[];
   readonly slideRels: string[];
+  readonly slideLinkRelIds: Map<number, string>;
   readonly animatedTargets: Set<string>;
   readonly animationTargets: Map<string, ResolvedAnimationTarget>;
   readonly diagnostics: Diagnostic[];
@@ -88,6 +90,29 @@ interface SlideRenderContext {
   nextSlideRelId: number;
   allocShapeId(): number;
   allocSlideRelId(): string;
+}
+
+const SLIDE_HREF_RE = /^#slide-(\d+)$/;
+
+function ensureInternalSlideLinkRel(
+  href: string | undefined,
+  ctx: SlideRenderContext,
+): string | undefined {
+  if (!href) return undefined;
+  const match = SLIDE_HREF_RE.exec(href.trim());
+  if (!match) return undefined;
+  const targetNum = Number(match[1]);
+  if (!Number.isInteger(targetNum) || targetNum < 1 || targetNum > ctx.totalSlides) {
+    return undefined;
+  }
+  const existing = ctx.slideLinkRelIds.get(targetNum);
+  if (existing) return existing;
+  const rId = ctx.allocSlideRelId();
+  ctx.slideLinkRelIds.set(targetNum, rId);
+  ctx.slideRels.push(
+    `<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slide${targetNum}.xml"/>`,
+  );
+  return rId;
 }
 
 const MIME_TO_EXT = new Map<string, string>([
@@ -129,6 +154,7 @@ function buildTextRunXml(
     italic?: boolean;
     underline?: boolean;
     strike?: boolean;
+    hlinkRelId?: string;
   },
 ): string {
   const safeText = stripIsolates(text);
@@ -141,14 +167,19 @@ function buildTextRunXml(
   const u = opts.underline ? ' u="sng"' : "";
   const strike = opts.strike ? ' strike="sngStrike"' : "";
   const eaFont = opts.latinFont;
+  const hlinkXml = opts.hlinkRelId
+    ? `<a:hlinkClick r:id="${opts.hlinkRelId}" action="ppaction://hlinksldjump"/>`
+    : "";
 
   // Omit `altLang` to match native Windows PowerPoint XML (ADR-0002).
+  // Place `<a:hlinkClick>` after `<a:cs>` per ECMA-376 CT_TextCharacterProperties sequence order.
   return (
     `<a:r><a:rPr lang="${opts.lang}" sz="${sz}"${b}${i}${u}${strike} dirty="0">` +
     `${solidFillXml(opts.color)}` +
     `<a:latin typeface="${escapeXml(opts.latinFont)}"/>` +
     `<a:ea typeface="${escapeXml(eaFont)}"/>` +
     `<a:cs typeface="${escapeXml(opts.csFont)}"/>` +
+    `${hlinkXml}` +
     `</a:rPr><a:t>${escapeXml(safeText)}</a:t></a:r>`
   );
 }
@@ -245,6 +276,7 @@ function buildParagraphRunsXml(
 
     const runs = spanToRuns(span, dir);
     const isInlineCode = span.style?.code === true;
+    const hlinkRelId = ensureInternalSlideLinkRel(span.style?.href, ctx);
     const color = span.style?.color ?? (isInlineCode ? ctx.theme.colors.primary : opts.color);
     for (const run of runs) {
       const latin = isInlineCode ? ctx.codeFont : run.lang === "fa-IR" ? persianFont : latinFont;
@@ -257,8 +289,9 @@ function buildParagraphRunsXml(
         csFont: cs,
         bold: Boolean(opts.bold || span.style?.bold),
         italic: Boolean(opts.italic || span.style?.italic),
-        underline: Boolean(span.style?.underline || span.style?.href),
+        underline: Boolean(span.style?.underline || (span.style?.href && !hlinkRelId)),
         strike: Boolean(span.style?.strikethrough),
+        ...(hlinkRelId ? { hlinkRelId } : {}),
       });
       parts.push(runXml);
       fallbackParts.push(runXml);
@@ -275,9 +308,11 @@ function rectShapeXml(opts: {
   wIn: number;
   hIn: number;
   fill?: string;
+  fillOpacity?: number;
   borderColor?: string;
   borderWidthPt?: number;
   rounded?: boolean;
+  geom?: "rect" | "roundRect" | "ellipse";
   paragraphsXml: string;
   anchor?: "t" | "ctr" | "b";
   lInsIn?: number;
@@ -285,11 +320,10 @@ function rectShapeXml(opts: {
   tInsIn?: number;
   bInsIn?: number;
 }): string {
-  const geom = opts.rounded ? "roundRect" : "rect";
-  const avLst = opts.rounded
-    ? '<a:avLst><a:gd name="adj" fmla="val 6000"/></a:avLst>'
-    : "<a:avLst/>";
-  const fillXml = opts.fill ? solidFillXml(opts.fill) : "<a:noFill/>";
+  const geom = opts.geom ?? (opts.rounded ? "roundRect" : "rect");
+  const avLst =
+    geom === "roundRect" ? '<a:avLst><a:gd name="adj" fmla="val 6000"/></a:avLst>' : "<a:avLst/>";
+  const fillXml = opts.fill ? solidFillXml(opts.fill, opts.fillOpacity) : "<a:noFill/>";
   const lnXml = opts.borderColor
     ? `<a:ln w="${ptToEmu(opts.borderWidthPt ?? 1)}">${solidFillXml(opts.borderColor)}</a:ln>`
     : "<a:ln><a:noFill/></a:ln>";
@@ -316,14 +350,16 @@ function renderHeading(el: HeadingElement, box: LayoutBox, ctx: SlideRenderConte
   const dir = resolveParaDir(el.paragraph, ctx.slideDir);
   const algn = mapAlign(el.paragraph.align, dir);
   const sizePt =
-    el.level === 1
+    el.fontSizePt ??
+    (el.level === 1
       ? ctx.theme.typography.titleSizePt
       : el.level === 2
         ? ctx.theme.typography.headingSizePt
         : el.level === 3
           ? ctx.theme.typography.subtitleSizePt
-          : ctx.theme.typography.bodySizePt;
-  const color = el.level === 1 ? ctx.theme.colors.ink : ctx.theme.colors.ink;
+          : ctx.theme.typography.bodySizePt);
+  const color = el.color ?? ctx.theme.colors.ink;
+  const anchor = el.anchor ?? (el.level === 1 ? "ctr" : "t");
   const runsRes = buildParagraphRunsXml(el.paragraph, ctx, {
     sizePt,
     color,
@@ -343,7 +379,7 @@ function renderHeading(el: HeadingElement, box: LayoutBox, ctx: SlideRenderConte
     wIn: box.rect.w,
     hIn: box.rect.h,
     paragraphsXml: makePara(runsRes.xml),
-    anchor: el.level === 1 ? "ctr" : "t",
+    anchor,
   });
   if (!runsRes.hasMath) {
     return choiceXml;
@@ -356,7 +392,7 @@ function renderHeading(el: HeadingElement, box: LayoutBox, ctx: SlideRenderConte
     wIn: box.rect.w,
     hIn: box.rect.h,
     paragraphsXml: makePara(runsRes.fallbackXml),
-    anchor: el.level === 1 ? "ctr" : "t",
+    anchor,
   });
   return wrapAlternateContent(choiceXml, fallbackXml);
 }
@@ -364,7 +400,9 @@ function renderHeading(el: HeadingElement, box: LayoutBox, ctx: SlideRenderConte
 function renderText(el: TextElement, box: LayoutBox, ctx: SlideRenderContext): string {
   const id = ctx.allocShapeId();
   ctx.animationTargets.set(el.id, { spid: id, kind: "sp" });
-  const sizePt = ctx.theme.typography.bodySizePt;
+  const sizePt = el.fontSizePt ?? ctx.theme.typography.bodySizePt;
+  const color = el.color ?? ctx.theme.colors.ink;
+  const anchor = el.anchor ?? "t";
   const lnSpcPct = Math.round(ctx.theme.typography.lineHeight * 100_000);
 
   let anyMath = false;
@@ -377,7 +415,9 @@ function renderText(el: TextElement, box: LayoutBox, ctx: SlideRenderContext): s
     const endLang = dir === "rtl" ? "fa-IR" : "en-US";
     const runsRes = buildParagraphRunsXml(p, ctx, {
       sizePt,
-      color: ctx.theme.colors.ink,
+      color,
+      ...(el.bold ? { bold: true } : {}),
+      ...(el.italic ? { italic: true } : {}),
       location: el.location,
     });
     if (runsRes.hasMath) anyMath = true;
@@ -396,6 +436,7 @@ function renderText(el: TextElement, box: LayoutBox, ctx: SlideRenderContext): s
     yIn: box.rect.y,
     wIn: box.rect.w,
     hIn: box.rect.h,
+    anchor,
     paragraphsXml: choiceParas.join(""),
   });
   if (!anyMath) {
@@ -408,6 +449,7 @@ function renderText(el: TextElement, box: LayoutBox, ctx: SlideRenderContext): s
     yIn: box.rect.y,
     wIn: box.rect.w,
     hIn: box.rect.h,
+    anchor,
     paragraphsXml: fallbackParas.join(""),
   });
   return wrapAlternateContent(choiceXml, fallbackXml);
@@ -970,20 +1012,39 @@ function renderImage(el: ImageElement, box: LayoutBox, ctx: SlideRenderContext):
     `<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${fileName}"/>`,
   );
 
-  // Preserve aspect ratio ("contain") inside box.rect.
   let drawW = box.rect.w;
   let drawH = box.rect.h;
-  if (asset.widthPx && asset.heightPx && asset.heightPx > 0) {
-    const srcRatio = asset.widthPx / asset.heightPx;
-    const boxRatio = box.rect.w / Math.max(0.01, box.rect.h);
-    if (srcRatio > boxRatio) {
-      drawH = box.rect.w / srcRatio;
-    } else {
-      drawW = box.rect.h * srcRatio;
+  let offsetX = box.rect.x;
+  let offsetY = box.rect.y;
+  let srcRectXml = "";
+
+  if (el.fit === "cover") {
+    // Center-crop with OOXML `<a:srcRect>` so full-bleed photos match CSS `object-fit: cover`.
+    if (asset.widthPx && asset.heightPx && asset.heightPx > 0) {
+      const srcRatio = asset.widthPx / asset.heightPx;
+      const boxRatio = box.rect.w / Math.max(0.01, box.rect.h);
+      if (srcRatio > boxRatio + 0.001) {
+        const crop = Math.round(((1 - boxRatio / srcRatio) / 2) * 100_000);
+        if (crop > 0) srcRectXml = `<a:srcRect l="${crop}" r="${crop}"/>`;
+      } else if (srcRatio < boxRatio - 0.001) {
+        const crop = Math.round(((1 - srcRatio / boxRatio) / 2) * 100_000);
+        if (crop > 0) srcRectXml = `<a:srcRect t="${crop}" b="${crop}"/>`;
+      }
     }
+  } else {
+    // Preserve aspect ratio ("contain") inside box.rect.
+    if (asset.widthPx && asset.heightPx && asset.heightPx > 0) {
+      const srcRatio = asset.widthPx / asset.heightPx;
+      const boxRatio = box.rect.w / Math.max(0.01, box.rect.h);
+      if (srcRatio > boxRatio) {
+        drawH = box.rect.w / srcRatio;
+      } else {
+        drawW = box.rect.h * srcRatio;
+      }
+    }
+    offsetX = box.rect.x + (box.rect.w - drawW) / 2;
+    offsetY = box.rect.y + (box.rect.h - drawH) / 2;
   }
-  const offsetX = box.rect.x + (box.rect.w - drawW) / 2;
-  const offsetY = box.rect.y + (box.rect.h - drawH) / 2;
 
   const id = ctx.allocShapeId();
   ctx.animationTargets.set(el.id, { spid: id, kind: "pic" });
@@ -991,7 +1052,7 @@ function renderImage(el: ImageElement, box: LayoutBox, ctx: SlideRenderContext):
     `<p:pic><p:nvPicPr>` +
     `<p:cNvPr id="${id}" name="${escapeXml(`Image_${el.id}`)}" descr="${escapeXml(el.alt)}"/>` +
     `<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>` +
-    `<p:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
+    `<p:blipFill><a:blip r:embed="${rId}"/>${srcRectXml}<a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
     `<p:spPr><a:xfrm><a:off x="${inToEmu(offsetX)}" y="${inToEmu(offsetY)}"/>` +
     `<a:ext cx="${inToEmu(drawW)}" cy="${inToEmu(drawH)}"/></a:xfrm>` +
     `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`
@@ -1010,9 +1071,12 @@ function renderShape(el: ShapeElement, box: LayoutBox, ctx: SlideRenderContext):
       wIn: box.rect.w,
       hIn: 0.03,
       fill: el.fill ?? ctx.theme.colors.border,
+      ...(el.fillOpacity !== undefined ? { fillOpacity: el.fillOpacity } : {}),
       paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
     });
   }
+  const geom =
+    el.shape === "ellipse" ? "ellipse" : el.shape === "rounded-rect" ? "roundRect" : "rect";
   return rectShapeXml({
     id,
     name: `Shape_${el.id}`,
@@ -1021,9 +1085,10 @@ function renderShape(el: ShapeElement, box: LayoutBox, ctx: SlideRenderContext):
     wIn: box.rect.w,
     hIn: box.rect.h,
     fill: el.fill ?? ctx.theme.colors.surface,
+    ...(el.fillOpacity !== undefined ? { fillOpacity: el.fillOpacity } : {}),
     ...(el.stroke ? { borderColor: el.stroke } : {}),
     ...(el.strokeWidthPt !== undefined ? { borderWidthPt: el.strokeWidthPt } : {}),
-    rounded: el.shape === "rounded-rect",
+    geom,
     paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
   });
 }
@@ -1155,6 +1220,9 @@ function buildChromeShapesXml(
   }
 
   const headerText = deck.metadata.header?.trim();
+  const chromeInk = chrome.onDark ? "#FAF7F2" : theme.colors.inkMuted;
+  const ruleColor = chrome.onDark ? "#FFFFFF" : theme.colors.border;
+  const ruleOpacity = chrome.onDark ? 0.28 : undefined;
   if (chrome.header && headerText) {
     const hX = isRtl ? marginLeftIn + logoGap : marginLeftIn;
     const hW = Math.max(1, widthIn - marginLeftIn - marginRightIn - logoGap);
@@ -1171,7 +1239,7 @@ function buildChromeShapesXml(
           headerText,
           deck,
           10,
-          theme.colors.inkMuted,
+          chromeInk,
           dir,
           isRtl ? "r" : "l",
           nextFieldId,
@@ -1191,7 +1259,8 @@ function buildChromeShapesXml(
         yIn: footerY - 0.04,
         wIn: Math.max(1, widthIn - marginLeftIn - marginRightIn),
         hIn: 0.012,
-        fill: theme.colors.border,
+        fill: ruleColor,
+        ...(ruleOpacity !== undefined ? { fillOpacity: ruleOpacity } : {}),
         paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
       }),
     );
@@ -1208,7 +1277,7 @@ function buildChromeShapesXml(
           footerText,
           deck,
           10,
-          theme.colors.inkMuted,
+          chromeInk,
           dir,
           isRtl ? "r" : "l",
           nextFieldId,
@@ -1220,6 +1289,28 @@ function buildChromeShapesXml(
   return shapes;
 }
 
+function renderBoxElement(box: LayoutBox, ctx: SlideRenderContext): string {
+  const el = box.element;
+  switch (el.kind) {
+    case "heading":
+      return renderHeading(el, box, ctx);
+    case "text":
+      return renderText(el, box, ctx);
+    case "list":
+      return renderList(el, box, ctx);
+    case "code":
+      return renderCode(el, box, ctx);
+    case "math":
+      return renderMathBlock(el, box, ctx);
+    case "table":
+      return renderTable(el, box, ctx);
+    case "image":
+      return renderImage(el, box, ctx);
+    case "shape":
+      return renderShape(el, box, ctx);
+  }
+}
+
 function buildSlideXml(
   slide: SlideIR,
   ctx: SlideRenderContext,
@@ -1227,49 +1318,38 @@ function buildSlideXml(
   extraShapes: readonly string[] = [],
   progressOverlayXml = "",
 ): string {
-  const shapes: string[] = [...extraShapes];
+  const accentBarXml = rectShapeXml({
+    id: ctx.allocShapeId(),
+    name: "AccentBar",
+    xIn: 0,
+    yIn: 0,
+    wIn: ctx.theme.slideSize.widthIn,
+    hIn: 0.09,
+    fill: accentBarHex,
+    paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
+  });
 
-  // Top accent bar matching Negar visual identity.
-  shapes.push(
-    rectShapeXml({
-      id: ctx.allocShapeId(),
-      name: "AccentBar",
-      xIn: 0,
-      yIn: 0,
-      wIn: ctx.theme.slideSize.widthIn,
-      hIn: 0.09,
-      fill: accentBarHex,
-      paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
-    }),
-  );
-
-  for (const box of slide.boxes) {
-    const el = box.element;
-    switch (el.kind) {
-      case "heading":
-        shapes.push(renderHeading(el, box, ctx));
-        break;
-      case "text":
-        shapes.push(renderText(el, box, ctx));
-        break;
-      case "list":
-        shapes.push(renderList(el, box, ctx));
-        break;
-      case "code":
-        shapes.push(renderCode(el, box, ctx));
-        break;
-      case "math":
-        shapes.push(renderMathBlock(el, box, ctx));
-        break;
-      case "table":
-        shapes.push(renderTable(el, box, ctx));
-        break;
-      case "image":
-        shapes.push(renderImage(el, box, ctx));
-        break;
-      case "shape":
-        shapes.push(renderShape(el, box, ctx));
-        break;
+  const shapes: string[] = [];
+  if (slide.layout === "full-bleed") {
+    // Keep full-bleed background/scrim behind AccentBar and any onDark chrome on top of the scrim.
+    const sorted = [...slide.boxes].sort((a, b) => a.zIndex - b.zIndex);
+    for (const box of sorted) {
+      if (box.zIndex < 5) {
+        shapes.push(renderBoxElement(box, ctx));
+      }
+    }
+    shapes.push(accentBarXml);
+    for (const box of sorted) {
+      if (box.zIndex >= 5) {
+        shapes.push(renderBoxElement(box, ctx));
+      }
+    }
+    shapes.push(...extraShapes);
+  } else {
+    shapes.push(...extraShapes);
+    shapes.push(accentBarXml);
+    for (const box of slide.boxes) {
+      shapes.push(renderBoxElement(box, ctx));
     }
   }
 
@@ -1333,7 +1413,7 @@ function buildThemeXml(theme: ThemeTokens): string {
     `<a:accent1><a:srgbClr val="${rgb(c.primary)}"/></a:accent1><a:accent2><a:srgbClr val="${rgb(c.secondary)}"/></a:accent2>` +
     `<a:accent3><a:srgbClr val="${rgb(c.accent)}"/></a:accent3><a:accent4><a:srgbClr val="${rgb(c.primary)}"/></a:accent4>` +
     `<a:accent5><a:srgbClr val="${rgb(c.secondary)}"/></a:accent5><a:accent6><a:srgbClr val="${rgb(c.accent)}"/></a:accent6>` +
-    `<a:hlink><a:srgbClr val="${rgb(c.primary)}"/></a:hlink><a:folHlink><a:srgbClr val="${rgb(c.secondary)}"/></a:folHlink>` +
+    `<a:hlink><a:srgbClr val="${rgb(theme.mode === "dark" ? "#A78BFA" : c.primary)}"/></a:hlink><a:folHlink><a:srgbClr val="${rgb(c.secondary)}"/></a:folHlink>` +
     `</a:clrScheme><a:fontScheme name="${escapeXml(theme.name)}">` +
     `<a:majorFont><a:latin typeface="${font}"/><a:ea typeface="${font}"/><a:cs typeface="${font}"/></a:majorFont>` +
     `<a:minorFont><a:latin typeface="${font}"/><a:ea typeface="${font}"/><a:cs typeface="${font}"/></a:minorFont>` +
@@ -1422,8 +1502,9 @@ export function renderPptxWithDiagnostics(
     nextFieldNum += 1;
     return id;
   };
-  const useContentLayoutFor = (chrome: SlideChrome | undefined): boolean => {
-    if (!deckHasChrome || !chrome) return false;
+  const useContentLayoutFor = (slide: SlideIR): boolean => {
+    const chrome = slide.chrome;
+    if (!deckHasChrome || !chrome || slide.layout === "full-bleed") return false;
     return (
       chrome.header === fullChrome.header &&
       chrome.footer === fullChrome.footer &&
@@ -1432,8 +1513,7 @@ export function renderPptxWithDiagnostics(
       (chrome.header || chrome.footer || chrome.logo || chrome.progress)
     );
   };
-  const needsContentLayout =
-    deckHasChrome && deck.slides.some((s) => useContentLayoutFor(s.chrome));
+  const needsContentLayout = deckHasChrome && deck.slides.some((s) => useContentLayoutFor(s));
 
   let nextNotesIdx = 1;
   const accentPalette = [theme.colors.primary, theme.colors.secondary, theme.colors.accent];
@@ -1452,7 +1532,7 @@ export function renderPptxWithDiagnostics(
       `<Override PartName="/ppt/slides/slide${slideNum}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`,
     );
 
-    const onContentLayout = useContentLayoutFor(slide.chrome);
+    const onContentLayout = useContentLayoutFor(slide);
     const layoutTarget = onContentLayout
       ? "../slideLayouts/slideLayout2.xml"
       : "../slideLayouts/slideLayout1.xml";
@@ -1460,6 +1540,7 @@ export function renderPptxWithDiagnostics(
     const ctx: SlideRenderContext = {
       theme,
       slideDir: slide.dir,
+      totalSlides: deck.slides.length,
       codeFont,
       codeAdvanceRatio,
       codePersianAdvanceRatio,
@@ -1470,6 +1551,7 @@ export function renderPptxWithDiagnostics(
       slideRels: [
         `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="${layoutTarget}"/>`,
       ],
+      slideLinkRelIds: new Map<number, string>(),
       animatedTargets: new Set(slide.animations.map((a) => a.targetId)),
       animationTargets: new Map<string, ResolvedAnimationTarget>(),
       diagnostics,
@@ -1531,7 +1613,8 @@ export function renderPptxWithDiagnostics(
             yIn: barY,
             wIn: theme.slideSize.widthIn,
             hIn: CHROME_PROGRESS_HEIGHT_IN,
-            fill: theme.colors.border,
+            fill: slide.chrome.onDark ? "#FFFFFF" : theme.colors.border,
+            ...(slide.chrome.onDark ? { fillOpacity: 0.25 } : {}),
             paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
           }),
         );
@@ -1543,7 +1626,7 @@ export function renderPptxWithDiagnostics(
         yIn: barY,
         wIn: barW,
         hIn: CHROME_PROGRESS_HEIGHT_IN,
-        fill: theme.colors.primary,
+        fill: slide.chrome.onDark ? "#A78BFA" : theme.colors.primary,
         paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
       });
     }

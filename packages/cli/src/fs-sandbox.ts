@@ -123,6 +123,56 @@ function collectImageElements(elements: readonly SlideElement[], out: ImageEleme
   }
 }
 
+function readJpegDimensions(bytes: Uint8Array): { widthPx: number; heightPx: number } | undefined {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
+    return undefined;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 2;
+  while (offset + 4 < bytes.length) {
+    if (bytes[offset] !== 0xff) {
+      offset += 1;
+      continue;
+    }
+    const marker = bytes[offset + 1];
+    if (marker === undefined || marker === 0xd9 || marker === 0xda) {
+      break;
+    }
+    if (marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) {
+      offset += 2;
+      continue;
+    }
+    const segLen = view.getUint16(offset + 2, false);
+    if (segLen < 2 || offset + 2 + segLen > bytes.length) {
+      break;
+    }
+    const isSof =
+      (marker >= 0xc0 && marker <= 0xc3) ||
+      (marker >= 0xc5 && marker <= 0xc7) ||
+      (marker >= 0xc9 && marker <= 0xcb) ||
+      (marker >= 0xcd && marker <= 0xcf);
+    if (isSof && segLen >= 7) {
+      const heightPx = view.getUint16(offset + 5, false);
+      const widthPx = view.getUint16(offset + 7, false);
+      if (widthPx > 0 && heightPx > 0) {
+        return { widthPx, heightPx };
+      }
+      return undefined;
+    }
+    offset += 2 + segLen;
+  }
+  return undefined;
+}
+
+function readImageDimensions(
+  bytes: Uint8Array,
+  mimeType: string,
+): { widthPx: number; heightPx: number } | undefined {
+  if (mimeType === "image/png") return readPngDimensions(bytes);
+  if (mimeType === "image/jpeg") return readJpegDimensions(bytes);
+  if (mimeType === "image/svg+xml") return readSvgDimensions(bytes);
+  return undefined;
+}
 function readSvgDimensions(bytes: Uint8Array): { widthPx: number; heightPx: number } | undefined {
   const text = Buffer.from(bytes.subarray(0, 4096)).toString("utf8");
   const viewBoxMatch = /viewBox\s*=\s*["']\s*[-\d.]+\s+[-\d.]+\s+([\d.]+)\s+([\d.]+)\s*["']/i.exec(
@@ -244,7 +294,7 @@ export function collectLogoAsset(
 
   const buf = readFileSync(realTarget);
   const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-  const dims = mimeType === "image/svg+xml" ? readSvgDimensions(bytes) : readPngDimensions(bytes);
+  const dims = readImageDimensions(bytes, mimeType);
   return {
     id: "deck-logo",
     sourcePath: trimmed,
@@ -264,16 +314,31 @@ export function collectLocalImageAssets(
   diagnostics: Diagnostic[],
 ): ResolvedAsset[] {
   const realRoot = realpathSync(resolve(rootDir));
-  const images: ImageElement[] = [];
+  const images: Array<{ img: ImageElement; isFullBleed: boolean }> = [];
   for (const slide of slides) {
-    collectImageElements(slide.elements, images);
+    const slideImgs: ImageElement[] = [];
+    collectImageElements(slide.elements, slideImgs);
+    for (const img of slideImgs) {
+      images.push({ img, isFullBleed: slide.layout === "full-bleed" });
+    }
   }
 
   const assetsByPath = new Map<string, ResolvedAsset>();
   let nextIdx = 1;
 
-  for (const img of images) {
+  for (const { img, isFullBleed } of images) {
     if (/^https?:\/\//i.test(img.src) || img.src.startsWith("data:")) {
+      if (isFullBleed) {
+        diagnostics.push(
+          createDiagnostic(
+            "NEG-ASSET-001",
+            "warning",
+            `Blocked external or inline full-bleed image '${img.src}'; only local relative files inside the deck root are allowed.`,
+            img.location,
+            "Save the background image inside the deck directory and reference it via a relative path like `./assets/hero.png`.",
+          ),
+        );
+      }
       continue;
     }
     const existing = assetsByPath.get(img.src);
@@ -355,7 +420,7 @@ export function collectLocalImageAssets(
 
     const buf = readFileSync(realTarget);
     const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-    const dims = readPngDimensions(bytes);
+    const dims = readImageDimensions(bytes, mimeType);
     const id = `asset-${nextIdx}`;
     nextIdx += 1;
 
