@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync, watch } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { listTemplates } from "@negar/themes";
 import { Command } from "commander";
 import {
   buildDeck,
@@ -167,19 +168,30 @@ program
     }
   });
 
+const templateIds = listTemplates()
+  .map((t) => t.id)
+  .join(", ");
+
 program
   .command("new")
-  .description("Scaffold a starter Persian Markdown deck")
+  .description("Scaffold a starter or Iranian academic Persian Markdown deck")
   .argument("[dir]", "Target directory", ".")
-  .option("--template <name>", "Template name (default, lecture)", "default")
-  .action((dir: string, opts: { template?: string }) => {
+  .option("--template <name>", `Template name (${templateIds})`, "default")
+  .option("--list", "List available templates without creating files")
+  .action((dir: string, opts: { template?: string; list?: boolean }) => {
+    if (opts.list) {
+      for (const tpl of listTemplates()) {
+        console.log(`${tpl.id}\t${tpl.nameFa} (${tpl.name}) — ${tpl.description}`);
+      }
+      return;
+    }
     const res = scaffoldNewDeck(dir, opts.template ?? "default");
     if (!res.ok) {
       console.error(res.error);
       process.exitCode = 1;
       return;
     }
-    console.log(`Created starter deck: ${res.path}`);
+    console.log(`Created ${res.templateId ?? "default"} deck: ${res.path}`);
   });
 
 await program.parseAsync(process.argv);

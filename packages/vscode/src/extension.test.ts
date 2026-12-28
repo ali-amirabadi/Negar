@@ -16,6 +16,10 @@ const executed: unknown[][] = [];
 const openedExternal: unknown[] = [];
 const postedMessages: unknown[] = [];
 let nextAction: string | undefined = "Reveal in Folder";
+let nextQuickPickId: string | undefined = "thesis-defense";
+let mockWorkspaceFolders: Array<{ uri: { fsPath: string } }> | undefined;
+let nextOpenDialogFolders: Array<{ fsPath: string }> | undefined;
+const shownDocs: string[] = [];
 
 interface MockDoc {
   languageId: string;
@@ -80,6 +84,13 @@ vi.mock("vscode", () => ({
       }
       return Promise.resolve(buttons[0]);
     },
+    showQuickPick: async (items: Array<{ templateId: string }>) =>
+      nextQuickPickId ? items.find((i) => i.templateId === nextQuickPickId) : undefined,
+    showOpenDialog: async () => nextOpenDialogFolders,
+    showTextDocument: async (doc: MockDoc) => {
+      shownDocs.push(doc.uri.fsPath);
+      return doc;
+    },
     createWebviewPanel: () => panel,
     onDidChangeTextEditorSelection: (fn: (ev: { textEditor: unknown }) => void) => {
       changeSelectionHandler = fn;
@@ -91,6 +102,9 @@ vi.mock("vscode", () => ({
     },
   },
   workspace: {
+    get workspaceFolders() {
+      return mockWorkspaceFolders;
+    },
     openTextDocument: async (uri: { fsPath: string; scheme: string; toString: () => string }) => {
       const existing = docsByPath.get(uri.fsPath);
       if (existing) return existing;
@@ -143,6 +157,10 @@ afterEach(() => {
   openedExternal.length = 0;
   postedMessages.length = 0;
   nextAction = "Reveal in Folder";
+  nextQuickPickId = "thesis-defense";
+  mockWorkspaceFolders = undefined;
+  nextOpenDialogFolders = undefined;
+  shownDocs.length = 0;
   activeEditor = undefined;
   panel.webview.html = "";
   while (tempDirs.length > 0) {
@@ -171,6 +189,7 @@ describe("vscode extension activation and commands", () => {
       "negar.exportHtml",
       "negar.exportPdf",
       "negar.lintFix",
+      "negar.newFromTemplate",
     ]) {
       expect(commands.has(id)).toBe(true);
     }
@@ -296,6 +315,25 @@ describe("vscode extension activation and commands", () => {
     expect(
       postedMessages.some((m) => (m as { type?: string; ok?: boolean }).type === "exportStatus"),
     ).toBe(true);
+
+    // P2-5: scaffold a thesis-defense deck via QuickPick (dialog fallback + overwrite error + cancel).
+    const tplDir = mkdtempSync(join(tmpdir(), "negar-vscode-tpl-"));
+    tempDirs.push(tplDir);
+    nextQuickPickId = undefined;
+    await commands.get("negar.newFromTemplate")?.();
+    expect(existsSync(join(tplDir, "slides.md"))).toBe(false);
+
+    nextQuickPickId = "thesis-defense";
+    nextOpenDialogFolders = [{ fsPath: tplDir }];
+    await commands.get("negar.newFromTemplate")?.();
+    expect(existsSync(join(tplDir, "slides.md"))).toBe(true);
+    expect(shownDocs).toContain(join(tplDir, "slides.md"));
+    expect(readFileSync(join(tplDir, "slides.md"), "utf8")).toContain("دفاع پایان‌نامه");
+
+    // Second invocation in same folder refuses to overwrite.
+    mockWorkspaceFolders = [{ uri: { fsPath: tplDir } }];
+    await commands.get("negar.newFromTemplate")?.();
+    expect(errMsgs.some((m) => m.includes("already exists"))).toBe(true);
 
     disposeHandler?.();
     await deactivate();
