@@ -92,6 +92,10 @@ describe("parseNumericCell", () => {
     expect(parseNumericCell("٤٢")).toBe(42);
     expect(parseNumericCell("−7.5")).toBe(-7.5);
     expect(parseNumericCell("1e3")).toBe(1000);
+    expect(parseNumericCell(".5")).toBe(0.5);
+    expect(parseNumericCell("1.2e-1")).toBe(0.12);
+    expect(parseNumericCell("1e")).toBeNull();
+    expect(parseNumericCell("1.2.3")).toBeNull();
     expect(parseNumericCell("")).toBeNull();
     expect(parseNumericCell("abc")).toBeNull();
   });

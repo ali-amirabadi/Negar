@@ -13,6 +13,38 @@ export interface CsvParseResult {
 const PERSIAN_DIGIT_BASE = 0x06f0;
 const ARABIC_INDIC_BASE = 0x0660;
 
+function isAsciiNumeric(value: string): boolean {
+  let i = 0;
+  const len = value.length;
+  const isDigit = (c: string | undefined): boolean => c !== undefined && c >= "0" && c <= "9";
+  if (i < len && (value[i] === "+" || value[i] === "-")) i += 1;
+  let intDigits = 0;
+  while (i < len && isDigit(value[i])) {
+    intDigits += 1;
+    i += 1;
+  }
+  let fracDigits = 0;
+  if (i < len && value[i] === ".") {
+    i += 1;
+    while (i < len && isDigit(value[i])) {
+      fracDigits += 1;
+      i += 1;
+    }
+  }
+  if (intDigits === 0 && fracDigits === 0) return false;
+  if (i < len && (value[i] === "e" || value[i] === "E")) {
+    i += 1;
+    if (i < len && (value[i] === "+" || value[i] === "-")) i += 1;
+    let expDigits = 0;
+    while (i < len && isDigit(value[i])) {
+      expDigits += 1;
+      i += 1;
+    }
+    if (expDigits === 0) return false;
+  }
+  return i === len;
+}
+
 /**
  * Convert Persian/Arabic-Indic digits and Arabic decimal/thousands separators
  * inside a numeric string into ASCII numeric form. Returns `null` if invalid.
@@ -38,7 +70,7 @@ export function parseNumericCell(raw: string): number | null {
       out += ch;
     }
   }
-  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(out)) {
+  if (!isAsciiNumeric(out)) {
     return null;
   }
   const num = Number(out);
