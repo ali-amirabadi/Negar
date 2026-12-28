@@ -655,7 +655,14 @@ function convertPhrasing(
 }
 
 type AttrFeature =
-  "animation" | "dir" | "layout" | "transition" | "highlight" | "code-steps" | "chrome";
+  | "animation"
+  | "dir"
+  | "layout"
+  | "transition"
+  | "highlight"
+  | "code-steps"
+  | "code-src"
+  | "chrome";
 type AttrContext =
   "heading" | "paragraph" | "image" | "list-item" | "code" | "math" | "table" | "slide";
 
@@ -673,7 +680,12 @@ const HEADING_SUPPORTED_ATTRS = new Set<AttrFeature>([
 const PARAGRAPH_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
 const LIST_ITEM_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
 const IMAGE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation"]);
-const CODE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "highlight", "code-steps"]);
+const CODE_SUPPORTED_ATTRS = new Set<AttrFeature>([
+  "animation",
+  "highlight",
+  "code-steps",
+  "code-src",
+]);
 const MATH_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation"]);
 const TABLE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
 const SLIDE_SUPPORTED_ATTRS = new Set<AttrFeature>(["dir", "layout", "transition", "chrome"]);
@@ -787,6 +799,15 @@ function warnUnsupportedAttrs(
     pushWarn(
       `Attributes 'steps' and 'callout' are only supported on fenced code blocks (not ${context}).`,
       "Move steps=/callout= to a fenced code block header.",
+    );
+  }
+  if (
+    (attrs.entries["src"] !== undefined || attrs.entries["lines"] !== undefined) &&
+    !supported.has("code-src")
+  ) {
+    pushWarn(
+      `Attributes 'src' and 'lines' are only supported on fenced code blocks (not ${context}).`,
+      "Move src=/lines= to a fenced code block header.",
     );
   }
   if (attrs.entries["highlight"] !== undefined && !supported.has("highlight")) {
@@ -1263,7 +1284,104 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
               loc,
               diagnostics,
             );
-            const normalizedCode = normalizeNewlines(cNode.value);
+            let normalizedCode = normalizeNewlines(cNode.value);
+            if (attrs?.src !== undefined) {
+              const rel = validateRelativePath(attrs.src, entryFile);
+              if (!rel.ok) {
+                diagnostics.push(
+                  createDiagnostic(
+                    "NEG-ASSET-001",
+                    "error",
+                    `Unsafe code source path '${attrs.src}': ${rel.reason}`,
+                    loc,
+                    "Use a relative path inside the deck root (no '..', drive letters, or absolute paths).",
+                  ),
+                );
+                normalizedCode = "";
+              } else if (!options.includeResolver) {
+                diagnostics.push(
+                  createDiagnostic(
+                    "NEG-CODE-001",
+                    "error",
+                    `Cannot read code source '${attrs.src}' without a sandboxed file resolver.`,
+                    loc,
+                    "Build via CLI, LSP, or VS Code preview inside a deck directory.",
+                  ),
+                );
+                normalizedCode = "";
+              } else {
+                const canonical = options.includeResolver.resolveCanonical(attrs.src, entryFile);
+                if (!canonical) {
+                  diagnostics.push(
+                    createDiagnostic(
+                      "NEG-ASSET-001",
+                      "error",
+                      `Code source '${attrs.src}' escapes the deck root (symlink or unsafe path blocked).`,
+                      loc,
+                      "Move the source file inside the deck root directory.",
+                    ),
+                  );
+                  normalizedCode = "";
+                } else {
+                  const loaded = options.includeResolver.readText(canonical);
+                  if (loaded === null) {
+                    diagnostics.push(
+                      createDiagnostic(
+                        "NEG-CODE-001",
+                        "error",
+                        `Code source file not found: '${attrs.src}'.`,
+                        loc,
+                        "Check the relative file path inside the deck root.",
+                      ),
+                    );
+                    normalizedCode = "";
+                  } else {
+                    if (normalizedCode.trim().length > 0) {
+                      diagnostics.push(
+                        createDiagnostic(
+                          "NEG-CODE-002",
+                          "warning",
+                          `Inline body of code block is ignored because src='${attrs.src}' is set.`,
+                          loc,
+                          "Leave the fenced code block empty when loading from src=.",
+                        ),
+                      );
+                    }
+                    const fileLines = normalizeNewlines(loaded).split("\n");
+                    if (attrs.lines) {
+                      if (attrs.lines.end > fileLines.length) {
+                        diagnostics.push(
+                          createDiagnostic(
+                            "NEG-CODE-001",
+                            "error",
+                            `Requested line range ${attrs.lines.start}-${attrs.lines.end} exceeds '${attrs.src}' length (${fileLines.length} lines).`,
+                            loc,
+                            `Keep lines= within 1-${fileLines.length}.`,
+                          ),
+                        );
+                        normalizedCode = "";
+                      } else {
+                        normalizedCode = fileLines
+                          .slice(attrs.lines.start - 1, attrs.lines.end)
+                          .join("\n");
+                      }
+                    } else {
+                      normalizedCode = fileLines.join("\n");
+                    }
+                  }
+                }
+              }
+            } else if (attrs?.lines !== undefined) {
+              diagnostics.push(
+                createDiagnostic(
+                  "NEG-CODE-001",
+                  "warning",
+                  "Attribute 'lines=' has no effect without 'src=' on a fenced code block.",
+                  loc,
+                  "Add src=./path/to/file or remove lines=.",
+                ),
+              );
+            }
             const language = cNode.lang ?? "";
             const id = makeId("code");
             const codeLines = buildCodeLines(normalizedCode, language);
