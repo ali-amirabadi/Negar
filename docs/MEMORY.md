@@ -1,11 +1,11 @@
 # Project Memory
 
 ## Current state
-- Phase: **Phase 2 release prep (`release/0.2.0` PR -> `main`, awaiting owner approval before merge/tag/release)** — core/compiler packages bumped to `0.2.0`; `negar-vscode` kept independent at `0.6.0` (ignored by Changesets); nothing published to npm or Marketplace.
+- Phase: **Phase 2 complete — `v0.2.0` released on GitHub (awaiting owner approval before Phase 3)** — core/compiler packages at `0.2.0`; `negar-vscode` independent at `0.6.0` (ignored by Changesets); nothing published to npm or Marketplace.
 - Repository: `https://github.com/ali-amirabadi/Negar.git` (public, Git `sha1`, migrated from `Negar-old` with owner's GitHub noreply email).
 - Original Persian source docs (`Project-Description.md`, `BRAND.fa.md`) remain local-only in `.git/info/exclude` (never committed). `spikes/out/powerpoint-reference.pptx` remains local-only/gitignored (never commit raw).
-- Merged PRs: PR #1–#28, #30–#41 (`v0.1.0` released; `macos-latest` restored; `P2-0`–`P2-8`). Closed PR #29 (`@types/node` major `24` -> `26`); `.github/dependabot.yml` now ignores `@types/node` major updates and targets `develop`.
-- Current task: **`release/0.2.0`** — Changesets versioned 7 packages to `0.2.0`, `negar-vscode` intentionally kept at `0.6.0` (`ignore: ["negar-vscode"]`), `CHANGELOG.md`/`README.md`/`SPEC.md`/`IMPLEMENTATION.md` aligned to `v0.2.0`, "10 real users" gate marked not completed, PR targeting `main` (runs `macos-latest` CI).
+- Merged PRs: PR #1–#28, #30–#43 (`v0.1.0` and `v0.2.0` released on GitHub; `P2-0`–`P2-9` complete; `macos-latest` restored on `develop`). Closed PR #29 (`@types/node` major `24` -> `26`); `.github/dependabot.yml` now ignores `@types/node` major updates and targets `develop`.
+- Current task: **Post-`v0.2.0` stop** — PR #43 merged (`a3dc137`), annotated tag `v0.2.0` pushed, GitHub Release published with audited `negar-0.6.0.vsix` + `.sha256` (`3fcadfdd1272b4b2e2946059414da35597b5831b87e4e877e4f4b09c3d388322`), `main` synced back into `develop`, `macos-latest` restored. Phase 3 **not** started.
 - Environment: Windows, Git `2.56.0.windows.3`, `gh` at `C:\Program Files\GitHub CLI\gh.exe`, Node `v24.22.1`, pnpm `12.31.0` (`pnpm.cmd`), PowerPoint `16.0.20625.20254`, no LibreOffice. `Vazirmatn Medium` is installed locally; `JetBrains Mono` is **not** installed locally.
 
 ## Locked decisions & verified findings
@@ -23,7 +23,7 @@
 - Owner Phase 1 directives: 3 stops (P1-3, P1-6, P1-7); P1-6 writes explicit installed Windows code font + matching comment offset math until `JetBrains Mono` embedding is verified; **P1-6 must handle & test Tab (`\t`) and Persian text inside string literals *before* an inline comment** (offset shift); **P1-7 must map `fade-up` (directional `fade-*`) to PowerPoint Float In (not plain Fade)**; IR `from` = entry origin, syntax suffix = motion direction; test code+comment grouping with animations; migrate spike code cleanly with tests; module doc + concise Persian decision notes per task.
 
 ## Next step
-- **Release `v0.2.0` stop:** wait for explicit owner approval after CI (including `macos-latest`) and CodeQL pass on the `release/0.2.0` -> `main` PR before merging, tagging `v0.2.0`, or creating the GitHub Release. No npm/Marketplace publish.
+- **Stop after `v0.2.0` release:** wait for explicit owner approval before starting Phase 3 (`v1.0`) or publishing anything to npm / VS Code Marketplace / Open VSX.
 
 ## Unverified (needs owner check)
 - **Phase 2 adoption gate (`SPEC.md`):** "10 real users" is **not yet completed** (unverified).
@@ -40,7 +40,8 @@
 - Measure actual `hmtx` advance widths of OS fallback fonts before trusting monospace offset math.
 
 ## Session log (newest first, keep short)
-- 2026-12-28: Prepared `release/0.2.0` from `develop` (`d8fc3c0`): bumped 7 packages to `0.2.0`, kept `negar-vscode` independent at `0.6.0`, updated `CHANGELOG.md`/`README.md`/`SPEC.md`/`IMPLEMENTATION.md` (Phase 2 -> `v0.2.0`, "10 real users" gate marked not completed), opened PR to `main` (runs `macos-latest`).
+- 2026-12-28: Owner confirmed `negar-0.6.0.vsix` worked and approved `v0.2.0` release. Merged PR #43 (`a3dc137`, all 9 checks green incl. `macos-15-intel` after `macos-latest` timed out twice), tagged `v0.2.0`, rebuilt & audited `negar-0.6.0.vsix` (`SENSITIVE_HITS: []`, SHA256 `3fcadfdd...322`), published GitHub Release `v0.2.0` with `.vsix` + `.sha256`, synced `main` -> `develop`, restored `macos-latest` on `develop`. Stopped before Phase 3.
+- 2026-12-28: Prepared `release/0.2.0` from `develop` (`d8fc3c0`): bumped 7 packages to `0.2.0`, kept `negar-vscode` independent at `0.6.0`, updated `CHANGELOG.md`/`README.md`/`SPEC.md`/`IMPLEMENTATION.md` (Phase 2 -> `v0.2.0`, "10 real users" gate marked not completed), opened PR #43 to `main` (runs `macos-latest`).
 - 2026-12-28: Owner confirmed `P2-5` & `negar-0.6.0.vsix` worked (PR #41 `d8ccb73` merged). Updated Persian install guide in `out/` to `0.6.0`. Completed `P2-9` (`chore/p2-9-docs-packaging-e2e`: READMEs, Marketplace metadata with `private: true`, HTML/PDF E2E for P2-4 `toc`/`full-bleed`/links, repacked `negar-0.6.0.vsix`).
 - 2026-12-28: Owner confirmed `P2-4` & `negar-0.5.0.vsix` worked (PR #40 `9e3d942` merged). Implemented `P2-5` (`feat/p2-5-academic-templates`, `negar-vscode` v0.6.0).
 - 2026-12-28: Owner confirmed `P2-3` & `negar-0.4.0.vsix` worked (PR #39 `f9d8a70` merged). Verified and documented P2-3 static progress-bar limitation. Implemented `P2-4` (`feat/p2-4-extra-layouts-toc`, `negar-vscode` v0.5.0).
