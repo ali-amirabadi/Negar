@@ -15,11 +15,16 @@
     "spike:bidi-algo": "node src/run-bidi-algo.ts",
     "spike:bidi-verified": "node src/run-bidi-verified.ts",
     "spike:math": "node src/run-math-compare.ts",
+    "spike:mermaid": "node src/run-mermaid-spike.ts",
     "test:bidi": "node src/test-bidi-segment.ts",
     "test:validator": "node src/test-validate-ooxml.ts",
     "validate": "node src/run-validate.ts"
   },
   "dependencies": {
+    "@mermaid-js/core": "13.0.0",
+    "@mermaid-js/diagram-flowchart": "13.0.0",
+    "@mermaid-js/diagram-sequence": "13.0.0",
+    "@mermaid-js/mermaid-base": "13.0.0",
     "fast-xml-parser": "5.12.2",
     "fflate": "0.8.4",
     "mathjax-full": "3.2.2",
