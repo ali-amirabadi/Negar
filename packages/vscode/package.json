@@ -8,9 +8,30 @@
   "private": true,
   "type": "module",
   "icon": "media/icon.png",
+  "homepage": "https://github.com/ali-amirabadi/Negar#readme",
+  "bugs": {
+    "url": "https://github.com/ali-amirabadi/Negar/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/ali-amirabadi/Negar.git"
+  },
+  "keywords": [
+    "persian",
+    "farsi",
+    "rtl",
+    "bidi",
+    "markdown",
+    "slides",
+    "presentation",
+    "pptx",
+    "powerpoint",
+    "latex",
+    "academic"
+  ],
+  "galleryBanner": {
+    "color": "#1E1B4B",
+    "theme": "dark"
   },
   "engines": {
     "vscode": "^1.95.0"

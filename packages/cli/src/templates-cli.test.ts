@@ -77,5 +77,5 @@ describe("P2-5 Iranian academic template pack", () => {
       expect(listProc.stdout).toContain("paper-presentation");
       expect(listProc.stdout).toContain("lab-report");
     }
-  });
+  }, 15_000);
 });

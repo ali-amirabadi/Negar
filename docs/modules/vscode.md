@@ -18,7 +18,8 @@ Provides the Negar VS Code extension with **live offline preview** (scaling, Per
 - PDF export inside an installed `.vsix` (zero repository `node_modules`) uses Playwright when present and otherwise falls back to system-installed Microsoft Edge / Google Chrome / Chromium with `--host-resolver-rules=MAP * ~NOTFOUND` and external-URL pre-checks (`NEG-PDF-002`). If none exist, `NEG-PDF-001` prints clear install instructions.
 - Webview enforces strict CSP (`default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-<random>'; font-src data:`), `localResourceRoots: []`, and HTML-escapes all error messages.
 - Live preview tracks editor cursor position (`getSlideIndexAtLine` reusing `splitSlides`) and preserves slide index across edits.
-- Packaged locally as `out/negar-0.6.0.vsix` (gitignored, with Persian install guide beside it in `out/` — never committed). **Not published to the VS Code Marketplace.**
+- Marketplace metadata (`homepage`, `bugs`, `keywords`, `galleryBanner`, `icon`) is configured in `packages/vscode/package.json` while keeping `private: true` until the owner approves publishing.
+- Packaged locally as `out/negar-0.6.0.vsix` (gitignored, with updated Persian install guide beside it in `out/` — never committed). **Not published to the VS Code Marketplace.**
 
 ## How to Test
 
