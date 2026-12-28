@@ -6,8 +6,8 @@
 
 **Persian-first Markdown presentation compiler: write plain text, ship editable slides.**
 
-> **Status:** `v0.2.0` release candidate (Phase 2 complete on `release/0.2.0`; latest published GitHub release: `v0.1.0`; **not yet published to npm, VS Code Marketplace, or Open VSX**).
-> Core/compiler packages are versioned at `0.2.0`; `negar-vscode` tracks its own independent preview version (`0.6.0`).
+> **Status:** `v0.2.0` released on GitHub (Phase 3 in progress on `develop`; **not yet published to npm, VS Code Marketplace, or Open VSX**).
+> Core/compiler packages are versioned at `0.2.0`; `negar-vscode` tracks its own independent preview version (`0.7.0` on `develop`, `0.6.0` on `v0.2.0`).
 > The name **Negar** is provisional; npm and marketplace availability will be finalized before the first publish.
 
 ## Why Negar?
@@ -128,6 +128,7 @@ pnpm check:licenses
 
 ## Current Known Limitations
 
+- **Code contrast on `negar-light` in `v0.2.0` (fixed on `develop`, no patch release):** `v0.2.0` selects Shiki `github-light` on `negar-light`'s dark `#1E1B4B` code background (`1.09:1`–`3.49:1` contrast across PPTX, HTML, PDF, and Preview). Temporary workaround in `v0.2.0`: set `theme: negar-dark` (`6.72:1`–`14.01:1` for code tokens; comments `#6A737D` are `3.71:1`). Fixed on `develop` in PR #47 (`>= 4.5:1` across all tokens).
 - **Static PPTX progress bar (`P2-3`):** unlike `{{slide}}` (native `<a:fld type="slidenum">`), `ProgressBarFill` is a static `<p:sp>` rectangle baked at compile time; manual slide reordering/insertion/deletion in PowerPoint requires rebuilding from Markdown.
 - **SVG logos & SVG full-bleed backgrounds:** supported in HTML/PDF/Preview; PowerPoint requires a local PNG/JPEG (`NEG-ASSET-002` warning emitted on PPTX export).
 - **Code font & font embedding:** PPTX code blocks explicitly specify `Courier New` (`0.6001` advance ratio across ASCII and 31/31 Persian glyphs in Windows `hmtx`). Font embedding (`Vazirmatn` / `JetBrains Mono`) remains disabled pending clean-machine verification of `spike-font-embed.pptx`.
