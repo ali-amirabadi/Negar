@@ -12,6 +12,11 @@ import {
 } from "../ir.ts";
 import { parseTransitionString } from "./frontmatter.ts";
 
+export interface ParsedCodeCallout {
+  readonly line: number;
+  readonly text: string;
+}
+
 export interface ParsedAttrs {
   readonly classes: string[];
   readonly flags: string[];
@@ -21,6 +26,8 @@ export interface ParsedAttrs {
   readonly dir?: Direction;
   readonly layout?: SlideLayoutType;
   readonly highlightLines?: number[];
+  readonly steps?: number[][];
+  readonly callouts?: ParsedCodeCallout[];
   readonly chromeOverride?: Partial<SlideChrome>;
 }
 
@@ -42,6 +49,8 @@ export const KNOWN_ATTR_KEYS = new Set([
   "layout",
   "transition",
   "highlight",
+  "steps",
+  "callout",
   "chrome",
   "header",
   "footer",
@@ -576,6 +585,72 @@ export function parseAttrs(
     }
   }
 
+  let steps: number[][] | undefined;
+  const rawSteps = entries["steps"];
+  if (rawSteps !== undefined) {
+    const parts = rawSteps.split("|");
+    const parsedSteps: number[][] = [];
+    let valid = parts.length > 0;
+    for (const part of parts) {
+      const trimmed = part.trim();
+      const range = trimmed.length > 0 ? parseLineRanges(trimmed) : null;
+      if (!range || range.length === 0) {
+        valid = false;
+        break;
+      }
+      parsedSteps.push(range);
+    }
+    if (!valid) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-CODE-001",
+          "error",
+          `Invalid code steps specification '${rawSteps}'.`,
+          location,
+          'Use pipe-separated positive line ranges, e.g. steps="1|2-3|4".',
+        ),
+      );
+    } else {
+      steps = parsedSteps;
+    }
+  }
+
+  let callouts: ParsedCodeCallout[] | undefined;
+  const rawCallout = entries["callout"];
+  if (rawCallout !== undefined) {
+    const parts = rawCallout.split("|");
+    const parsedCallouts: ParsedCodeCallout[] = [];
+    let valid = parts.length > 0;
+    for (const part of parts) {
+      const trimmed = part.trim();
+      const colonIdx = trimmed.indexOf(":");
+      if (colonIdx <= 0) {
+        valid = false;
+        break;
+      }
+      const lineStr = trimmed.slice(0, colonIdx).trim();
+      const text = trimmed.slice(colonIdx + 1).trim();
+      if (!/^[1-9]\d*$/.test(lineStr) || text.length === 0) {
+        valid = false;
+        break;
+      }
+      parsedCallouts.push({ line: Number.parseInt(lineStr, 10), text });
+    }
+    if (!valid) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-CODE-001",
+          "error",
+          `Invalid code callout specification '${rawCallout}'.`,
+          location,
+          'Use pipe-separated "line: text" entries, e.g. callout="1: توضیح|4: جمع‌بندی".',
+        ),
+      );
+    } else {
+      callouts = parsedCallouts;
+    }
+  }
+
   let parsedAfterMs: number | undefined;
   const rawAfter = entries["after"];
   if (rawAfter !== undefined) {
@@ -724,6 +799,8 @@ export function parseAttrs(
     ...(dir !== undefined ? { dir } : {}),
     ...(layout !== undefined ? { layout } : {}),
     ...(highlightLines !== undefined ? { highlightLines } : {}),
+    ...(steps !== undefined ? { steps } : {}),
+    ...(callouts !== undefined ? { callouts } : {}),
     ...(chromeOverride !== undefined ? { chromeOverride } : {}),
   };
 

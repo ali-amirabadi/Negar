@@ -160,7 +160,8 @@ function processElement(
           }
         : element;
     case "code":
-      // Never normalize or alter code text/digits; only attach BiDi runs on Persian comment bodies.
+      // Never normalize or alter code text/digits; only attach BiDi runs on Persian comment bodies
+      // and normalize prose inside callout annotations.
       return {
         ...element,
         lines: element.lines.map((line) =>
@@ -174,6 +175,17 @@ function processElement(
               }
             : line,
         ),
+        ...(element.callouts && element.callouts.length > 0
+          ? {
+              callouts: element.callouts.map((c) => {
+                const norm = normalizePersianChars(c.text).text;
+                return {
+                  ...c,
+                  text: slideDir === "rtl" ? normalizeGuillemets(norm) : norm,
+                };
+              }),
+            }
+          : {}),
       };
     case "shape":
     case "math":

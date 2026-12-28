@@ -654,7 +654,8 @@ function convertPhrasing(
   return mergeAdjacentPlainSpans(spans);
 }
 
-type AttrFeature = "animation" | "dir" | "layout" | "transition" | "highlight" | "chrome";
+type AttrFeature =
+  "animation" | "dir" | "layout" | "transition" | "highlight" | "code-steps" | "chrome";
 type AttrContext =
   "heading" | "paragraph" | "image" | "list-item" | "code" | "math" | "table" | "slide";
 
@@ -672,7 +673,7 @@ const HEADING_SUPPORTED_ATTRS = new Set<AttrFeature>([
 const PARAGRAPH_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
 const LIST_ITEM_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
 const IMAGE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation"]);
-const CODE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "highlight"]);
+const CODE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "highlight", "code-steps"]);
 const MATH_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation"]);
 const TABLE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
 const SLIDE_SUPPORTED_ATTRS = new Set<AttrFeature>(["dir", "layout", "transition", "chrome"]);
@@ -777,6 +778,15 @@ function warnUnsupportedAttrs(
     pushWarn(
       `Attribute 'transition' is not supported on ${context}.`,
       "Move 'transition=' to the slide heading or a standalone slide attribute line.",
+    );
+  }
+  if (
+    (attrs.entries["steps"] !== undefined || attrs.entries["callout"] !== undefined) &&
+    !supported.has("code-steps")
+  ) {
+    pushWarn(
+      `Attributes 'steps' and 'callout' are only supported on fenced code blocks (not ${context}).`,
+      "Move steps=/callout= to a fenced code block header.",
     );
   }
   if (attrs.entries["highlight"] !== undefined && !supported.has("highlight")) {
@@ -1256,18 +1266,102 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
             const normalizedCode = normalizeNewlines(cNode.value);
             const language = cNode.lang ?? "";
             const id = makeId("code");
+            const codeLines = buildCodeLines(normalizedCode, language);
+            const maxLine = codeLines.length;
+            let validSteps: number[][] | undefined;
+            if (attrs?.steps) {
+              const filtered: number[][] = [];
+              for (const step of attrs.steps) {
+                const bad = step.find((n) => n > maxLine);
+                if (bad !== undefined) {
+                  diagnostics.push(
+                    createDiagnostic(
+                      "NEG-CODE-001",
+                      "error",
+                      `Code step line ${bad} exceeds code block length (${maxLine} lines).`,
+                      loc,
+                      `Keep all lines in steps= within 1-${maxLine}.`,
+                    ),
+                  );
+                } else {
+                  filtered.push(step);
+                }
+              }
+              if (filtered.length > 0) validSteps = filtered;
+            }
+            const codeCallouts = attrs?.callouts
+              ? attrs.callouts.flatMap((c, cIdx) => {
+                  if (c.line > maxLine) {
+                    diagnostics.push(
+                      createDiagnostic(
+                        "NEG-CODE-001",
+                        "error",
+                        `Code callout line ${c.line} exceeds code block length (${maxLine} lines).`,
+                        loc,
+                        `Keep all callout line numbers within 1-${maxLine}.`,
+                      ),
+                    );
+                    return [];
+                  }
+                  const stepIdx = validSteps?.findIndex((s) => s.includes(c.line));
+                  return [
+                    {
+                      id: makeId(`${id}-callout-${cIdx + 1}`),
+                      line: c.line,
+                      text: c.text,
+                      ...(stepIdx !== undefined && stepIdx >= 0 ? { stepIndex: stepIdx } : {}),
+                    },
+                  ];
+                })
+              : undefined;
             const codeEl: CodeElement = {
               id,
               kind: "code",
               language,
               code: normalizedCode,
-              lines: buildCodeLines(normalizedCode, language),
+              lines: codeLines,
               dir: "ltr",
               location: loc,
               ...(attrs?.highlightLines ? { highlightLines: attrs.highlightLines } : {}),
+              ...(validSteps ? { steps: validSteps } : {}),
+              ...(codeCallouts && codeCallouts.length > 0 ? { callouts: codeCallouts } : {}),
               ...(attrs?.animation ? { animation: attrs.animation } : {}),
             };
             recordAnimation(id, attrs?.animation);
+            if (validSteps) {
+              for (let sIdx = 0; sIdx < validSteps.length; sIdx += 1) {
+                recordAnimation(`${id}:step:${sIdx}`, {
+                  effect: "fade",
+                  trigger: "click",
+                  delayMs: 0,
+                  durationMs: 250,
+                });
+                if (codeCallouts) {
+                  for (const c of codeCallouts) {
+                    if (c.stepIndex === sIdx) {
+                      recordAnimation(c.id, {
+                        effect: "fade",
+                        trigger: "with",
+                        delayMs: 0,
+                        durationMs: 250,
+                      });
+                    }
+                  }
+                }
+              }
+            }
+            if (codeCallouts) {
+              for (const c of codeCallouts) {
+                if (c.stepIndex === undefined) {
+                  recordAnimation(c.id, {
+                    effect: "fade",
+                    trigger: "click",
+                    delayMs: 0,
+                    durationMs: 250,
+                  });
+                }
+              }
+            }
             result.push(codeEl);
             break;
           }

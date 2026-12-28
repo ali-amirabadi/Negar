@@ -362,10 +362,55 @@ function renderCode(
     })
     .join("");
 
-  return (
-    `<div class="negar-code-card" dir="ltr" style="font-size:${sizePx.toFixed(2)}px"${animAttrs(el.id, animatedIds)}>` +
-    `<pre class="negar-code-pre" dir="ltr"><code>${rows}</code></pre></div>`
-  );
+  const stepBands =
+    el.steps && el.steps.length > 0
+      ? el.steps
+          .map((stepLines, sIdx) => {
+            const inner = stepLines
+              .map((ln) => {
+                const topPx = (
+                  (theme.spacing.boxPaddingIn +
+                    (ln - 1) *
+                      (((el.fontSizePt ?? theme.typography.codeSizePt) / 72) *
+                        theme.typography.codeLineHeight)) *
+                  PX_PER_INCH
+                ).toFixed(2);
+                const hPx = (
+                  ((el.fontSizePt ?? theme.typography.codeSizePt) / 72) *
+                  theme.typography.codeLineHeight *
+                  PX_PER_INCH
+                ).toFixed(2);
+                return `<div class="negar-code-step-band" style="top:${topPx}px;height:${hPx}px"></div>`;
+              })
+              .join("");
+            return `<div class="negar-code-step-group"${animAttrs(`${el.id}:step:${sIdx}`, animatedIds)}>${inner}</div>`;
+          })
+          .join("")
+      : "";
+
+  const calloutsHtml =
+    el.callouts && el.callouts.length > 0
+      ? `<div class="negar-code-callouts">${el.callouts
+          .map((c) => {
+            const runs = segmentBidiRuns(c.text, "fa-IR");
+            const body = escapeHtml(wrapHtmlIsolates(runs, "fa-IR"));
+            return (
+              `<div class="negar-code-callout" dir="rtl"${animAttrs(c.id, animatedIds)}>` +
+              `<span class="negar-code-callout-line">خط ${c.line}</span>` +
+              `<span>${body}</span></div>`
+            );
+          })
+          .join("")}</div>`
+      : "";
+
+  const cardHtml =
+    `<div class="negar-code-card" dir="ltr" style="font-size:${sizePx.toFixed(2)}px"${el.callouts && el.callouts.length > 0 ? "" : animAttrs(el.id, animatedIds)}>` +
+    `${stepBands}<pre class="negar-code-pre" dir="ltr"><code>${rows}</code></pre></div>`;
+
+  if (el.callouts && el.callouts.length > 0) {
+    return `<div class="negar-code-wrap"${animAttrs(el.id, animatedIds)}>${cardHtml}${calloutsHtml}</div>`;
+  }
+  return cardHtml;
 }
 
 function mapTableAlign(align: "start" | "center" | "end" | "justify" | undefined): string {
@@ -567,8 +612,15 @@ html,body{width:100%;height:100%;overflow:hidden;background:#09090f;color:var(--
 .negar-list{list-style-position:outside;padding-inline-start:1.5em;font-size:${ptToPx(t.bodySizePt)}px;line-height:${t.lineHeight}}
 .negar-li{margin-bottom:0.35em;color:var(--ink)}
 .negar-li::marker{color:var(--primary)}
-.negar-code-card{width:100%;height:100%;background:var(--code-bg);border:1.5px solid var(--code-border);border-radius:${radiusPx}px;padding:${padPx}px;overflow:hidden;font-family:var(--font-code);line-height:${t.codeLineHeight};color:var(--code-ink)}
-.negar-code-pre{margin:0;white-space:pre;font-family:var(--font-code)}
+.negar-code-wrap{width:100%;height:100%;display:flex;flex-direction:column;gap:8px}
+.negar-code-card{position:relative;width:100%;height:100%;background:var(--code-bg);border:1.5px solid var(--code-border);border-radius:${radiusPx}px;padding:${padPx}px;overflow:hidden;font-family:var(--font-code);line-height:${t.codeLineHeight};color:var(--code-ink)}
+.negar-code-wrap .negar-code-card{height:auto;flex:0 0 auto}
+.negar-code-pre{position:relative;z-index:2;margin:0;white-space:pre;font-family:var(--font-code)}
+.negar-code-step-group{position:absolute;inset:0;pointer-events:none;z-index:1}
+.negar-code-step-band{position:absolute;left:4px;right:4px;background:rgba(109,74,255,.28);border-left:4px solid #A78BFA;border-radius:3px}
+.negar-code-callouts{display:flex;flex-direction:column;gap:6px}
+.negar-code-callout{display:flex;align-items:center;gap:10px;padding:6px 12px;border-radius:8px;background:var(--surface);border:1px solid var(--primary);color:var(--ink);font-family:var(--font-fa);font-size:${ptToPx(13)}px;line-height:1.35}
+.negar-code-callout-line{flex:0 0 auto;background:var(--primary);color:#fff;border-radius:5px;padding:1px 8px;font-size:${ptToPx(11)}px;font-weight:700}
 .negar-code-line{display:flex;align-items:baseline;white-space:pre;padding:0 6px;border-radius:4px}
 .negar-code-line-hl{background:rgba(109,74,255,.22)}
 .negar-comment{font-family:var(--font-fa);font-style:italic;unicode-bidi:isolate;margin-inline-start:0.25em}
