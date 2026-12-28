@@ -145,6 +145,7 @@ export {
   type ParsedDeck,
   type ParsedSlide,
   parseDeck,
+  type QuizSpec,
 } from "./parser/parse-deck.ts";
 export {
   type IncludeResolver,

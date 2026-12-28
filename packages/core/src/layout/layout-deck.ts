@@ -421,6 +421,222 @@ function cloneSpansWithHref(spans: readonly TextSpan[], href: string, color?: st
   });
 }
 
+function layoutQuizSlide(
+  slide: ParsedSlide,
+  contentRect: LayoutRect,
+  theme: ThemeTokens,
+  measurer: TextMeasurer,
+  diagnostics: Diagnostic[],
+  boxes: LayoutBox[],
+): boolean {
+  const quiz = slide.quiz;
+  if (!quiz) return false;
+  const heading = slide.elements.find((el) => el.kind === "heading");
+  let bodyY = contentRect.y;
+  let bodyH = contentRect.h;
+  if (heading) {
+    const top = layoutTopHeading(
+      heading,
+      contentRect,
+      theme,
+      measurer,
+      slide.index,
+      slide.id,
+      diagnostics,
+      boxes,
+    );
+    bodyY = top.bodyY;
+    bodyH = top.bodyH;
+  }
+
+  const align = slide.dir === "rtl" ? "end" : "start";
+  const qEl: TextElement = {
+    id: `${slide.id}-quiz-question`,
+    kind: "text",
+    fontSizePt: 20,
+    color: theme.colors.ink,
+    bold: true,
+    anchor: "ctr",
+    paragraphs: [
+      {
+        id: `${slide.id}-quiz-q-p`,
+        dir: slide.dir,
+        align,
+        spans: [{ text: quiz.question }],
+      },
+    ],
+    location: quiz.location,
+  };
+  const qMeasured = measurer.measureElement(qEl, contentRect.w - 0.5, theme);
+  const qCardH = Math.min(1.4, Math.max(0.72, qMeasured.heightIn + 0.34));
+  pushShapeBox(
+    boxes,
+    `${slide.id}-quiz-q-card`,
+    { x: contentRect.x, y: bodyY, w: contentRect.w, h: qCardH },
+    "rounded-rect",
+    5,
+    "body",
+    quiz.location,
+    { fill: theme.colors.surface, stroke: theme.colors.primary, strokeWidthPt: 1.5 },
+  );
+  boxes.push({
+    id: `${slide.id}-quiz-q-box`,
+    rect: {
+      x: roundIn(contentRect.x + 0.25),
+      y: roundIn(bodyY + 0.08),
+      w: roundIn(Math.max(1, contentRect.w - 0.5)),
+      h: roundIn(Math.max(0.4, qCardH - 0.16)),
+    },
+    element: qEl,
+    zIndex: 8,
+    zone: "body",
+  });
+
+  const optStartY = bodyY + qCardH + 0.18;
+  const optCount = quiz.options.length;
+  const revealReserve = quiz.explanation ? 1.1 : 0.62;
+  const availOptH = Math.max(1.0, bodyY + bodyH - optStartY - revealReserve);
+  const optGap = 0.12;
+  const optH = Math.min(0.66, Math.max(0.44, (availOptH - optGap * (optCount - 1)) / optCount));
+  const correctColor = "#14B8A6";
+  const revealTextColor = theme.mode === "dark" ? "#5EEAD4" : "#0F766E";
+
+  for (let i = 0; i < optCount; i += 1) {
+    const optText = quiz.options[i] ?? "";
+    const optY = optStartY + i * (optH + optGap);
+    pushShapeBox(
+      boxes,
+      `${slide.id}-quiz-opt-card-${i}`,
+      { x: contentRect.x, y: optY, w: contentRect.w, h: optH },
+      "rounded-rect",
+      6,
+      "body",
+      quiz.location,
+      { fill: theme.colors.surface, stroke: theme.colors.border, strokeWidthPt: 1 },
+    );
+
+    if (i === quiz.answerIndex) {
+      // Click-revealed highlight border & tint over the winning option.
+      pushShapeBox(
+        boxes,
+        `${slide.id}-quiz-reveal-hl`,
+        { x: contentRect.x, y: optY, w: contentRect.w, h: optH },
+        "rounded-rect",
+        9,
+        "body",
+        quiz.location,
+        {
+          fill: correctColor,
+          fillOpacity: 0.18,
+          stroke: correctColor,
+          strokeWidthPt: 2.25,
+        },
+      );
+    }
+
+    const optEl: TextElement = {
+      id: `${slide.id}-quiz-opt-${i}`,
+      kind: "text",
+      fontSizePt: 16,
+      color: theme.colors.ink,
+      anchor: "ctr",
+      paragraphs: [
+        {
+          id: `${slide.id}-quiz-opt-p-${i}`,
+          dir: slide.dir,
+          align,
+          spans: [{ text: optText }],
+        },
+      ],
+      location: quiz.location,
+    };
+    boxes.push({
+      id: `${slide.id}-quiz-opt-box-${i}`,
+      rect: {
+        x: roundIn(contentRect.x + 0.25),
+        y: roundIn(optY + 0.04),
+        w: roundIn(Math.max(1, contentRect.w - 0.5)),
+        h: roundIn(Math.max(0.32, optH - 0.08)),
+      },
+      element: optEl,
+      zIndex: 12,
+      zone: "body",
+    });
+  }
+
+  const revealY = optStartY + optCount * (optH + optGap) + 0.08;
+  const badgeEl: TextElement = {
+    id: `${slide.id}-quiz-reveal-badge`,
+    kind: "text",
+    fontSizePt: 15,
+    bold: true,
+    color: revealTextColor,
+    anchor: "ctr",
+    paragraphs: [
+      {
+        id: `${slide.id}-quiz-badge-p`,
+        dir: slide.dir,
+        align,
+        spans: [
+          {
+            text:
+              slide.dir === "rtl"
+                ? `✓ پاسخ صحیح: ${quiz.answerLabel}`
+                : `✓ Correct answer: ${quiz.answerLabel}`,
+          },
+        ],
+      },
+    ],
+    location: quiz.location,
+  };
+  boxes.push({
+    id: `${slide.id}-quiz-badge-box`,
+    rect: {
+      x: roundIn(contentRect.x + 0.1),
+      y: roundIn(revealY),
+      w: roundIn(Math.max(1, contentRect.w - 0.2)),
+      h: 0.4,
+    },
+    element: badgeEl,
+    zIndex: 15,
+    zone: "body",
+  });
+
+  if (quiz.explanation) {
+    const expEl: TextElement = {
+      id: `${slide.id}-quiz-reveal-exp`,
+      kind: "text",
+      fontSizePt: 14,
+      color: theme.colors.inkMuted,
+      anchor: "t",
+      paragraphs: [
+        {
+          id: `${slide.id}-quiz-exp-p`,
+          dir: slide.dir,
+          align,
+          spans: [{ text: quiz.explanation }],
+        },
+      ],
+      location: quiz.location,
+    };
+    const expY = revealY + 0.42;
+    const expH = Math.max(0.45, bodyY + bodyH - expY);
+    boxes.push({
+      id: `${slide.id}-quiz-exp-box`,
+      rect: {
+        x: roundIn(contentRect.x + 0.1),
+        y: roundIn(expY),
+        w: roundIn(Math.max(1, contentRect.w - 0.2)),
+        h: roundIn(expH),
+      },
+      element: expEl,
+      zIndex: 15,
+      zone: "body",
+    });
+  }
+  return true;
+}
+
 function layoutComparisonSlide(
   slide: ParsedSlide,
   contentRect: LayoutRect,
@@ -1514,6 +1730,11 @@ function layoutSlide(
     layoutQuoteSlide(slide, contentRect, theme, measurer, diagnostics, boxes);
   } else if (slide.layout === "toc") {
     layoutTocSlide(slide, allSlides, metadata, contentRect, theme, measurer, diagnostics, boxes);
+  } else if (
+    slide.layout === "quiz" &&
+    layoutQuizSlide(slide, contentRect, theme, measurer, diagnostics, boxes)
+  ) {
+    // Quiz laid out in dedicated helper with native click-revealed answer shapes.
   } else if (
     slide.layout === "timeline" &&
     layoutTimelineSlide(slide, metadata, contentRect, theme, measurer, diagnostics, boxes)

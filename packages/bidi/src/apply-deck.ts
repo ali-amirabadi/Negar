@@ -246,10 +246,26 @@ export function applyBidiToDeck(deck: ParsedDeck, options: ApplyBidiOptions = {}
       const processedColumns = slide.columnElements?.map((col) =>
         col.map((el) => processElement(el, slide.dir, digitsMode, vars)),
       );
+      const normQuizText = (s: string): string => {
+        const n = normalizePersianChars(s).text;
+        return slide.dir === "rtl" ? normalizeGuillemets(n) : n;
+      };
+      const processedQuiz = slide.quiz
+        ? {
+            ...slide.quiz,
+            question: normQuizText(slide.quiz.question),
+            options: slide.quiz.options.map(normQuizText),
+            answerLabel: normQuizText(slide.quiz.answerLabel),
+            ...(slide.quiz.explanation !== undefined
+              ? { explanation: normQuizText(slide.quiz.explanation) }
+              : {}),
+          }
+        : undefined;
       return {
         ...slide,
         elements: processedElements,
         ...(processedColumns ? { columnElements: processedColumns } : {}),
+        ...(processedQuiz ? { quiz: processedQuiz } : {}),
       };
     }),
   };

@@ -37,6 +37,11 @@ export type SlideSegment =
       readonly location: SourceLocation;
     }
   | {
+      readonly kind: "quiz";
+      readonly lines: SourceLine[];
+      readonly location: SourceLocation;
+    }
+  | {
       readonly kind: "notes";
       readonly lines: SourceLine[];
       readonly location: SourceLocation;
@@ -422,6 +427,8 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
       segments.push({ kind: "notes", lines: body, location: startLoc });
     } else if (name === "timeline") {
       segments.push({ kind: "timeline", lines: body, location: startLoc });
+    } else if (name === "quiz") {
+      segments.push({ kind: "quiz", lines: body, location: startLoc });
     } else if (name === "columns" || name === "comparison") {
       const columns: SourceLine[][] = [];
       let colBuffer: SourceLine[] = [];
@@ -485,7 +492,7 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
           "warning",
           `Unknown directive '::: ${name}'.`,
           startLoc,
-          "Supported directives are `::: columns`, `::: comparison`, `::: timeline`, and `::: notes`.",
+          "Supported directives are `::: columns`, `::: comparison`, `::: timeline`, `::: quiz`, and `::: notes`.",
         ),
       );
     }
