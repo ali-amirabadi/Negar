@@ -12,8 +12,9 @@ Binary (`packages/cli/dist/cli.js`):
 - `negar watch <input.md> [--to pptx,html] [--out <dir>] [--theme <id>] [--no-highlight]`
 - `negar lint <input.md> [--fix] [--theme <id>]`
 - `negar new [dir] [--template default|lecture|thesis-defense|paper-presentation|lab-report] [--list]` (fails explicitly on unknown template IDs; `--list` prints all templates from `@negar/themes` without creating files)
+- `negar verify <file.pptx> [--out <dir>] [--timeout <ms>] [--width <px>] [--no-com] [--force-com] [--json]` — local OOXML + Windows PowerPoint COM verifier (see [verify.md](verify.md))
 
-Programmatic exports (`packages/cli/src/index.ts`): `buildDeck`, `lintDeck`, `scaffoldNewDeck`, `fixArabicCharsOutsideProtected`, `createOsIncludeResolver`, `collectLocalImageAssets`, `isPathInsideRoot`, `parseFormatsFlag`, `formatDiagnostic`.
+Programmatic exports (`packages/cli/src/index.ts`): `buildDeck`, `lintDeck`, `scaffoldNewDeck`, `verifyPptx`, `fixArabicCharsOutsideProtected`, `createOsIncludeResolver`, `collectLocalImageAssets`, `isPathInsideRoot`, `parseFormatsFlag`, `formatDiagnostic`.
 
 ## Usage
 

@@ -10,6 +10,7 @@ import {
   parseFormatsFlag,
   scaffoldNewDeck,
 } from "./pipeline.ts";
+import { DEFAULT_VERIFY_TIMEOUT_MS, DEFAULT_VERIFY_WIDTH_PX, verifyPptx } from "./verify.ts";
 
 const pkgJson = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
   version?: string;
@@ -193,5 +194,65 @@ program
     }
     console.log(`Created ${res.templateId ?? "default"} deck: ${res.path}`);
   });
+
+program
+  .command("verify")
+  .description(
+    "Validate a PPTX structurally and (on Windows) open it read-only in installed PowerPoint COM to export slide PNGs",
+  )
+  .argument("<pptx>", "Path to the .pptx file to verify")
+  .option("-o, --out <dir>", "Directory to write exported slide PNGs")
+  .option("--timeout <ms>", "COM timeout in milliseconds", String(DEFAULT_VERIFY_TIMEOUT_MS))
+  .option("--width <px>", "Exported PNG width in pixels", String(DEFAULT_VERIFY_WIDTH_PX))
+  .option("--no-com", "Run OOXML structural validation only (skip PowerPoint COM)")
+  .option("--force-com", "Attempt PowerPoint COM open even if OOXML validation fails")
+  .option("--json", "Print machine-readable JSON output")
+  .action(
+    async (
+      pptxPath: string,
+      opts: {
+        out?: string;
+        timeout?: string;
+        width?: string;
+        com?: boolean;
+        forceCom?: boolean;
+        json?: boolean;
+      },
+    ) => {
+      const timeoutMs = Number(opts.timeout ?? DEFAULT_VERIFY_TIMEOUT_MS);
+      const widthPx = Number(opts.width ?? DEFAULT_VERIFY_WIDTH_PX);
+      const result = await verifyPptx(pptxPath, {
+        ...(opts.out !== undefined ? { outDir: opts.out } : {}),
+        timeoutMs,
+        widthPx,
+        noCom: opts.com === false,
+        forceCom: opts.forceCom === true,
+      });
+      if (opts.json === true) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        for (const diag of result.diagnostics) {
+          const line = formatDiagnostic(diag);
+          if (diag.severity === "error") console.error(line);
+          else console.warn(line);
+        }
+        console.log(`Verify: ${result.ok ? "OK" : "FAILED"} — ${result.file}`);
+        console.log(
+          `  OOXML: ${result.checks.ooxmlStructure} | PowerPoint Open: ${result.checks.powerpointOpen} | PNG Export: ${result.checks.slidePngExport}`,
+        );
+        console.log(
+          `  Animations: ${result.checks.animations} | Editability: ${result.checks.editability}`,
+        );
+        if (result.powerpoint.slides.length > 0) {
+          console.log(
+            `  Exported ${result.powerpoint.slides.length} PNG(s) (PowerPoint ${result.powerpoint.version ?? "unknown"}, alreadyRunning=${result.powerpoint.alreadyRunning}, quitApp=${result.powerpoint.quitApp}).`,
+          );
+        }
+      }
+      if (!result.ok) {
+        process.exitCode = 1;
+      }
+    },
+  );
 
 await program.parseAsync(process.argv);

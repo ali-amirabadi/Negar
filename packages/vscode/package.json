@@ -2,7 +2,7 @@
   "name": "negar-vscode",
   "displayName": "Negar — Persian Presentation Compiler",
   "description": "Live offline preview, Shiki code highlighting, diagnostics, completions, quick fixes, and PPTX/HTML/PDF export for Persian-first Negar Markdown presentations.",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "publisher": "ali-amirabadi",
   "license": "MIT",
   "private": true,
