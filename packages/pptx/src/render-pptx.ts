@@ -27,6 +27,7 @@ import {
   type ThemeTokens,
 } from "@negar/core";
 import { strToU8, zipSync } from "fflate";
+import { relativeLuminance } from "./highlight.ts";
 import { latexToOmml } from "./math-omml.ts";
 import { buildSlideTimingXml, buildTransitionXml, type ResolvedAnimationTarget } from "./timing.ts";
 import {
@@ -277,7 +278,9 @@ function buildParagraphRunsXml(
     const runs = spanToRuns(span, dir);
     const isInlineCode = span.style?.code === true;
     const hlinkRelId = ensureInternalSlideLinkRel(span.style?.href, ctx);
-    const color = span.style?.color ?? (isInlineCode ? ctx.theme.colors.primary : opts.color);
+    const inlineCodeColor =
+      relativeLuminance(opts.color) > 0.45 ? "#C4B5FD" : ctx.theme.colors.primary;
+    const color = span.style?.color ?? (isInlineCode ? inlineCodeColor : opts.color);
     for (const run of runs) {
       const latin = isInlineCode ? ctx.codeFont : run.lang === "fa-IR" ? persianFont : latinFont;
       const cs = isInlineCode ? ctx.codeFont : persianFont;
