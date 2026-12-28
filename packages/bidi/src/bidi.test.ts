@@ -249,6 +249,12 @@ describe("direction detection, isolates, digits, and normalization", () => {
       (part) => normalizePersianChars(part).text,
     );
     expect(mathPreserved).toBe("کلاس $ك + ي$ و یاد $a\\$b$");
+
+    const currencyNormalized = mapOutsideMath(
+      "كتاب $5 تا يادداشت $10 و $$ك + ي$$",
+      (part) => normalizePersianChars(part).text,
+    );
+    expect(currencyNormalized).toBe("کتاب $5 تا یادداشت $10 و $$ك + ي$$");
   });
 });
 
@@ -286,8 +292,11 @@ String s = "كلاس 123"; // كلاس O(n)
       expect(inlineCode?.text).toBe("كلاس");
       const link = spans.find((s) => s.style?.href);
       expect(link?.style?.href).toBe("https://example.com/ك");
+      const mathSpan = spans.find((s) => s.style?.math);
+      expect(mathSpan?.text).toBe("x_1 = 2");
+      expect(mathSpan?.lang).toBe("en-US");
+      expect(mathSpan?.dir).toBe("ltr");
       const joinedText = spans.map((s) => s.text).join("");
-      expect(joinedText).toContain("$x_1 = 2$");
       expect(joinedText).toContain("کن.");
       // Ensure zero hidden BiDi control chars in PPTX-ready runs.
       const joinedRuns = spans

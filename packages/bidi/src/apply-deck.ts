@@ -9,19 +9,30 @@ import type {
   TextSpan,
 } from "@negar/core";
 import { detectDirection, segmentBidiRuns } from "./segment.ts";
+import { convertDigitsForRuns, normalizePersianChars, stripIsolates } from "./text-utils.ts";
 import {
-  convertDigitsForRuns,
-  mapOutsideMath,
-  normalizePersianChars,
-  stripIsolates,
-} from "./text-utils.ts";
+  expandTemplateVars,
+  normalizeGuillemets,
+  resolveDeckDate,
+  type TemplateVars,
+} from "./typography.ts";
+
+export interface ApplyBidiOptions {
+  /** Override current clock for deterministic `date: jalali` expansion in tests. */
+  readonly now?: Date;
+}
 
 function dirToBaseLang(dir: ResolvedDirection): BidiLang {
   return dir === "rtl" ? "fa-IR" : "en-US";
 }
 
-function processSpan(span: TextSpan, baseLang: BidiLang, digitsMode: DigitsMode): TextSpan {
-  // Never alter inline code or hyperlinks (SPEC: code, math, and URLs untouched).
+function processSpan(
+  span: TextSpan,
+  baseLang: BidiLang,
+  digitsMode: DigitsMode,
+  vars: TemplateVars,
+): TextSpan {
+  // Never alter inline code, inline math, or raw URL autolinks (SPEC: code, math, and URLs untouched).
   if (span.style?.code) {
     return {
       ...span,
@@ -30,47 +41,28 @@ function processSpan(span: TextSpan, baseLang: BidiLang, digitsMode: DigitsMode)
       runs: [{ text: stripIsolates(span.text), lang: "en-US", dir: "ltr" }],
     };
   }
-
-  const normalized = mapOutsideMath(span.text, (part) => normalizePersianChars(part).text);
-  const cleaned = stripIsolates(normalized);
-
-  // Segment math and non-math separately so digits inside math stay Latin.
-  const segments: Array<{ text: string; isMath: boolean }> = [];
-  let buf = "";
-  let i = 0;
-  while (i < cleaned.length) {
-    if (cleaned[i] === "\\" && cleaned[i + 1] === "$") {
-      buf += "\\$";
-      i += 2;
-      continue;
-    }
-    if (cleaned[i] === "$") {
-      const delim = cleaned[i + 1] === "$" ? "$$" : "$";
-      const closeIdx = cleaned.indexOf(delim, i + delim.length);
-      if (closeIdx !== -1) {
-        if (buf.length > 0) {
-          segments.push({ text: buf, isMath: false });
-          buf = "";
-        }
-        segments.push({ text: cleaned.slice(i, closeIdx + delim.length), isMath: true });
-        i = closeIdx + delim.length;
-        continue;
-      }
-    }
-    buf += cleaned[i] ?? "";
-    i += 1;
+  if (span.style?.math) {
+    return {
+      ...span,
+      lang: "en-US",
+      dir: "ltr",
+      runs: [{ text: stripIsolates(span.text), lang: "en-US", dir: "ltr" }],
+    };
   }
-  if (buf.length > 0) {
-    segments.push({ text: buf, isMath: false });
+  if (span.style?.href && span.text === span.style.href) {
+    return {
+      ...span,
+      runs: segmentBidiRuns(stripIsolates(span.text), "en-US"),
+    };
   }
 
-  const allRuns = segments.flatMap((seg) => {
-    if (seg.isMath) {
-      return [{ text: seg.text, lang: "en-US" as const, dir: "ltr" as const }];
-    }
-    const rawRuns = segmentBidiRuns(seg.text, baseLang);
-    return convertDigitsForRuns(rawRuns, digitsMode);
-  });
+  // Real math spans (`style.math === true`) are already separated by `@negar/core`.
+  // Any `$` remaining in prose is literal currency or unescaped `\$` text, so never re-parse `$` here.
+  const expanded = expandTemplateVars(span.text, vars);
+  const normalized = normalizePersianChars(expanded).text;
+  const punctuated = baseLang === "fa-IR" ? normalizeGuillemets(normalized) : normalized;
+  const cleaned = stripIsolates(punctuated);
+  const allRuns = convertDigitsForRuns(segmentBidiRuns(cleaned, baseLang), digitsMode);
 
   // Coalesce adjacent runs sharing the same lang.
   const mergedRuns = allRuns.reduce<typeof allRuns>((acc, run) => {
@@ -96,6 +88,7 @@ function processParagraph(
   paragraph: Paragraph,
   slideDir: ResolvedDirection,
   digitsMode: DigitsMode,
+  vars: TemplateVars,
 ): Paragraph {
   const joinedText = paragraph.spans.map((s) => s.text).join("");
   const resolvedDir: ResolvedDirection =
@@ -104,7 +97,7 @@ function processParagraph(
   return {
     ...paragraph,
     dir: resolvedDir,
-    spans: paragraph.spans.map((span) => processSpan(span, baseLang, digitsMode)),
+    spans: paragraph.spans.map((span) => processSpan(span, baseLang, digitsMode, vars)),
   };
 }
 
@@ -112,14 +105,15 @@ function processList(
   list: ListElement,
   slideDir: ResolvedDirection,
   digitsMode: DigitsMode,
+  vars: TemplateVars,
 ): ListElement {
   return {
     ...list,
     items: list.items.map((item) => ({
       ...item,
-      paragraph: processParagraph(item.paragraph, slideDir, digitsMode),
+      paragraph: processParagraph(item.paragraph, slideDir, digitsMode, vars),
       ...(item.children
-        ? { children: item.children.map((child) => processList(child, slideDir, digitsMode)) }
+        ? { children: item.children.map((child) => processList(child, slideDir, digitsMode, vars)) }
         : {}),
     })),
   };
@@ -129,31 +123,32 @@ function processElement(
   element: SlideElement,
   slideDir: ResolvedDirection,
   digitsMode: DigitsMode,
+  vars: TemplateVars,
 ): SlideElement {
   switch (element.kind) {
     case "heading":
       return {
         ...element,
-        paragraph: processParagraph(element.paragraph, slideDir, digitsMode),
+        paragraph: processParagraph(element.paragraph, slideDir, digitsMode, vars),
       };
     case "text":
       return {
         ...element,
-        paragraphs: element.paragraphs.map((p) => processParagraph(p, slideDir, digitsMode)),
+        paragraphs: element.paragraphs.map((p) => processParagraph(p, slideDir, digitsMode, vars)),
       };
     case "list":
-      return processList(element, slideDir, digitsMode);
+      return processList(element, slideDir, digitsMode, vars);
     case "table":
       return {
         ...element,
         headers: element.headers.map((cell) => ({
           ...cell,
-          paragraphs: cell.paragraphs.map((p) => processParagraph(p, slideDir, digitsMode)),
+          paragraphs: cell.paragraphs.map((p) => processParagraph(p, slideDir, digitsMode, vars)),
         })),
         rows: element.rows.map((row) =>
           row.map((cell) => ({
             ...cell,
-            paragraphs: cell.paragraphs.map((p) => processParagraph(p, slideDir, digitsMode)),
+            paragraphs: cell.paragraphs.map((p) => processParagraph(p, slideDir, digitsMode, vars)),
           })),
         ),
       };
@@ -161,7 +156,7 @@ function processElement(
       return element.caption
         ? {
             ...element,
-            caption: processParagraph(element.caption, slideDir, digitsMode),
+            caption: processParagraph(element.caption, slideDir, digitsMode, vars),
           }
         : element;
     case "code":
@@ -181,23 +176,37 @@ function processElement(
         ),
       };
     case "shape":
+    case "math":
       return element;
   }
 }
 
+function normalizeMetadataText(value: string | undefined, isRtl: boolean): string | undefined {
+  if (value === undefined) return undefined;
+  const normalized = normalizePersianChars(value).text;
+  return isRtl ? normalizeGuillemets(normalized) : normalized;
+}
+
 /**
- * Apply IR-only Persian normalization (`ی`/`ک`), digit policy, direction resolution,
- * and PPTX-safe BiDi run segmentation to a `ParsedDeck`. Never mutates source `.md`,
- * URLs, inline code, code blocks, or math expressions.
+ * Apply IR-only Persian normalization (`ی`/`ک`, `<< >>` → `«»`), Jalali date and template
+ * variable expansion, digit policy, direction resolution, and PPTX-safe BiDi run segmentation
+ * to a `ParsedDeck`. Never mutates source `.md`, URLs, inline code, code blocks, or math expressions.
  */
-export function applyBidiToDeck(deck: ParsedDeck): ParsedDeck {
+export function applyBidiToDeck(deck: ParsedDeck, options: ApplyBidiOptions = {}): ParsedDeck {
   const digitsMode = deck.metadata.digits;
-  const metadataTitle = deck.metadata.title
-    ? normalizePersianChars(deck.metadata.title).text
-    : undefined;
-  const metadataSubtitle = deck.metadata.subtitle
-    ? normalizePersianChars(deck.metadata.subtitle).text
-    : undefined;
+  const isRtl = deck.metadata.dir === "rtl";
+  const metadataTitle = normalizeMetadataText(deck.metadata.title, isRtl);
+  const metadataSubtitle = normalizeMetadataText(deck.metadata.subtitle, isRtl);
+  const metadataAuthor = normalizeMetadataText(deck.metadata.author, isRtl);
+  const metadataHeader = normalizeMetadataText(deck.metadata.header, isRtl);
+  const metadataFooter = normalizeMetadataText(deck.metadata.footer, isRtl);
+  const metadataDate = resolveDeckDate(
+    deck.metadata.date,
+    deck.metadata.lang,
+    digitsMode,
+    options.now,
+  );
+  const totalSlides = deck.slides.length;
 
   return {
     ...deck,
@@ -205,13 +214,25 @@ export function applyBidiToDeck(deck: ParsedDeck): ParsedDeck {
       ...deck.metadata,
       ...(metadataTitle !== undefined ? { title: metadataTitle } : {}),
       ...(metadataSubtitle !== undefined ? { subtitle: metadataSubtitle } : {}),
+      ...(metadataAuthor !== undefined ? { author: metadataAuthor } : {}),
+      ...(metadataHeader !== undefined ? { header: metadataHeader } : {}),
+      ...(metadataFooter !== undefined ? { footer: metadataFooter } : {}),
+      ...(metadataDate !== undefined ? { date: metadataDate } : {}),
     },
-    slides: deck.slides.map((slide) => {
+    slides: deck.slides.map((slide, idx) => {
+      const vars: TemplateVars = {
+        ...(metadataTitle !== undefined ? { title: metadataTitle } : {}),
+        ...(metadataSubtitle !== undefined ? { subtitle: metadataSubtitle } : {}),
+        ...(metadataAuthor !== undefined ? { author: metadataAuthor } : {}),
+        ...(metadataDate !== undefined ? { date: metadataDate } : {}),
+        slide: idx + 1,
+        total: totalSlides,
+      };
       const processedElements = slide.elements.map((el) =>
-        processElement(el, slide.dir, digitsMode),
+        processElement(el, slide.dir, digitsMode, vars),
       );
       const processedColumns = slide.columnElements?.map((col) =>
-        col.map((el) => processElement(el, slide.dir, digitsMode)),
+        col.map((el) => processElement(el, slide.dir, digitsMode, vars)),
       );
       return {
         ...slide,

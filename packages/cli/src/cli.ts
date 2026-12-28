@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync, watch } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { listTemplates } from "@negar/themes";
 import { Command } from "commander";
 import {
   buildDeck,
@@ -23,21 +24,28 @@ program
 
 program
   .command("build")
-  .description("Compile a Markdown deck to PPTX and/or offline single-file HTML")
+  .description("Compile a Markdown deck to PPTX, offline single-file HTML, and/or PDF")
   .argument("<input>", "Path to the entry Markdown file")
-  .option("--to <formats>", "Comma-separated output formats (pptx,html)", "pptx,html")
+  .option("--to <formats>", "Comma-separated output formats (pptx,html,pdf)", "pptx,html")
   .option("-o, --out <dir>", "Output directory (defaults to input directory)")
   .option("-t, --theme <id>", "Override theme ID (negar-light, negar-dark)")
   .option("--no-highlight", "Skip Shiki syntax highlighting")
+  .option("--pdf-steps", "Export one PDF page per animation click step")
   .action(
     async (
       input: string,
-      opts: { to?: string; out?: string; theme?: string; highlight?: boolean },
+      opts: {
+        to?: string;
+        out?: string;
+        theme?: string;
+        highlight?: boolean;
+        pdfSteps?: boolean;
+      },
     ) => {
       const formats = parseFormatsFlag(opts.to);
       if (!formats) {
         console.error(
-          `Invalid --to value '${opts.to ?? ""}'. Expected 'pptx', 'html', or 'pptx,html'.`,
+          `Invalid --to value '${opts.to ?? ""}'. Expected comma-separated values from: pptx, html, pdf.`,
         );
         process.exitCode = 1;
         return;
@@ -47,6 +55,7 @@ program
         ...(opts.out !== undefined ? { outDir: opts.out } : {}),
         ...(opts.theme !== undefined ? { themeId: opts.theme } : {}),
         noHighlight: opts.highlight === false,
+        pdfSteps: opts.pdfSteps === true,
       });
       for (const diag of result.diagnostics) {
         const line = formatDiagnostic(diag);
@@ -68,19 +77,26 @@ program
   .command("watch")
   .description("Watch a Markdown deck directory and rebuild automatically on save")
   .argument("<input>", "Path to the entry Markdown file")
-  .option("--to <formats>", "Comma-separated output formats (pptx,html)", "pptx,html")
+  .option("--to <formats>", "Comma-separated output formats (pptx,html,pdf)", "pptx,html")
   .option("-o, --out <dir>", "Output directory (defaults to input directory)")
   .option("-t, --theme <id>", "Override theme ID (negar-light, negar-dark)")
   .option("--no-highlight", "Skip Shiki syntax highlighting")
+  .option("--pdf-steps", "Export one PDF page per animation click step")
   .action(
     async (
       input: string,
-      opts: { to?: string; out?: string; theme?: string; highlight?: boolean },
+      opts: {
+        to?: string;
+        out?: string;
+        theme?: string;
+        highlight?: boolean;
+        pdfSteps?: boolean;
+      },
     ) => {
       const formats = parseFormatsFlag(opts.to);
       if (!formats) {
         console.error(
-          `Invalid --to value '${opts.to ?? ""}'. Expected 'pptx', 'html', or 'pptx,html'.`,
+          `Invalid --to value '${opts.to ?? ""}'. Expected comma-separated values from: pptx, html, pdf.`,
         );
         process.exitCode = 1;
         return;
@@ -93,6 +109,7 @@ program
           ...(opts.out !== undefined ? { outDir: opts.out } : {}),
           ...(opts.theme !== undefined ? { themeId: opts.theme } : {}),
           noHighlight: opts.highlight === false,
+          pdfSteps: opts.pdfSteps === true,
         });
         for (const diag of result.diagnostics) {
           console.warn(formatDiagnostic(diag));
@@ -151,19 +168,30 @@ program
     }
   });
 
+const templateIds = listTemplates()
+  .map((t) => t.id)
+  .join(", ");
+
 program
   .command("new")
-  .description("Scaffold a starter Persian Markdown deck")
+  .description("Scaffold a starter or Iranian academic Persian Markdown deck")
   .argument("[dir]", "Target directory", ".")
-  .option("--template <name>", "Template name (default, lecture)", "default")
-  .action((dir: string, opts: { template?: string }) => {
+  .option("--template <name>", `Template name (${templateIds})`, "default")
+  .option("--list", "List available templates without creating files")
+  .action((dir: string, opts: { template?: string; list?: boolean }) => {
+    if (opts.list) {
+      for (const tpl of listTemplates()) {
+        console.log(`${tpl.id}\t${tpl.nameFa} (${tpl.name}) — ${tpl.description}`);
+      }
+      return;
+    }
     const res = scaffoldNewDeck(dir, opts.template ?? "default");
     if (!res.ok) {
       console.error(res.error);
       process.exitCode = 1;
       return;
     }
-    console.log(`Created starter deck: ${res.path}`);
+    console.log(`Created ${res.templateId ?? "default"} deck: ${res.path}`);
   });
 
 await program.parseAsync(process.argv);

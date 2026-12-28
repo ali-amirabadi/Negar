@@ -96,8 +96,13 @@ describe("safe brace handling and misspelled attribute warnings", () => {
     );
     expect(texts?.[0]).toBe("مجموعه اعداد {1, 2, 3}");
     expect(texts?.[1]).toContain("{anim=fade}");
-    // Standard CommonMark (without Phase 2 remark-math) unescapes \{ to {.
-    expect(texts?.[2]).toContain("$$A = {x, y}$$");
+    // With Phase 2 remark-math, math spans preserve raw LaTeX braces (`\{`, `\}`) untouched.
+    const mathSlideEl = deck.slides[0]?.elements[2];
+    const mathSpans =
+      mathSlideEl?.kind === "text"
+        ? (mathSlideEl.paragraphs[0]?.spans.filter((s) => s.style?.math) ?? [])
+        : [];
+    expect(mathSpans.map((s) => s.text)).toEqual(["S = \\{1, 2, 3\\}", "A = \\{x, y\\}"]);
 
     // Direct stripTrailingAttrs check on math formula ending in `}$` or `}$}`
     expect(stripTrailingAttrs("Set $A = \\{1, 2\\}$").rawAttrs).toBeNull();

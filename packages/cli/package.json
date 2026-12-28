@@ -1,6 +1,6 @@
 {
   "name": "@negar/cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Command-line compiler for Negar Persian-first Markdown presentations (PPTX & offline HTML).",
@@ -28,5 +28,13 @@
     "@negar/pptx": "workspace:*",
     "@negar/themes": "workspace:*",
     "commander": "15.1.0"
+  },
+  "peerDependencies": {
+    "playwright": "1.66.1"
+  },
+  "peerDependenciesMeta": {
+    "playwright": {
+      "optional": true
+    }
   }
 }

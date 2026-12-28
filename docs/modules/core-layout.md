@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Computes deterministic box coordinates (`x`, `y`, `w`, `h` in inches) for all Phase 1 core layouts (`title`, `content`, `two-column`, `image`, `table`, `code`, `blank`), mirrors multi-column layouts in RTL decks, detects vertical and horizontal overflow with source-mapped warnings, and produces the canonical `DeckIR`.
+Computes deterministic box coordinates (`x`, `y`, `w`, `h` in inches) for all core and Phase 2 layouts (`title`, `content`, `two-column`, `image`, `table`, `code`, `comparison`, `full-bleed`, `quote`, `timeline`, `toc`, `blank`), mirrors multi-column/quote/timeline/TOC layouts in RTL decks (flipped by `{dir=ltr}`), auto-populates `toc` slides with `#slide-N` internal links, reserves chrome bands (`onDark: true` on `full-bleed` when chrome is enabled), detects vertical and horizontal overflow with source-mapped warnings, and produces the canonical `DeckIR`.
 
 ## Public API
 
@@ -29,8 +29,10 @@ const ir = layoutDeck(parsed, { theme });
 ## Design Notes
 
 - **Browser-safe & zero extra dependencies:** uses calibrated font-metric heuristics behind an injectable `TextMeasurer` interface so `core` stays fast and WASM-free; a `harfbuzzjs` measurer can plug in later without changing callers.
-- **RTL column mirroring:** when `slide.dir === "rtl"` and `theme.rtlMirror === true`, `col-0` sits on the **right** and `col-1` on the **left** respecting `columnRatios` (e.g. `60/40`).
-- **Overflow diagnostics:** emits `NEG-LAYOUT-001` (vertical overflow) and `NEG-LAYOUT-002` (horizontal code overflow) carrying the original element's `file`, `line`, `column`, and suggested fix.
+- **RTL mirroring (`P2-4`):** when `slide.dir === "rtl"` and `theme.rtlMirror === true`, `col-0` sits on the **right** (`two-column`, `comparison`, 2-column `toc`), `quote` accent bar sits on the **right**, horizontal `timeline` runs **right → left**, and vertical `timeline` (6+ items) places the rail on the **right**; `{dir=ltr}` flips all five to left-to-right.
+- **Full-bleed readability & chrome:** `full-bleed` places the background image (`fit: "cover"`, or `#1E1B4B` fallback if missing/blocked) and `#0F0E1A` (`72%` opacity) scrim across `0, 0, w, h`, colors overlay text `#FAF7F2`/`#E2E8F0`, defaults chrome off like `title`, and sets `onDark: true` when chrome is explicitly enabled (`{chrome=true}`).
+- **Auto-generated `toc`:** collects all non-`title`, non-`toc` slides with headings from the BiDi-processed `deck.slides`, attaches `#slide-N` internal links to badge/title/page-number spans, applies deck `digits` mode, and switches to a 2-column grid for 7+ entries.
+- **Overflow diagnostics:** emits `NEG-LAYOUT-001` (vertical overflow), `NEG-LAYOUT-002` (horizontal code/math overflow), and `NEG-LAYOUT-003` (missing columns/items on `comparison`/`timeline`) carrying the original element's `file`, `line`, `column`, and suggested fix.
 - **Shared coordinate system:** both PPTX (`EMU = Math.round(in * 914400)`) and HTML (`px = in * 96`) render directly from `LayoutBox.rect` inches.
 
 ## Limitations

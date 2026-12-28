@@ -1,0 +1,33 @@
+{
+  "name": "@negar/lsp",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Language Server Protocol (LSP) engine for Negar Persian-first Markdown presentations.",
+  "bin": {
+    "negar-lsp": "./dist/server.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "clean": "node -e \"import('node:fs').then(f=>f.rmSync('dist',{recursive:true,force:true}))\""
+  },
+  "dependencies": {
+    "@negar/bidi": "workspace:*",
+    "@negar/cli": "workspace:*",
+    "@negar/core": "workspace:*",
+    "@negar/pptx": "workspace:*",
+    "@negar/themes": "workspace:*",
+    "vscode-languageserver": "11.0.2",
+    "vscode-languageserver-textdocument": "1.0.16"
+  }
+}

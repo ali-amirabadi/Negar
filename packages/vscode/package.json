@@ -1,0 +1,157 @@
+{
+  "name": "negar-vscode",
+  "displayName": "Negar — Persian Presentation Compiler",
+  "description": "Live offline preview, Shiki code highlighting, diagnostics, completions, quick fixes, and PPTX/HTML/PDF export for Persian-first Negar Markdown presentations.",
+  "version": "0.6.0",
+  "publisher": "ali-amirabadi",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "icon": "media/icon.png",
+  "homepage": "https://github.com/ali-amirabadi/Negar#readme",
+  "bugs": {
+    "url": "https://github.com/ali-amirabadi/Negar/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ali-amirabadi/Negar.git"
+  },
+  "keywords": [
+    "persian",
+    "farsi",
+    "rtl",
+    "bidi",
+    "markdown",
+    "slides",
+    "presentation",
+    "pptx",
+    "powerpoint",
+    "latex",
+    "academic"
+  ],
+  "galleryBanner": {
+    "color": "#1E1B4B",
+    "theme": "dark"
+  },
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Other",
+    "Formatters"
+  ],
+  "activationEvents": [
+    "onLanguage:markdown",
+    "onCommand:negar.openPreview",
+    "onCommand:negar.exportPptx",
+    "onCommand:negar.exportHtml",
+    "onCommand:negar.exportPdf",
+    "onCommand:negar.lintFix",
+    "onCommand:negar.newFromTemplate"
+  ],
+  "main": "./dist/extension.cjs",
+  "contributes": {
+    "commands": [
+      {
+        "command": "negar.openPreview",
+        "category": "Negar",
+        "title": "Open Live Preview",
+        "icon": {
+          "light": "media/preview-light.svg",
+          "dark": "media/preview-dark.svg"
+        }
+      },
+      {
+        "command": "negar.exportPptx",
+        "category": "Negar",
+        "title": "Export to PowerPoint"
+      },
+      {
+        "command": "negar.exportHtml",
+        "category": "Negar",
+        "title": "Export to HTML"
+      },
+      {
+        "command": "negar.exportPdf",
+        "category": "Negar",
+        "title": "Export to PDF"
+      },
+      {
+        "command": "negar.lintFix",
+        "category": "Negar",
+        "title": "Fix Arabic Yeh/Kaf Characters"
+      },
+      {
+        "command": "negar.newFromTemplate",
+        "category": "Negar",
+        "title": "New Deck from Template"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "negar.contextMenu",
+        "label": "Negar"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "when": "editorLangId == markdown",
+          "command": "negar.openPreview",
+          "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "submenu": "negar.contextMenu",
+          "when": "editorLangId == markdown",
+          "group": "9_cutcopypaste"
+        }
+      ],
+      "explorer/context": [
+        {
+          "submenu": "negar.contextMenu",
+          "when": "resourceExtname == .md",
+          "group": "navigation"
+        }
+      ],
+      "negar.contextMenu": [
+        {
+          "command": "negar.openPreview",
+          "group": "1_preview"
+        },
+        {
+          "command": "negar.exportPptx",
+          "group": "2_export@1"
+        },
+        {
+          "command": "negar.exportHtml",
+          "group": "2_export@2"
+        },
+        {
+          "command": "negar.exportPdf",
+          "group": "2_export@3"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "clean": "node -e \"import('node:fs').then(f=>f.rmSync('dist',{recursive:true,force:true}))\""
+  },
+  "dependencies": {
+    "@negar/bidi": "workspace:*",
+    "@negar/cli": "workspace:*",
+    "@negar/core": "workspace:*",
+    "@negar/html": "workspace:*",
+    "@negar/lsp": "workspace:*",
+    "@negar/pptx": "workspace:*",
+    "@negar/themes": "workspace:*",
+    "vscode-languageclient": "12.0.0"
+  },
+  "devDependencies": {
+    "@types/vscode": "1.95.0",
+    "esbuild": "0.28.2"
+  }
+}

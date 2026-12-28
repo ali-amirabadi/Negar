@@ -60,6 +60,8 @@ export {
   ListElementSchema,
   type ListItem,
   ListItemSchema,
+  type MathElement,
+  MathElementSchema,
   type OverflowInfo,
   OverflowInfoSchema,
   type Paragraph,
@@ -70,6 +72,8 @@ export {
   ResolvedDirectionSchema,
   type ShapeElement,
   ShapeElementSchema,
+  type SlideChrome,
+  SlideChromeSchema,
   type SlideElement,
   SlideElementSchema,
   type SlideIR,
@@ -86,6 +90,8 @@ export {
   TableElementSchema,
   type TextAlign,
   TextAlignSchema,
+  type TextAnchor,
+  TextAnchorSchema,
   type TextElement,
   TextElementSchema,
   type TextSpan,
@@ -93,8 +99,13 @@ export {
   validateDeckIR,
 } from "./ir.ts";
 export {
+  CHROME_FOOTER_BAND_IN,
+  CHROME_HEADER_BAND_IN,
+  CHROME_PROGRESS_HEIGHT_IN,
+  hasAnyDeckChrome,
   type LayoutDeckOptions,
   layoutDeck,
+  resolveSlideChrome,
 } from "./layout/layout-deck.ts";
 export {
   createHeuristicTextMeasurer,

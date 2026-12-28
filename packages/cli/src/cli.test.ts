@@ -15,6 +15,8 @@ import { validateOoxmlBuffer } from "@negar/pptx";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   buildDeck,
+  findExternalResourceUrls,
+  findSystemBrowser,
   fixArabicCharsOutsideProtected,
   formatDiagnostic,
   isPathInsideRoot,
@@ -238,6 +240,83 @@ String s = "كتاب"; // يادداشت
 
     expect(parseFormatsFlag(undefined)).toEqual(["pptx", "html"]);
     expect(parseFormatsFlag("html,pptx,pptx")).toEqual(["html", "pptx"]);
-    expect(parseFormatsFlag("pdf")).toBeNull();
+    expect(parseFormatsFlag("pdf")).toEqual(["pdf"]);
+    expect(parseFormatsFlag("pptx,html,pdf")).toEqual(["pptx", "html", "pdf"]);
+    expect(parseFormatsFlag("docx")).toBeNull();
+  });
+
+  it("exports PDF via injected exporter, forwards --pdf-steps, handles Persian paths, and aborts writes on error", async () => {
+    const dir = makeTempDir("negar-pdf-");
+    const outDir = join(dir, "خروجی پی‌دی‌اف");
+    const file = join(dir, "اسلاید ریاضی.md");
+    writeFileSync(file, `## آزمون PDF\n\nفرمول $\\frac{a+b}{c-d}$ و متن ساده $5 تا $10\n`, "utf8");
+
+    const calls: Array<{ steps: boolean; widthIn: number; heightIn: number; htmlLen: number }> = [];
+    const okRes = await buildDeck(file, {
+      outDir,
+      formats: ["html", "pdf"],
+      pdfSteps: true,
+      noHighlight: true,
+      pdfExporter: async (html, opts) => {
+        calls.push({
+          steps: Boolean(opts.steps),
+          widthIn: opts.widthIn,
+          heightIn: opts.heightIn,
+          htmlLen: html.length,
+        });
+        return { ok: true, bytes: Buffer.from("%PDF-1.4\n%test\n"), pageCount: 1 };
+      },
+    });
+    expect(okRes.hasErrors).toBe(false);
+    expect(okRes.outputs.map((o) => o.format)).toEqual(["html", "pdf"]);
+    expect(existsSync(join(outDir, "اسلاید ریاضی.pdf"))).toBe(true);
+    expect(calls[0]?.steps).toBe(true);
+    expect(calls[0]?.widthIn).toBeCloseTo(13.333, 2);
+    expect(calls[0]?.htmlLen).toBeGreaterThan(100);
+
+    // Exporter failure must abort ALL writes (no partial HTML written).
+    const failOutDir = join(dir, "خروجی خطا");
+    const failRes = await buildDeck(file, {
+      outDir: failOutDir,
+      formats: ["html", "pdf"],
+      noHighlight: true,
+      pdfExporter: async () => ({
+        ok: false,
+        diagnostic: {
+          code: "NEG-PDF-001",
+          severity: "error",
+          message: "Simulated Chromium missing",
+          location: { file: "اسلاید ریاضی.md", line: 1, column: 1 },
+          suggestion: "Install Chromium.",
+        },
+      }),
+    });
+    expect(failRes.hasErrors).toBe(true);
+    expect(failRes.diagnostics.some((d) => d.code === "NEG-PDF-001")).toBe(true);
+    expect(existsSync(join(failOutDir, "اسلاید ریاضی.html"))).toBe(false);
+    expect(existsSync(join(failOutDir, "اسلاید ریاضی.pdf"))).toBe(false);
+
+    // Invalid LaTeX in PPTX skips PDF export cleanly.
+    const badMathFile = join(dir, "bad-math.md");
+    writeFileSync(badMathFile, `## بد\n\n$$\\frac{1$$\n`, "utf8");
+    let pdfCalled = false;
+    const badMathRes = await buildDeck(badMathFile, {
+      outDir: failOutDir,
+      formats: ["pptx", "pdf"],
+      noHighlight: true,
+      pdfExporter: async () => {
+        pdfCalled = true;
+        return { ok: true, bytes: Buffer.from("%PDF-1.4\n"), pageCount: 1 };
+      },
+    });
+    expect(badMathRes.hasErrors).toBe(true);
+    expect(badMathRes.diagnostics.some((d) => d.code === "NEG-MATH-001")).toBe(true);
+    expect(pdfCalled).toBe(false);
+
+    // Offline external URL pre-check & system browser discovery helpers.
+    expect(findExternalResourceUrls('<img src="https://example.com/x.png">')).toHaveLength(1);
+    expect(findExternalResourceUrls('<img src="data:image/png;base64,AA==">')).toEqual([]);
+    const sysBrowser = findSystemBrowser();
+    expect(sysBrowser === null || typeof sysBrowser === "string").toBe(true);
   });
 });

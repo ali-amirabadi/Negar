@@ -3,18 +3,25 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { applyBidiToDeck } from "@negar/bidi";
 import { createDiagnostic, type Diagnostic, hasErrors, layoutDeck, parseDeck } from "@negar/core";
 import { renderHtml } from "@negar/html";
-import { highlightDeckCode, renderPptx } from "@negar/pptx";
-import { DEFAULT_THEME_ID, getTheme, listThemes } from "@negar/themes";
-import { collectLocalImageAssets, createOsIncludeResolver } from "./fs-sandbox.ts";
-import { fixArabicCharsOutsideProtected } from "./lint-fix.ts";
+import { highlightDeckCode, renderPptxWithDiagnostics } from "@negar/pptx";
+import { DEFAULT_THEME_ID, getTemplate, getTheme, listTemplates, listThemes } from "@negar/themes";
+import {
+  collectLocalImageAssets,
+  collectLogoAsset,
+  createOsIncludeResolver,
+} from "./fs-sandbox.ts";
+import { fixArabicCharsOutsideProtected, lintZwnjOutsideProtected } from "./lint-fix.ts";
+import { exportPdfFromHtml, type PdfExporter } from "./pdf.ts";
 
-export type OutputFormat = "pptx" | "html";
+export type OutputFormat = "pptx" | "html" | "pdf";
 
 export interface BuildOptions {
   readonly formats?: readonly OutputFormat[];
   readonly outDir?: string;
   readonly themeId?: string;
   readonly noHighlight?: boolean;
+  readonly pdfSteps?: boolean;
+  readonly pdfExporter?: PdfExporter;
 }
 
 export interface BuiltOutput {
@@ -49,7 +56,7 @@ export function parseFormatsFlag(raw: string | undefined): OutputFormat[] | null
   const seen = new Set<OutputFormat>();
   for (const part of raw.split(",")) {
     const token = part.trim().toLowerCase();
-    if (token === "pptx" || token === "html") {
+    if (token === "pptx" || token === "html" || token === "pdf") {
       seen.add(token);
     } else if (token.length > 0) {
       return null;
@@ -128,6 +135,43 @@ export async function buildDeck(
   }
 
   const assets = collectLocalImageAssets(parsed.slides, rootDir, diagnostics);
+  if (formats.includes("pptx")) {
+    const assetById = new Map(assets.map((a) => [a.id, a]));
+    for (const slide of parsed.slides) {
+      if (slide.layout !== "full-bleed") continue;
+      for (const el of slide.elements) {
+        if (el.kind === "image" && el.resolvedAssetId) {
+          const asset = assetById.get(el.resolvedAssetId);
+          if (asset?.mimeType === "image/svg+xml") {
+            diagnostics.push(
+              createDiagnostic(
+                "NEG-ASSET-002",
+                "warning",
+                `SVG full-bleed image '${asset.sourcePath}' renders in HTML/PDF/Preview, but PowerPoint requires a PNG/JPEG image for reliable display.`,
+                el.location,
+                "Supply a `.png` or `.jpg` background image for full-bleed slides.",
+              ),
+            );
+          }
+        }
+      }
+    }
+  }
+  const logoAsset = collectLogoAsset(parsed.metadata.logo, rootDir, diagnostics, entryFile);
+  if (logoAsset) {
+    assets.push(logoAsset);
+    if (logoAsset.mimeType === "image/svg+xml" && formats.includes("pptx")) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-ASSET-002",
+          "warning",
+          `SVG logo '${logoAsset.sourcePath}' renders in HTML/PDF/Preview, but PowerPoint requires a PNG/JPEG logo for reliable display.`,
+          { file: entryFile, line: 1, column: 1 },
+          "Supply a `.png` logo file in frontmatter `logo:` so PowerPoint displays it cleanly.",
+        ),
+      );
+    }
+  }
   const bidiDeck = applyBidiToDeck(parsed);
   let ir = layoutDeck(bidiDeck, { theme, assets });
 
@@ -161,29 +205,80 @@ export async function buildDeck(
   const stem = stemName(absInput);
   const outputs: BuiltOutput[] = [];
 
+  const pptxDiagnostics: Diagnostic[] = [];
+  const pdfDiagnostics: Diagnostic[] = [];
+  const pendingWrites: Array<{ format: OutputFormat; path: string; bytes: Uint8Array }> = [];
+  let cachedHtml: string | null = null;
+  const getHtml = (): string => {
+    if (cachedHtml === null) {
+      cachedHtml = renderHtml(ir, { codeFont: theme.typography.codeFont });
+    }
+    return cachedHtml;
+  };
+
   for (const format of formats) {
     if (format === "pptx") {
-      const bytes = renderPptx(ir, {
+      const rendered = renderPptxWithDiagnostics(ir, {
         codeFont: theme.typography.codeFont,
         ...(theme.typography.codeFontAdvanceRatio !== undefined
           ? { codeFontAdvanceRatio: theme.typography.codeFontAdvanceRatio }
           : {}),
       });
-      const outPath = join(outDir, `${stem}.pptx`);
-      writeFileSync(outPath, bytes);
-      outputs.push({ format: "pptx", path: outPath, bytes: bytes.byteLength });
+      pptxDiagnostics.push(...rendered.diagnostics);
+      pendingWrites.push({
+        format: "pptx",
+        path: join(outDir, `${stem}.pptx`),
+        bytes: rendered.bytes,
+      });
     } else if (format === "html") {
-      const html = renderHtml(ir, { codeFont: theme.typography.codeFont });
-      const buf = Buffer.from(html, "utf8");
-      const outPath = join(outDir, `${stem}.html`);
-      writeFileSync(outPath, buf);
-      outputs.push({ format: "html", path: outPath, bytes: buf.byteLength });
+      const buf = Buffer.from(getHtml(), "utf8");
+      pendingWrites.push({
+        format: "html",
+        path: join(outDir, `${stem}.html`),
+        bytes: buf,
+      });
+    } else if (format === "pdf") {
+      // Abort PDF launch early if earlier stages (e.g. PPTX math) already reported errors.
+      if (hasErrors([...deduped, ...pptxDiagnostics])) {
+        continue;
+      }
+      const exporter = options.pdfExporter ?? exportPdfFromHtml;
+      const pdfRes = await exporter(getHtml(), {
+        widthIn: ir.theme.slideSize.widthIn,
+        heightIn: ir.theme.slideSize.heightIn,
+        steps: options.pdfSteps === true,
+        file: entryFile,
+      });
+      if (!pdfRes.ok) {
+        pdfDiagnostics.push(pdfRes.diagnostic);
+      } else {
+        pendingWrites.push({
+          format: "pdf",
+          path: join(outDir, `${stem}.pdf`),
+          bytes: pdfRes.bytes,
+        });
+      }
     }
+  }
+
+  const finalDiags = sortDiagnostics([...deduped, ...pptxDiagnostics, ...pdfDiagnostics]);
+  if (hasErrors(finalDiags)) {
+    return {
+      outputs: [],
+      diagnostics: finalDiags,
+      hasErrors: true,
+      elapsedMs: Date.now() - started,
+    };
+  }
+
+  for (const pending of pendingWrites) {
+    writeFileSync(pending.path, pending.bytes);
+    outputs.push({ format: pending.format, path: pending.path, bytes: pending.bytes.byteLength });
   }
 
   return {
     outputs,
-    diagnostics: deduped,
+    diagnostics: finalDiags,
     hasErrors: false,
     elapsedMs: Date.now() - started,
   };
@@ -236,8 +331,13 @@ export function lintDeck(
   const themeId = options.themeId ?? parsed.metadata.theme ?? DEFAULT_THEME_ID;
   const theme = getTheme(themeId) ?? getTheme(DEFAULT_THEME_ID);
   const layoutDiags = theme ? layoutDeck(applyBidiToDeck(parsed), { theme }).diagnostics : [];
+  const zwnjWarnings = lintZwnjOutsideProtected(sourceToCheck, entryFile).warnings;
 
-  const combined = sortDiagnostics([...layoutDiags, ...(fixed ? [] : fixResult.warnings)]);
+  const combined = sortDiagnostics([
+    ...layoutDiags,
+    ...(fixed ? [] : fixResult.warnings),
+    ...zwnjWarnings,
+  ]);
   return {
     diagnostics: combined,
     hasErrors: hasErrors(combined),
@@ -246,93 +346,25 @@ export function lintDeck(
   };
 }
 
-const DEFAULT_TEMPLATE = `---
-title: ارائه‌ی نمونه با نگار
-author: نام ارائه‌دهنده
-lang: fa
-digits: persian
-theme: negar-light
-transition: fade
-aspectRatio: "16:9"
----
-
-# ارائه‌ی نمونه با نگار {.title-slide}
-
-ساخته شده با Markdown فارسی‌اول — خروجی PPTX و HTML آفلاین
-
----
-
-## نکات کلیدی {transition=push-left}
-
-- نوشتار راست‌به‌چپ واقعی همراه با عبارات فنی مثل O(n log n) {anim=fade-up click}
-- کد و کامنت فارسی در یک گروه واحد {anim=fade with delay=0.2s}
-- انیمیشن و گذار بومی در PowerPoint و HTML آفلاین {anim=appear click}
-
----
-
-## نمونه‌ی کد
-
-\`\`\`java {anim=fade-up click highlight="2"}
-int mid = (lo + hi) / 2; // محاسبه‌ی میانه
-String msg = "سلام نگار"; // توضیح فارسی کنار رشته
-merge(a, lo, mid, hi); // ادغام نهایی
-\`\`\`
-
-::: notes
-این یادداشت سخنران در نمای Presenter یا کلید N در HTML نمایش داده می‌شود.
-:::
-`;
-
-const LECTURE_TEMPLATE = `---
-title: جلسه‌ی ۱ — مرتب‌سازی ادغامی
-author: مدرس درس ساختمان داده
-lang: fa
-digits: persian
-theme: negar-light
-transition: fade
-aspectRatio: "16:9"
----
-
-# مرتب‌سازی ادغامی (Merge Sort) {.title-slide}
-
-ساختمان داده و الگوریتم‌ها — جلسه‌ی ۱
-
----
-
-## ایده‌ی اصلی: تقسیم و حل
-
-::: columns 55/45
-- آرایه را به دو نیمه‌ی برابر تقسیم می‌کنیم {anim=fade-up click}
-- هر نیمه را به‌صورت بازگشتی مرتب می‌کنیم {anim=fade-up click}
-- دو نیمه‌ی مرتب را در زمان O(n) ادغام می‌کنیم {anim=fade-up click}
-+++
-| معیار | مقدار |
-|---|---|
-| بدترین زمان | O(n log n) |
-| میانگین زمان | O(n log n) |
-| حافظه‌ی کمکی | O(n) |
-:::
-
----
-
-## شبه‌کد ادغام {transition=wipe-right}
-
-\`\`\`java {anim=fade-up click duration=0.6s highlight="2"}
-int mid = (lo + hi) / 2; // نقطه‌ی میانی
-sort(a, lo, mid); // مرتب‌سازی نیمه‌ی چپ
-sort(a, mid + 1, hi); // مرتب‌سازی نیمه‌ی راست
-merge(a, lo, mid, hi); // ادغام دو نیمه
-\`\`\`
-`;
-
 export interface ScaffoldResult {
   readonly ok: boolean;
   readonly path?: string;
+  readonly templateId?: string;
   readonly error?: string;
 }
 
-/** Scaffold a starter Persian Markdown presentation without overwriting an existing file. */
+/** Scaffold a starter or Iranian academic Markdown presentation without overwriting an existing file. */
 export function scaffoldNewDeck(targetDir: string, template = "default"): ScaffoldResult {
+  const resolvedTemplate = getTemplate(template.trim());
+  if (!resolvedTemplate) {
+    const valid = listTemplates()
+      .map((t) => t.id)
+      .join(", ");
+    return {
+      ok: false,
+      error: `Unknown template '${template}'. Available templates: ${valid}.`,
+    };
+  }
   const dir = resolve(targetDir);
   mkdirSync(dir, { recursive: true });
   const targetPath = join(dir, "slides.md");
@@ -342,7 +374,6 @@ export function scaffoldNewDeck(targetDir: string, template = "default"): Scaffo
       error: `File already exists: '${targetPath}'. Choose another directory to avoid overwriting it.`,
     };
   }
-  const content = template === "lecture" ? LECTURE_TEMPLATE : DEFAULT_TEMPLATE;
-  writeFileSync(targetPath, content, "utf8");
-  return { ok: true, path: targetPath };
+  writeFileSync(targetPath, resolvedTemplate.markdown, "utf8");
+  return { ok: true, path: targetPath, templateId: resolvedTemplate.id };
 }

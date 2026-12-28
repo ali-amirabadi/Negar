@@ -8,6 +8,7 @@ import {
   stripTrailingAttrs,
   validateRelativePath,
 } from "../index.ts";
+import { maskCurrencyDollars } from "./parse-deck.ts";
 import { mapMdastLocation, matchFenceOpen } from "./source-lines.ts";
 
 function makeMemoryResolver(
@@ -590,4 +591,228 @@ transition:
       file: "fallback.md",
     });
   });
+
+  it("parses inline math spans and display math blocks with optional animations", () => {
+    const md = `## ریاضی
+
+مقدار $O(n \\log n)$ در جمله‌ی فارسی
+
+$$ {anim=fade-up click duration=0.5s}
+\\frac{a+b}{c-d}
+$$
+`;
+    const deck = parseDeck(md, { file: "math-parse.md" });
+    expect(deck.diagnostics).toEqual([]);
+    const slide = deck.slides[0];
+    const textEl = slide?.elements.find((e) => e.kind === "text");
+    expect(textEl?.kind === "text" && textEl.paragraphs[0]?.spans.some((s) => s.style?.math)).toBe(
+      true,
+    );
+    const mathEl = slide?.elements.find((e) => e.kind === "math");
+    expect(mathEl?.kind === "math" && mathEl.latex).toBe("\\frac{a+b}{c-d}");
+    expect(slide?.animations).toHaveLength(1);
+    expect(slide?.animations[0]?.from).toBe("bottom");
+  });
+
+  it("keeps ordinary dollar signs and escaped \\$ as plain text while parsing real math", () => {
+    const md = `## قیمت و ریاضی
+
+قیمت $5 تا $10 است
+
+هزینه $100 و سود $20
+
+قیمت \\$5 تا \\$10 است
+
+مقدار \\$x\\$ در متن
+
+فروش $1,000 تا $2,500 دلار
+
+نرخ $ 5 تا $ 10
+
+بازه ($5) و ($10)
+
+قیمت $۵ تا $۱۰ است
+
+قیمت $5 تا $10 و فرمول $x + 1$ است
+
+کد درون‌خطی \`$5 تا $10\` و مقدار تنها $5 است
+
+مقدار $a$ و $b$، ($x$).
+
+\`\`\`sh
+echo "$5 تا $10"
+\`\`\`
+
+$$
+\\text{\\$5} + x
+$$
+
+| شرح | مبلغ | پیچیدگی |
+| --- | --- | --- |
+| هزینه | $5 تا $10 | $O(n \\log n)$ |
+`;
+    const deck = parseDeck(md, { file: "dollar.md" });
+    expect(deck.diagnostics).toEqual([]);
+    const els = deck.slides[0]?.elements ?? [];
+    const textEls = els.filter((e) => e.kind === "text");
+    const spansOf = (idx: number) =>
+      textEls[idx]?.kind === "text" ? (textEls[idx]?.paragraphs[0]?.spans ?? []) : [];
+
+    // Currency-only lines must have zero math spans and preserve exact `$` text.
+    expect(spansOf(0)).toEqual([{ text: "قیمت $5 تا $10 است" }]);
+    expect(spansOf(1)).toEqual([{ text: "هزینه $100 و سود $20" }]);
+    expect(spansOf(2)).toEqual([{ text: "قیمت $5 تا $10 است" }]);
+    expect(spansOf(3)).toEqual([{ text: "مقدار $x$ در متن" }]);
+    expect(spansOf(4)).toEqual([{ text: "فروش $1,000 تا $2,500 دلار" }]);
+    expect(spansOf(5)).toEqual([{ text: "نرخ $ 5 تا $ 10" }]);
+    expect(spansOf(6)).toEqual([{ text: "بازه ($5) و ($10)" }]);
+    expect(spansOf(7)).toEqual([{ text: "قیمت $۵ تا $۱۰ است" }]);
+
+    // Mixed currency + real inline math on the same line: currency stays text, formula parses as math.
+    expect(spansOf(8)).toEqual([
+      { text: "قیمت $5 تا $10 و فرمول " },
+      { text: "x + 1", style: { math: true } },
+      { text: " است" },
+    ]);
+
+    // Inline code and lone `$5` stay non-math.
+    const codeLine = spansOf(9);
+    expect(codeLine.some((s) => s.style?.math)).toBe(false);
+    expect(codeLine.some((s) => s.style?.code && s.text === "$5 تا $10")).toBe(true);
+
+    // Real inline math followed by punctuation still parses.
+    expect(
+      spansOf(10)
+        .filter((s) => s.style?.math)
+        .map((s) => s.text),
+    ).toEqual(["a", "b", "x"]);
+
+    // Table cell keeps `$5 تا $10` plain while parsing `$O(n \log n)$` as math.
+    const table = els.find((e) => e.kind === "table");
+    expect(table?.kind).toBe("table");
+    if (table?.kind === "table") {
+      expect(table.rows[0]?.[1]?.paragraphs[0]?.spans).toEqual([{ text: "$5 تا $10" }]);
+      expect(table.rows[0]?.[2]?.paragraphs[0]?.spans).toEqual([
+        { text: "O(n \\log n)", style: { math: true } },
+      ]);
+    }
+
+    // Fenced code and display math remain untouched.
+    const codeEl = els.find((e) => e.kind === "code");
+    expect(codeEl?.kind === "code" && codeEl.code).toContain("$5 تا $10");
+    const displayMath = els.find((e) => e.kind === "math");
+    expect(displayMath?.kind === "math" && displayMath.latex).toBe("\\text{\\$5} + x");
+
+    // Edge cases for maskCurrencyDollars linear guard (unclosed backticks, `$$`, repeated `$5 `).
+    expect(maskCurrencyDollars("no dollars").sentinel).toBeNull();
+    const unclosedTick = maskCurrencyDollars("قیمت `$5 تا $10");
+    expect(unclosedTick.sentinel).not.toBeNull();
+    const doubleInline = maskCurrencyDollars("$$x$$ و $5 تا $10");
+    expect(doubleInline.text.startsWith("$$x$$")).toBe(true);
+    const manyDollars = maskCurrencyDollars("$5 ".repeat(1000));
+    expect(manyDollars.text.includes("$")).toBe(false);
+    const mixedParagraph = maskCurrencyDollars("قیمت $5\n\nفرمول $x$");
+    expect(mixedParagraph.text.endsWith("$x$")).toBe(true);
+    const beforeDisplay = maskCurrencyDollars("قیمت $5 $$\n\\frac{1}{2}\n$$");
+    expect(beforeDisplay.text.endsWith("$$")).toBe(true);
+    const escapedInsideMath = maskCurrencyDollars("$\\text{\\$5} + x$");
+    expect(escapedInsideMath.text).toBe("$\\text{\\$5} + x$");
+  });
+
+  it("attaches trailing {anim=...} and {dir=...} to GFM tables and warns on unsupported attrs across blocks", () => {
+    const tableMd = `## جدول با انیمیشن
+
+| ستون ۱ | ستون ۲ |
+| --- | --- |
+| الف | ب |
+{anim=fade-up click duration=0.6s dir=ltr}
+
+| ج | د |
+| --- | --- |
+| ۱ | ۲ |
+
+{transition=fade}
+`;
+    const tableDeck = parseDeck(tableMd, { file: "table-anim.md" });
+    expect(tableDeck.diagnostics).toEqual([]);
+    const tables = tableDeck.slides[0]?.elements.filter((e) => e.kind === "table") ?? [];
+    expect(tables).toHaveLength(2);
+    expect(tables[0]?.kind === "table" && tables[0].dir).toBe("ltr");
+    expect(tables[0]?.kind === "table" && tables[0].animation?.effect).toBe("fade");
+    expect(tables[0]?.kind === "table" && tables[0].animation?.from).toBe("bottom");
+    expect(tables[0]?.kind === "table" && tables[0].animation?.durationMs).toBe(600);
+    expect(tableDeck.slides[0]?.animations).toHaveLength(1);
+    expect(tableDeck.slides[0]?.animations[0]?.targetId).toBe(tables[0]?.id);
+    expect(tableDeck.slides[0]?.transition?.type).toBe("fade");
+
+    const warnMd = `## تیتر {highlight="1" foo=bar .fancy}
+
+متن ساده {layout=code transition=fade delay=0.2s bar}
+
+- مورد {highlight="2" with}
+
+![img](./a.png) {dir=ltr .title-slide}
+
+\`\`\`js {dir=ltr}
+const x = 1;
+\`\`\`
+
+\`\`\`js {hilight="1"}
+const y = 2;
+\`\`\`
+
+$$ {dir=ltr}
+x + 1
+$$
+
+$$ {anmi=fade}
+y + 1
+$$
+
+| الف | ب |
+| --- | --- |
+| ۱ | ۲ |
+{anim=fade click highlight="1" layout=code}
+
+---
+
+## اسلاید دوم
+
+{anim=fade}
+`;
+    const warnDeck = parseDeck(warnMd, { file: "unsupported.md" });
+    const warnings = warnDeck.diagnostics.filter(
+      (d) => d.code === "NEG-PARSE-005" && d.severity === "warning",
+    );
+    const msgs = warnings.map((w) => w.message);
+    expect(msgs.some((m) => m.includes("'highlight'") && m.includes("heading"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'foo'") && m.includes("heading"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'.fancy'") && m.includes("heading"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'layout'") && m.includes("paragraph"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'transition'") && m.includes("paragraph"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'delay'") && m.includes("paragraph"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'bar'") && m.includes("paragraph"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'highlight'") && m.includes("list-item"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'with'") && m.includes("list-item"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'dir'") && m.includes("image"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'.title-slide'") && m.includes("image"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'dir'") && m.includes("code"))).toBe(true);
+    expect(msgs.some((m) => m.includes("misspelled") && wLine(warnings, "hilight"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'dir'") && m.includes("math"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'highlight'") && m.includes("table"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'layout'") && m.includes("table"))).toBe(true);
+    expect(msgs.some((m) => m.includes("'anim'") && m.includes("slide"))).toBe(true);
+    expect(warnings.every((w) => w.location.file === "unsupported.md" && w.location.line > 0)).toBe(
+      true,
+    );
+  });
 });
+
+function wLine(
+  warnings: readonly { suggestion: string; location: { line: number } }[],
+  key: string,
+): boolean {
+  return warnings.some(
+    (w) => w.suggestion.includes("highlight") && key === "hilight" && w.location.line === 13,
+  );
+}

@@ -1,5 +1,11 @@
 export { type HighlightDeckOptions, highlightDeckCode } from "./highlight.ts";
-export { type RenderPptxOptions, renderPptx } from "./render-pptx.ts";
+export { latexToOmml, type MathOmmlOptions, type MathOmmlResult } from "./math-omml.ts";
+export {
+  type RenderPptxOptions,
+  type RenderPptxResult,
+  renderPptx,
+  renderPptxWithDiagnostics,
+} from "./render-pptx.ts";
 export {
   buildSlideTimingXml,
   buildTransitionXml,

@@ -12,6 +12,7 @@ import type {
   Table,
 } from "mdast";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { createDiagnostic, type Diagnostic, type SourceLocation } from "../diagnostics.ts";
@@ -26,8 +27,10 @@ import type {
   InlineStyle,
   ListElement,
   ListItem,
+  MathElement,
   Paragraph,
   ResolvedDirection,
+  SlideChrome,
   SlideElement,
   SlideLayoutType,
   SlideTransition,
@@ -36,12 +39,18 @@ import type {
   TextElement,
   TextSpan,
 } from "../ir.ts";
-import { type ParsedAttrs, parseAttrs, stripTrailingAttrs } from "./attrs.ts";
+import {
+  KNOWN_ATTR_FLAGS,
+  KNOWN_ATTR_KEYS,
+  type ParsedAttrs,
+  parseAttrs,
+  stripTrailingAttrs,
+} from "./attrs.ts";
 import { parseDirectiveBlocks, splitSlides } from "./blocks.ts";
 import { buildCodeLines } from "./code-lines.ts";
 import { extractFrontmatter } from "./frontmatter.ts";
 import { expandIncludes } from "./include.ts";
-import { type IncludeResolver, sanitizeHref } from "./security.ts";
+import { type IncludeResolver, sanitizeHref, validateRelativePath } from "./security.ts";
 import {
   mapMdastLocation,
   normalizeNewlines,
@@ -63,6 +72,7 @@ export interface ParsedSlide {
   readonly transition?: SlideTransition;
   readonly notes?: string;
   readonly columnRatios?: number[];
+  readonly chrome?: Partial<SlideChrome>;
   readonly elements: SlideElement[];
   readonly columnElements?: SlideElement[][];
   readonly animations: AnimationStep[];
@@ -75,11 +85,277 @@ export interface ParsedDeck {
   readonly diagnostics: Diagnostic[];
 }
 
-const mdProcessor = unified().use(remarkParse).use(remarkGfm);
+const mdProcessor = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
+
+function isAsciiOrPersianDigit(ch: string | undefined): boolean {
+  if (!ch) return false;
+  const code = ch.charCodeAt(0);
+  return (
+    (code >= 0x30 && code <= 0x39) ||
+    (code >= 0x06f0 && code <= 0x06f9) ||
+    (code >= 0x0660 && code <= 0x0669)
+  );
+}
+
+function isInlineWhitespace(ch: string | undefined): boolean {
+  return ch === undefined || ch === " " || ch === "\t" || ch === "\n" || ch === "\r";
+}
+
+function pickUnusedSentinel(text: string): string | null {
+  for (let cp = 0xe000; cp <= 0xe0ff; cp += 1) {
+    const ch = String.fromCharCode(cp);
+    if (!text.includes(ch)) return ch;
+  }
+  return null;
+}
+
+function matchFenceStart(line: string): { marker: string; len: number } | null {
+  let i = 0;
+  while (i < line.length && i < 3 && line[i] === " ") i += 1;
+  const ch = line[i];
+  if (ch !== "`" && ch !== "~") return null;
+  let len = 0;
+  while (line[i + len] === ch) len += 1;
+  if (len < 3) return null;
+  return { marker: ch, len };
+}
+
+function isFenceClose(line: string, marker: string, minLen: number): boolean {
+  let i = 0;
+  while (i < line.length && i < 3 && line[i] === " ") i += 1;
+  let len = 0;
+  while (line[i + len] === marker) len += 1;
+  if (len < minLen) return false;
+  for (let k = i + len; k < line.length; k += 1) {
+    const c = line[k];
+    if (c !== " " && c !== "\t") return false;
+  }
+  return true;
+}
+
+/**
+ * Linear-time Pandoc-style single-dollar guard so ordinary currency text like
+ * "قیمت $5 تا $10" stays plain text while real math ($x$, $O(n \log n)$) and
+ * escaped dollars (\$5) work identically to LaTeX/Pandoc.
+ *
+ * Uses a single Private Use Area sentinel character so column offsets never shift.
+ */
+export function maskCurrencyDollars(input: string): { text: string; sentinel: string | null } {
+  if (!input.includes("$")) return { text: input, sentinel: null };
+  const sentinel = pickUnusedSentinel(input);
+  if (sentinel === null) return { text: input, sentinel: null };
+
+  const out: string[] = [];
+  const len = input.length;
+  let i = 0;
+  let activeFence: { marker: string; len: number } | null = null;
+  let inDisplayMath = false;
+  let atLineStart = true;
+
+  const findClosingBackticks = (start: number, tickLen: number): number => {
+    let k = start;
+    while (k < len) {
+      if (input[k] === "\n" && k + 1 < len && input[k + 1] === "\n") return -1;
+      if (input[k] === "`") {
+        let run = 0;
+        while (input[k + run] === "`") run += 1;
+        if (run === tickLen) return k + run;
+        k += run;
+      } else {
+        k += 1;
+      }
+    }
+    return -1;
+  };
+
+  while (i < len) {
+    if (atLineStart) {
+      const nl = input.indexOf("\n", i);
+      const lineEnd = nl === -1 ? len : nl;
+      const line = input.slice(i, lineEnd);
+      if (activeFence) {
+        out.push(input.slice(i, nl === -1 ? len : nl + 1));
+        if (isFenceClose(line, activeFence.marker, activeFence.len)) {
+          activeFence = null;
+        }
+        i = nl === -1 ? len : nl + 1;
+        atLineStart = true;
+        continue;
+      }
+      if (!inDisplayMath) {
+        const fence = matchFenceStart(line);
+        if (fence) {
+          activeFence = fence;
+          out.push(input.slice(i, nl === -1 ? len : nl + 1));
+          i = nl === -1 ? len : nl + 1;
+          atLineStart = true;
+          continue;
+        }
+      }
+      if (line.trimStart().startsWith("$$")) {
+        const trimmed = line.trimStart();
+        // Single-line `$$ ... $$` toggles on and off on the same line.
+        const secondOpen = trimmed.indexOf("$$", 2);
+        if (!inDisplayMath && secondOpen === -1) {
+          inDisplayMath = true;
+        } else if (inDisplayMath) {
+          inDisplayMath = false;
+        }
+        out.push(input.slice(i, nl === -1 ? len : nl + 1));
+        i = nl === -1 ? len : nl + 1;
+        atLineStart = true;
+        continue;
+      }
+      if (inDisplayMath) {
+        out.push(input.slice(i, nl === -1 ? len : nl + 1));
+        i = nl === -1 ? len : nl + 1;
+        atLineStart = true;
+        continue;
+      }
+    }
+
+    const ch = input[i];
+    if (ch === "\n") {
+      out.push(ch);
+      i += 1;
+      atLineStart = true;
+      continue;
+    }
+    atLineStart = false;
+
+    if (ch === "\\" && i + 1 < len) {
+      out.push(input.slice(i, i + 2));
+      atLineStart = input[i + 1] === "\n";
+      i += 2;
+      continue;
+    }
+
+    if (ch === "`") {
+      let tickLen = 0;
+      while (input[i + tickLen] === "`") tickLen += 1;
+      const closeEnd = findClosingBackticks(i + tickLen, tickLen);
+      if (closeEnd !== -1) {
+        out.push(input.slice(i, closeEnd));
+        i = closeEnd;
+        continue;
+      }
+      out.push(input.slice(i, i + tickLen));
+      i += tickLen;
+      continue;
+    }
+
+    if (ch !== "$") {
+      out.push(ch ?? "");
+      i += 1;
+      continue;
+    }
+
+    let dollarLen = 0;
+    while (input[i + dollarLen] === "$") dollarLen += 1;
+    if (dollarLen >= 2) {
+      // Preserve `$$...$$` inline display math pairs untouched.
+      const closeIdx = input.indexOf("$$", i + dollarLen);
+      if (closeIdx !== -1) {
+        out.push(input.slice(i, closeIdx + 2));
+        i = closeIdx + 2;
+      } else {
+        out.push(input.slice(i, i + dollarLen));
+        i += dollarLen;
+      }
+      continue;
+    }
+
+    // Single `$`: opening delimiter must not be followed by whitespace.
+    if (isInlineWhitespace(input[i + 1])) {
+      out.push(sentinel);
+      i += 1;
+      continue;
+    }
+
+    // Scan forward to the next unescaped `$` within the same paragraph.
+    let j = i + 1;
+    let closePos = -1;
+    let sawDoubleDollar = false;
+    while (j < len) {
+      const c = input[j];
+      if (c === "\n") {
+        let p = j + 1;
+        while (p < len && (input[p] === " " || input[p] === "\t")) p += 1;
+        if (p < len && input[p] === "\n") break;
+        j += 1;
+        continue;
+      }
+      if (c === "\\" && j + 1 < len) {
+        j += 2;
+        continue;
+      }
+      if (c === "`") {
+        let tickLen = 0;
+        while (input[j + tickLen] === "`") tickLen += 1;
+        const closeEnd = findClosingBackticks(j + tickLen, tickLen);
+        j = closeEnd !== -1 ? closeEnd : j + tickLen;
+        continue;
+      }
+      if (c === "$") {
+        if (input[j + 1] === "$") {
+          sawDoubleDollar = true;
+          break;
+        }
+        closePos = j;
+        break;
+      }
+      j += 1;
+    }
+
+    if (
+      !sawDoubleDollar &&
+      closePos !== -1 &&
+      !isInlineWhitespace(input[closePos - 1]) &&
+      !isAsciiOrPersianDigit(input[closePos + 1])
+    ) {
+      out.push(input.slice(i, closePos + 1));
+      i = closePos + 1;
+      continue;
+    }
+
+    out.push(sentinel);
+    if (closePos !== -1) {
+      // No unescaped `$` exists strictly between `i` and `closePos`, so jump directly to `closePos` (O(n)).
+      out.push(input.slice(i + 1, closePos));
+      i = closePos;
+    } else {
+      i += 1;
+    }
+  }
+
+  return { text: out.join(""), sentinel };
+}
+
+function restoreSentinelInAst(node: unknown, sentinel: string): void {
+  if (!node || typeof node !== "object") return;
+  const obj = node as Record<string, unknown>;
+  for (const key of ["value", "url", "alt", "title"]) {
+    const val = obj[key];
+    if (typeof val === "string" && val.includes(sentinel)) {
+      obj[key] = val.replaceAll(sentinel, "$");
+    }
+  }
+  const children = obj["children"];
+  if (Array.isArray(children)) {
+    for (const child of children) {
+      restoreSentinelInAst(child, sentinel);
+    }
+  }
+}
 
 function parseMarkdownChunk(chunk: readonly SourceLine[]): Root {
   const joined = chunk.map((entry) => entry.text).join("\n");
-  return mdProcessor.parse(joined) as Root;
+  const { text, sentinel } = maskCurrencyDollars(joined);
+  const tree = mdProcessor.parse(text) as Root;
+  if (sentinel !== null) {
+    restoreSentinelInAst(tree, sentinel);
+  }
+  return tree;
 }
 
 const KNOWN_HTML_TAGS = new Set([
@@ -275,6 +551,11 @@ function convertPhrasing(
         spans.push({ text: node.value, style });
         break;
       }
+      case "inlineMath": {
+        const style = mergeStyle(baseStyle, { math: true });
+        spans.push({ text: node.value, style });
+        break;
+      }
       case "strong": {
         spans.push(
           ...convertPhrasing(
@@ -373,6 +654,175 @@ function convertPhrasing(
   return mergeAdjacentPlainSpans(spans);
 }
 
+type AttrFeature = "animation" | "dir" | "layout" | "transition" | "highlight" | "chrome";
+type AttrContext =
+  "heading" | "paragraph" | "image" | "list-item" | "code" | "math" | "table" | "slide";
+
+const KNOWN_CLASSES = new Set(["title-slide"]);
+const ANIM_MODIFIER_KEYS = new Set(["after", "delay", "duration"]);
+const CHROME_KEYS = new Set(["chrome", "header", "footer", "logo", "progress"]);
+
+const HEADING_SUPPORTED_ATTRS = new Set<AttrFeature>([
+  "animation",
+  "dir",
+  "layout",
+  "transition",
+  "chrome",
+]);
+const PARAGRAPH_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
+const LIST_ITEM_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
+const IMAGE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation"]);
+const CODE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "highlight"]);
+const MATH_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation"]);
+const TABLE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
+const SLIDE_SUPPORTED_ATTRS = new Set<AttrFeature>(["dir", "layout", "transition", "chrome"]);
+
+function warnUnsupportedAttrs(
+  attrs: ParsedAttrs,
+  supported: ReadonlySet<AttrFeature>,
+  context: AttrContext,
+  location: SourceLocation,
+  diagnostics: Diagnostic[],
+): void {
+  const pushWarn = (msg: string, suggestion: string): void => {
+    diagnostics.push(createDiagnostic("NEG-PARSE-005", "warning", msg, location, suggestion));
+  };
+
+  for (const key of Object.keys(attrs.entries)) {
+    if (!KNOWN_ATTR_KEYS.has(key)) {
+      pushWarn(
+        `Unknown attribute '${key}' on ${context}.`,
+        `Supported keys: ${[...KNOWN_ATTR_KEYS].join(", ")}.`,
+      );
+      continue;
+    }
+    if (ANIM_MODIFIER_KEYS.has(key)) {
+      if (!supported.has("animation")) {
+        pushWarn(
+          `Attribute '${key}' is not supported on ${context}.`,
+          "Remove this animation modifier or place it on an animatable element.",
+        );
+      } else if (attrs.entries["anim"] === undefined) {
+        pushWarn(
+          `Animation modifier '${key}' has no effect without 'anim=...' on ${context}.`,
+          "Add an animation effect such as anim=fade or remove the modifier.",
+        );
+      }
+    }
+  }
+
+  for (const flag of attrs.flags) {
+    if (!KNOWN_ATTR_FLAGS.has(flag)) {
+      pushWarn(
+        `Unknown attribute flag '${flag}' on ${context}.`,
+        `Supported flags: ${[...KNOWN_ATTR_FLAGS].join(", ")}.`,
+      );
+      continue;
+    }
+    if (flag === "no-chrome") {
+      if (!supported.has("chrome")) {
+        pushWarn(
+          `Flag 'no-chrome' is only supported on slide headings or standalone slide attributes (not ${context}).`,
+          "Move 'no-chrome' to the slide heading or a standalone '{no-chrome}' line.",
+        );
+      }
+      continue;
+    }
+    if (!supported.has("animation")) {
+      pushWarn(
+        `Animation flag '${flag}' is not supported on ${context}.`,
+        "Remove this flag or place it on an animatable element.",
+      );
+    } else if (attrs.entries["anim"] === undefined) {
+      pushWarn(
+        `Animation flag '${flag}' has no effect without 'anim=...' on ${context}.`,
+        "Add an animation effect such as anim=fade or remove the flag.",
+      );
+    }
+  }
+
+  for (const cls of attrs.classes) {
+    if (!KNOWN_CLASSES.has(cls)) {
+      pushWarn(
+        `Unsupported class '.${cls}' on ${context}.`,
+        "Only '.title-slide' is supported in this version.",
+      );
+    } else if (!supported.has("layout")) {
+      pushWarn(
+        `Class '.${cls}' is only supported on slide headings or standalone slide attributes (not ${context}).`,
+        "Move '.title-slide' to the slide heading.",
+      );
+    }
+  }
+
+  if (attrs.entries["anim"] !== undefined && !supported.has("animation")) {
+    pushWarn(
+      `Attribute 'anim' is not supported on ${context}.`,
+      "Remove 'anim=...' or attach it to a heading, paragraph, list item, image, code block, math block, or table.",
+    );
+  }
+  if (attrs.entries["dir"] !== undefined && !supported.has("dir")) {
+    pushWarn(
+      `Attribute 'dir' is not supported on ${context}.`,
+      "Use 'dir=' on a slide, heading, paragraph, list item, or table.",
+    );
+  }
+  if (attrs.entries["layout"] !== undefined && !supported.has("layout")) {
+    pushWarn(
+      `Attribute 'layout' is not supported on ${context}.`,
+      "Move 'layout=' to the slide heading or a standalone slide attribute line.",
+    );
+  }
+  if (attrs.entries["transition"] !== undefined && !supported.has("transition")) {
+    pushWarn(
+      `Attribute 'transition' is not supported on ${context}.`,
+      "Move 'transition=' to the slide heading or a standalone slide attribute line.",
+    );
+  }
+  if (attrs.entries["highlight"] !== undefined && !supported.has("highlight")) {
+    pushWarn(
+      `Attribute 'highlight' is only supported on fenced code blocks (not ${context}).`,
+      "Remove 'highlight=' or move it to a code fence header.",
+    );
+  }
+  for (const chromeKey of CHROME_KEYS) {
+    if (attrs.entries[chromeKey] !== undefined && !supported.has("chrome")) {
+      pushWarn(
+        `Attribute '${chromeKey}' is only supported on slide headings or standalone slide attributes (not ${context}).`,
+        `Move '${chromeKey}=...' to the slide heading or a standalone attribute line.`,
+      );
+    }
+  }
+}
+
+function parseMetaAttrs(
+  meta: string | null | undefined,
+  supported: ReadonlySet<AttrFeature>,
+  context: AttrContext,
+  location: SourceLocation,
+  diagnostics: Diagnostic[],
+): ParsedAttrs | null {
+  if (!meta) return null;
+  const stripped = stripTrailingAttrs(meta);
+  if (stripped.warningSuggestion !== undefined) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-PARSE-005",
+        "warning",
+        `Braces look like a misspelled attribute block on line ${location.line}.`,
+        location,
+        stripped.warningSuggestion,
+      ),
+    );
+    return null;
+  }
+  if (stripped.rawAttrs === null) return null;
+  const parsed = parseAttrs(stripped.rawAttrs, location);
+  diagnostics.push(...parsed.diagnostics);
+  warnUnsupportedAttrs(parsed.attrs, supported, context, location, diagnostics);
+  return parsed.attrs;
+}
+
 function stripAttrsFromSpans(
   spans: TextSpan[],
   location: SourceLocation,
@@ -380,7 +830,7 @@ function stripAttrsFromSpans(
 ): { spans: TextSpan[]; attrs: ParsedAttrs | null } {
   const lastIndex = spans.length - 1;
   const last = spans[lastIndex];
-  if (!last || last.style?.code) {
+  if (!last || last.style?.code || last.style?.math) {
     return { spans, attrs: null };
   }
   const stripped = stripTrailingAttrs(last.text);
@@ -449,15 +899,26 @@ function inferLayout(
   hasColumns: boolean,
   explicitLayout: SlideLayoutType | undefined,
   slideIndex: number,
+  directiveHint?: "comparison" | "timeline",
+  isPureBlockquote = false,
 ): SlideLayoutType {
   if (explicitLayout) {
     return explicitLayout;
+  }
+  if (directiveHint === "comparison") {
+    return "comparison";
+  }
+  if (directiveHint === "timeline") {
+    return "timeline";
   }
   if (hasColumns) {
     return "two-column";
   }
   if (elements.length === 0) {
     return "blank";
+  }
+  if (isPureBlockquote) {
+    return "quote";
   }
   const nonHeading = elements.filter((el) => el.kind !== "heading");
   const firstHeading = elements.find((el) => el.kind === "heading");
@@ -518,6 +979,10 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
     let slideTransition: SlideTransition | undefined = frontmatter.metadata.transition;
     let explicitLayout: SlideLayoutType | undefined;
     let columnRatios: number[] | undefined;
+    let slideChrome: Partial<SlideChrome> | undefined;
+    let directiveHint: "comparison" | "timeline" | undefined;
+    let blockquoteCount = 0;
+    let nonHeadingNonBlockquoteCount = 0;
 
     const recordAnimation = (targetId: string, spec: ElementAnimationSpec | undefined): void => {
       if (!spec) {
@@ -556,6 +1021,13 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
             paragraphSpans = [...paragraphSpans, ...stripped.spans];
             if (stripped.attrs) {
               itemAttrs = stripped.attrs;
+              warnUnsupportedAttrs(
+                stripped.attrs,
+                LIST_ITEM_SUPPORTED_ATTRS,
+                "list-item",
+                itemLoc,
+                diagnostics,
+              );
             }
           } else if (child.type === "list") {
             children.push(convertList(child, chunk, itemAttrs?.dir ?? defaultDir));
@@ -594,6 +1066,7 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
       chunk: readonly SourceLine[],
     ): SlideElement[] => {
       const result: SlideElement[] = [];
+      let lastTableEndLine = -1;
       for (const node of nodes) {
         switch (node.type) {
           case "heading": {
@@ -601,6 +1074,9 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
             const loc = mapMdastLocation(chunk, hNode.position, entryFile);
             const rawSpans = convertPhrasing(hNode.children, chunk, entryFile, diagnostics);
             const { spans, attrs } = stripAttrsFromSpans(rawSpans, loc, diagnostics);
+            if (attrs) {
+              warnUnsupportedAttrs(attrs, HEADING_SUPPORTED_ATTRS, "heading", loc, diagnostics);
+            }
             if (attrs?.layout && !explicitLayout) {
               explicitLayout = attrs.layout;
             }
@@ -609,6 +1085,9 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
             }
             if (attrs?.dir && attrs.dir !== "auto") {
               slideDir = attrs.dir;
+            }
+            if (attrs?.chromeOverride) {
+              slideChrome = { ...(slideChrome ?? {}), ...attrs.chromeOverride };
             }
             const id = makeId("heading");
             const el: HeadingElement = {
@@ -670,6 +1149,7 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
               if (stripped.rawAttrs !== null && stripped.text.length === 0) {
                 const { attrs, diagnostics: attrDiags } = parseAttrs(stripped.rawAttrs, loc);
                 diagnostics.push(...attrDiags);
+                warnUnsupportedAttrs(attrs, IMAGE_SUPPORTED_ATTRS, "image", loc, diagnostics);
                 const safeUrl = sanitizeHref(img.url);
                 if (safeUrl === null) {
                   diagnostics.push(
@@ -700,8 +1180,31 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
 
             const rawSpans = convertPhrasing(pNode.children, chunk, entryFile, diagnostics);
             const { spans, attrs } = stripAttrsFromSpans(rawSpans, loc, diagnostics);
-            // If paragraph was solely slide-level attrs like `{transition=fade}`:
+            // Standalone attr-only paragraph (`{...}`):
+            // 1) Right after a GFM table (or carrying `anim=` without slide-level keys), attach to the table.
+            // 2) Otherwise treat as slide-level attributes and warn on unsupported keys.
             if (spans.length === 0 && attrs) {
+              const prev = result[result.length - 1];
+              const isAdjacentToTable = prev?.kind === "table" && loc.line === lastTableEndLine + 1;
+              const attachToTable =
+                prev?.kind === "table" &&
+                (isAdjacentToTable ||
+                  (attrs.animation !== undefined &&
+                    attrs.transition === undefined &&
+                    attrs.layout === undefined &&
+                    attrs.chromeOverride === undefined));
+              if (attachToTable && prev?.kind === "table") {
+                warnUnsupportedAttrs(attrs, TABLE_SUPPORTED_ATTRS, "table", loc, diagnostics);
+                const updatedTable: TableElement = {
+                  ...prev,
+                  ...(attrs.dir ? { dir: attrs.dir } : {}),
+                  ...(attrs.animation ? { animation: attrs.animation } : {}),
+                };
+                result[result.length - 1] = updatedTable;
+                recordAnimation(prev.id, attrs.animation);
+                break;
+              }
+              warnUnsupportedAttrs(attrs, SLIDE_SUPPORTED_ATTRS, "slide", loc, diagnostics);
               if (attrs.transition) {
                 slideTransition = attrs.transition;
               }
@@ -711,7 +1214,13 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
               if (attrs.dir && attrs.dir !== "auto") {
                 slideDir = attrs.dir;
               }
+              if (attrs.chromeOverride) {
+                slideChrome = { ...(slideChrome ?? {}), ...attrs.chromeOverride };
+              }
               break;
+            }
+            if (attrs) {
+              warnUnsupportedAttrs(attrs, PARAGRAPH_SUPPORTED_ATTRS, "paragraph", loc, diagnostics);
             }
             const id = makeId("text");
             const paragraph: Paragraph = {
@@ -737,15 +1246,13 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
           case "code": {
             const cNode = node as Code;
             const loc = mapMdastLocation(chunk, cNode.position, entryFile);
-            let attrs: ParsedAttrs | null = null;
-            if (cNode.meta) {
-              const stripped = stripTrailingAttrs(cNode.meta);
-              if (stripped.rawAttrs !== null) {
-                const parsedMeta = parseAttrs(stripped.rawAttrs, loc);
-                attrs = parsedMeta.attrs;
-                diagnostics.push(...parsedMeta.diagnostics);
-              }
-            }
+            const attrs = parseMetaAttrs(
+              cNode.meta,
+              CODE_SUPPORTED_ATTRS,
+              "code",
+              loc,
+              diagnostics,
+            );
             const normalizedCode = normalizeNewlines(cNode.value);
             const language = cNode.lang ?? "";
             const id = makeId("code");
@@ -762,6 +1269,35 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
             };
             recordAnimation(id, attrs?.animation);
             result.push(codeEl);
+            break;
+          }
+          case "math": {
+            const mNode = node as unknown as {
+              value: string;
+              meta?: string | null;
+              position?: {
+                start: { line: number; column: number };
+                end: { line: number; column: number };
+              };
+            };
+            const loc = mapMdastLocation(chunk, mNode.position, entryFile);
+            const attrs = parseMetaAttrs(
+              mNode.meta,
+              MATH_SUPPORTED_ATTRS,
+              "math",
+              loc,
+              diagnostics,
+            );
+            const id = makeId("math");
+            const mathEl: MathElement = {
+              id,
+              kind: "math",
+              latex: normalizeNewlines(mNode.value).trim(),
+              location: loc,
+              ...(attrs?.animation ? { animation: attrs.animation } : {}),
+            };
+            recordAnimation(id, attrs?.animation);
+            result.push(mathEl);
             break;
           }
           case "table": {
@@ -785,21 +1321,76 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
               });
 
             const headerRow = tNode.children[0];
+            const rawBodyRows = tNode.children.slice(1);
+            let tableAttrs: ParsedAttrs | null = null;
+            let tableAttrLoc: SourceLocation = loc;
+            let bodyRows = rawBodyRows;
+
+            // `remark-gfm` absorbs an unpiped `{anim=...}` line immediately following a table
+            // row as a final 1-cell row. Detect and strip it when it parses as an attribute block.
+            const lastBodyRow = rawBodyRows[rawBodyRows.length - 1];
+            if (lastBodyRow && lastBodyRow.children.length === 1) {
+              const rowLoc = mapMdastLocation(chunk, lastBodyRow.position, entryFile);
+              const rawLastLine = chunk.find((l) => l.line === rowLoc.line)?.text.trim();
+              if (rawLastLine?.startsWith("{") && !rawLastLine.startsWith("|")) {
+                const stripped = stripTrailingAttrs(rawLastLine);
+                if (stripped.text.length === 0 && stripped.warningSuggestion !== undefined) {
+                  diagnostics.push(
+                    createDiagnostic(
+                      "NEG-PARSE-005",
+                      "warning",
+                      `Braces look like a misspelled attribute block on line ${rowLoc.line}.`,
+                      rowLoc,
+                      stripped.warningSuggestion,
+                    ),
+                  );
+                  bodyRows = rawBodyRows.slice(0, -1);
+                } else if (stripped.text.length === 0 && stripped.rawAttrs !== null) {
+                  const parsed = parseAttrs(stripped.rawAttrs, rowLoc);
+                  diagnostics.push(...parsed.diagnostics);
+                  tableAttrs = parsed.attrs;
+                  tableAttrLoc = rowLoc;
+                  bodyRows = rawBodyRows.slice(0, -1);
+                }
+              }
+            }
+
+            if (tableAttrs) {
+              warnUnsupportedAttrs(
+                tableAttrs,
+                TABLE_SUPPORTED_ATTRS,
+                "table",
+                tableAttrLoc,
+                diagnostics,
+              );
+            }
+
             const headers = headerRow ? convertRow(headerRow.children, true) : [];
-            const rows = tNode.children.slice(1).map((row) => convertRow(row.children, false));
+            const rows = bodyRows.map((row) => convertRow(row.children, false));
+            const tableId = makeId("table");
             const tableEl: TableElement = {
-              id: makeId("table"),
+              id: tableId,
               kind: "table",
               headers,
               rows,
-              dir: slideDir,
+              dir: tableAttrs?.dir ?? slideDir,
               location: loc,
+              ...(tableAttrs?.animation ? { animation: tableAttrs.animation } : {}),
             };
+            recordAnimation(tableId, tableAttrs?.animation);
+            lastTableEndLine = tNode.position?.end
+              ? mapMdastLocation(
+                  chunk,
+                  { start: tNode.position.end, end: tNode.position.end },
+                  entryFile,
+                ).line
+              : loc.line;
             result.push(tableEl);
             break;
           }
           case "blockquote": {
-            // Convert blockquote paragraphs into indented text elements for Phase 1.
+            // Convert blockquote paragraphs into text elements; track pure blockquote slides for `quote` layout.
+            blockquoteCount += 1;
             const inner = convertNodes(node.children, chunk);
             result.push(...inner);
             break;
@@ -845,10 +1436,21 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
             .join("\n")
             .trim(),
         );
-      } else if (seg.kind === "markdown") {
+      } else if (seg.kind === "markdown" || seg.kind === "timeline") {
+        if (seg.kind === "timeline") {
+          directiveHint = "timeline";
+        }
         const tree = parseMarkdownChunk(seg.lines);
+        for (const child of tree.children) {
+          if (child.type !== "heading" && child.type !== "blockquote") {
+            nonHeadingNonBlockquoteCount += 1;
+          }
+        }
         elements.push(...convertNodes(tree.children, seg.lines));
-      } else if (seg.kind === "columns") {
+      } else if (seg.kind === "columns" || seg.kind === "comparison") {
+        if (seg.kind === "comparison") {
+          directiveHint = "comparison";
+        }
         columnRatios = seg.ratios;
         for (const colLines of seg.columns) {
           const tree = parseMarkdownChunk(colLines);
@@ -859,12 +1461,45 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
       }
     }
 
+    const isPureBlockquote = blockquoteCount === 1 && nonHeadingNonBlockquoteCount === 0;
     const layout = inferLayout(
       elements,
       columnElements.length >= 2,
       explicitLayout,
       rawSlide.index,
+      directiveHint,
+      isPureBlockquote,
     );
+
+    // Security hardening: `full-bleed` accepts only safe local relative image files inside the deck root.
+    let finalElements = elements;
+    if (layout === "full-bleed") {
+      const kept: SlideElement[] = [];
+      let coverAssigned = false;
+      for (const el of elements) {
+        if (el.kind === "image" && !coverAssigned) {
+          const checked = validateRelativePath(el.src, el.location.file ?? entryFile);
+          if (!checked.ok) {
+            diagnostics.push(
+              createDiagnostic(
+                "NEG-ASSET-001",
+                "warning",
+                `Blocked unsafe full-bleed image '${el.src}': ${checked.reason}. Only local relative image files inside the deck root are allowed.`,
+                el.location,
+                "Store the background image inside the deck directory and reference it via a relative path such as `./assets/hero.png`.",
+              ),
+            );
+            continue;
+          }
+          coverAssigned = true;
+          kept.push({ ...el, fit: "cover" });
+          continue;
+        }
+        kept.push(el);
+      }
+      finalElements = kept;
+    }
+
     const notes = noteParts.filter((p) => p.length > 0).join("\n\n");
 
     const parsedSlide: ParsedSlide = {
@@ -872,12 +1507,13 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
       index: rawSlide.index,
       layout,
       dir: slideDir,
-      elements,
+      elements: finalElements,
       animations,
       location: rawSlide.location,
       ...(slideTransition ? { transition: slideTransition } : {}),
       ...(notes.length > 0 ? { notes } : {}),
       ...(columnRatios ? { columnRatios } : {}),
+      ...(slideChrome ? { chrome: slideChrome } : {}),
       ...(columnElements.length > 0 ? { columnElements } : {}),
     };
     return parsedSlide;

@@ -1,5 +1,11 @@
-import { segmentBidiRuns, wrapHtmlIsolates } from "@negar/bidi";
 import {
+  convertDigitsForRuns,
+  expandTemplateVars,
+  segmentBidiRuns,
+  wrapHtmlIsolates,
+} from "@negar/bidi";
+import {
+  CHROME_PROGRESS_HEIGHT_IN,
   type CodeElement,
   type DeckIR,
   type HeadingElement,
@@ -7,6 +13,7 @@ import {
   type LayoutBox,
   type ListElement,
   type ListItem,
+  type MathElement,
   type Paragraph,
   type ResolvedAsset,
   type ResolvedDirection,
@@ -18,6 +25,7 @@ import {
   type TextElement,
   type ThemeTokens,
 } from "@negar/core";
+import temml from "temml";
 import { buildHtmlAnimationSchedule, type ScheduledClickGroup } from "./schedule.ts";
 
 export interface RenderHtmlOptions {
@@ -25,6 +33,8 @@ export interface RenderHtmlOptions {
   readonly codeFont?: string;
   /** Tab stop width for expanding `\t` inside code blocks (default: 4). */
   readonly tabSize?: number;
+  /** Initial 0-based slide index when opening the presentation (default: 0). */
+  readonly initialSlide?: number;
 }
 
 const PX_PER_INCH = 96;
@@ -101,12 +111,45 @@ function resolveDir(dir: Paragraph["dir"], fallback: ResolvedDirection): Resolve
   return dir === "auto" ? fallback : dir;
 }
 
+function renderMathToMathml(latex: string, displayMode: boolean): string {
+  try {
+    return temml.renderToString(latex, {
+      displayMode,
+      annotate: false,
+      throwOnError: true,
+      strict: false,
+      trust: false,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return `<span class="negar-math-error" data-math-error="${escapeHtml(msg)}">${escapeHtml(latex)}</span>`;
+  }
+}
+
+function hexWithOpacityToCss(hex: string, opacity?: number): string {
+  if (opacity === undefined || opacity >= 1) return hex;
+  const clean = hex.trim().replace(/^#/, "");
+  if (clean.length < 6) return hex;
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  const a = Math.max(0, Math.min(1, opacity)).toFixed(3);
+  return `rgba(${r},${g},${b},${a})`;
+}
+
+const SLIDE_HREF_RE = /^#slide-(\d+)$/;
+
 function renderParagraphInner(paragraph: Paragraph, fallbackDir: ResolvedDirection): string {
   const dir = resolveDir(paragraph.dir, fallbackDir);
   const baseLang = dir === "rtl" ? "fa-IR" : "en-US";
   const parts: string[] = [];
 
   for (const span of paragraph.spans) {
+    if (span.style?.math) {
+      const mml = renderMathToMathml(span.text, false);
+      parts.push(`<span class="negar-math-inline" dir="ltr">${mml}</span>`);
+      continue;
+    }
     const isCode = span.style?.code === true;
     const content = isCode
       ? escapeHtml(span.text)
@@ -118,6 +161,9 @@ function renderParagraphInner(paragraph: Paragraph, fallbackDir: ResolvedDirecti
         );
 
     let html = isCode ? `<code class="negar-inline-code">${content}</code>` : content;
+    if (span.style?.color) {
+      html = `<span style="color:${escapeHtml(span.style.color)}">${html}</span>`;
+    }
     if (span.style?.bold) html = `<strong>${html}</strong>`;
     if (span.style?.italic) html = `<em>${html}</em>`;
     if (span.style?.strikethrough) html = `<del>${html}</del>`;
@@ -125,7 +171,13 @@ function renderParagraphInner(paragraph: Paragraph, fallbackDir: ResolvedDirecti
     if (span.style?.href) {
       const safe = sanitizeHref(span.style.href);
       if (safe) {
-        html = `<a href="${escapeHtml(safe)}" rel="noopener noreferrer">${html}</a>`;
+        const slideMatch = SLIDE_HREF_RE.exec(safe.trim());
+        if (slideMatch) {
+          const targetIdx = Math.max(0, Number(slideMatch[1]) - 1);
+          html = `<a class="negar-slide-link" href="${escapeHtml(safe)}" data-goto-slide="${targetIdx}">${html}</a>`;
+        } else {
+          html = `<a href="${escapeHtml(safe)}" rel="noopener noreferrer">${html}</a>`;
+        }
       }
     }
     parts.push(html);
@@ -133,8 +185,18 @@ function renderParagraphInner(paragraph: Paragraph, fallbackDir: ResolvedDirecti
   return parts.join("");
 }
 
-function animAttrs(id: string, animatedIds: ReadonlySet<string>): string {
-  return animatedIds.has(id) ? ` data-anim-id="${escapeHtml(id)}" data-anim-state="hidden"` : "";
+function alignToCss(align: Paragraph["align"]): string | undefined {
+  if (align === "center") return "center";
+  if (align === "start") return "start";
+  if (align === "end") return "end";
+  if (align === "justify") return "justify";
+  return undefined;
+}
+
+function anchorToJustify(anchor: "t" | "ctr" | "b" | undefined): string {
+  if (anchor === "ctr") return "center";
+  if (anchor === "b") return "flex-end";
+  return "flex-start";
 }
 
 function renderHeading(
@@ -144,7 +206,18 @@ function renderHeading(
 ): string {
   const dir = resolveDir(el.paragraph.dir, slideDir);
   const tag = `h${el.level}`;
-  return `<${tag} class="negar-heading negar-h${el.level}" dir="${dir}"${animAttrs(el.id, animatedIds)}>${renderParagraphInner(el.paragraph, slideDir)}</${tag}>`;
+  const styles: string[] = ["width:100%"];
+  if (el.fontSizePt !== undefined) {
+    styles.push(`font-size:${((el.fontSizePt * PX_PER_INCH) / 72).toFixed(2)}px`);
+  }
+  if (el.color) styles.push(`color:${escapeHtml(el.color)}`);
+  const ta = alignToCss(el.paragraph.align);
+  if (ta) styles.push(`text-align:${ta}`);
+  const inner = `<${tag} class="negar-heading negar-h${el.level}" dir="${dir}" style="${styles.join(";")}"${animAttrs(el.id, animatedIds)}>${renderParagraphInner(el.paragraph, slideDir)}</${tag}>`;
+  if (el.anchor && el.anchor !== "t") {
+    return `<div class="negar-anchor-wrap" style="justify-content:${anchorToJustify(el.anchor)}">${inner}</div>`;
+  }
+  return inner;
 }
 
 function renderText(
@@ -152,13 +225,27 @@ function renderText(
   slideDir: ResolvedDirection,
   animatedIds: ReadonlySet<string>,
 ): string {
+  const pStylesBase: string[] = [];
+  if (el.fontSizePt !== undefined) {
+    pStylesBase.push(`font-size:${((el.fontSizePt * PX_PER_INCH) / 72).toFixed(2)}px`);
+  }
+  if (el.color) pStylesBase.push(`color:${escapeHtml(el.color)}`);
+  if (el.bold) pStylesBase.push("font-weight:700");
+  if (el.italic) pStylesBase.push("font-style:italic");
   const paras = el.paragraphs
     .map((p) => {
       const dir = resolveDir(p.dir, slideDir);
-      return `<p class="negar-para" dir="${dir}">${renderParagraphInner(p, slideDir)}</p>`;
+      const ta = alignToCss(p.align);
+      const styles = ta ? [...pStylesBase, `text-align:${ta}`] : pStylesBase;
+      const styleAttr = styles.length > 0 ? ` style="${styles.join(";")}"` : "";
+      return `<p class="negar-para" dir="${dir}"${styleAttr}>${renderParagraphInner(p, slideDir)}</p>`;
     })
     .join("");
-  return `<div class="negar-text"${animAttrs(el.id, animatedIds)}>${paras}</div>`;
+  const wrapStyle =
+    el.anchor && el.anchor !== "t"
+      ? ` style="height:100%;display:flex;flex-direction:column;justify-content:${anchorToJustify(el.anchor)}"`
+      : "";
+  return `<div class="negar-text"${wrapStyle}${animAttrs(el.id, animatedIds)}>${paras}</div>`;
 }
 
 function renderListItems(
@@ -337,24 +424,35 @@ function renderImage(
   return `<img class="negar-image" src="data:${mime};base64,${b64}" alt="${alt}" style="object-fit:${fit}"${animAttrs(el.id, animatedIds)}>`;
 }
 
+function animAttrs(id: string, animatedIds: ReadonlySet<string>): string {
+  return animatedIds.has(id) ? ` data-anim-id="${escapeHtml(id)}" data-anim-state="hidden"` : "";
+}
+
 function renderShape(
   el: ShapeElement,
   theme: ThemeTokens,
   animatedIds: ReadonlySet<string>,
 ): string {
   if (el.shape === "divider" || el.shape === "line") {
-    const color = escapeHtml(el.fill ?? theme.colors.border);
+    const color = escapeHtml(hexWithOpacityToCss(el.fill ?? theme.colors.border, el.fillOpacity));
     return `<hr class="negar-divider" style="background:${color}"${animAttrs(el.id, animatedIds)}>`;
   }
-  const fill = escapeHtml(el.fill ?? theme.colors.surface);
+  const fill = escapeHtml(hexWithOpacityToCss(el.fill ?? theme.colors.surface, el.fillOpacity));
   const radius =
-    el.shape === "rounded-rect"
-      ? `${(theme.spacing.cornerRadiusIn * PX_PER_INCH).toFixed(1)}px`
-      : "0";
+    el.shape === "ellipse"
+      ? "50%"
+      : el.shape === "rounded-rect"
+        ? `${(theme.spacing.cornerRadiusIn * PX_PER_INCH).toFixed(1)}px`
+        : "0";
   const border = el.stroke
     ? `border:${el.strokeWidthPt ?? 1}px solid ${escapeHtml(el.stroke)};`
     : "";
   return `<div class="negar-shape" style="background:${fill};border-radius:${radius};${border}"${animAttrs(el.id, animatedIds)}></div>`;
+}
+
+function renderMathBlock(el: MathElement, animatedIds: ReadonlySet<string>): string {
+  const mml = renderMathToMathml(el.latex, true);
+  return `<div class="negar-math-display" dir="ltr"${animAttrs(el.id, animatedIds)}>${mml}</div>`;
 }
 
 function renderBox(
@@ -385,6 +483,9 @@ function renderBox(
       break;
     case "code":
       inner = renderCode(el, theme, tabSize, animatedIds);
+      break;
+    case "math":
+      inner = renderMathBlock(el, animatedIds);
       break;
     case "table":
       inner = renderTable(el, slideDir, animatedIds);
@@ -431,7 +532,7 @@ function buildCss(theme: ThemeTokens, codeFontCss: string, stageW: number, stage
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{width:100%;height:100%;overflow:hidden;background:#09090f;color:var(--ink);font-family:var(--font-fa),var(--font-en)}
 .negar-viewport{position:relative;width:100vw;height:100vh;display:flex;align-items:center;justify-content:center;overflow:hidden}
-.negar-stage{position:relative;width:${stageW}px;height:${stageH}px;transform-origin:center center;background:var(--bg);overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.negar-stage{flex:0 0 auto;position:relative;width:${stageW}px;height:${stageH}px;transform-origin:center center;background:var(--bg);overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.45)}
 .negar-slide{position:absolute;inset:0;background:var(--bg);opacity:0;visibility:hidden;pointer-events:none}
 .negar-slide.is-active{opacity:1;visibility:visible;pointer-events:auto;z-index:2}
 .negar-slide[data-transition="fade"].is-entering{animation:trFade var(--tr-dur,400ms) ease both}
@@ -440,6 +541,11 @@ html,body{width:100%;height:100%;overflow:hidden;background:#09090f;color:var(--
 .negar-slide[data-transition="wipe"].is-entering{animation:trWipe var(--tr-dur,400ms) ease both}
 .negar-slide[data-transition="split"].is-entering{animation:trSplit var(--tr-dur,400ms) ease both}
 .negar-accent-bar{position:absolute;left:0;top:0;right:0;height:9px;z-index:100}
+.negar-header{position:absolute;top:${Math.round(0.14 * PX_PER_INCH)}px;height:${Math.round(0.34 * PX_PER_INCH)}px;display:flex;align-items:center;font-size:${ptToPx(10)}px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:90}
+.negar-logo{position:absolute;top:${Math.round(0.13 * PX_PER_INCH)}px;max-width:${Math.round(1.1 * PX_PER_INCH)}px;max-height:${Math.round(0.36 * PX_PER_INCH)}px;object-fit:contain;z-index:90}
+.negar-footer{position:absolute;bottom:${Math.round(0.2 * PX_PER_INCH)}px;height:${Math.round(0.34 * PX_PER_INCH)}px;display:flex;align-items:center;border-top:1px solid var(--border);font-size:${ptToPx(10)}px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:90}
+.negar-progress-track{position:absolute;left:0;right:0;bottom:0;height:${Math.round(CHROME_PROGRESS_HEIGHT_IN * PX_PER_INCH)}px;background:var(--border);z-index:95}
+.negar-progress-fill{position:absolute;top:0;bottom:0;background:var(--primary)}
 .negar-box{position:absolute;overflow:visible}
 .negar-heading{font-weight:800;line-height:1.25;color:var(--ink)}
 .negar-h1{font-size:${ptToPx(t.titleSizePt)}px}
@@ -448,6 +554,9 @@ html,body{width:100%;height:100%;overflow:hidden;background:#09090f;color:var(--
 .negar-h4,.negar-h5,.negar-h6{font-size:${ptToPx(t.bodySizePt)}px}
 .negar-para{font-size:${ptToPx(t.bodySizePt)}px;line-height:${t.lineHeight};color:var(--ink)}
 .negar-inline-code{font-family:var(--font-code);font-size:.9em;color:var(--primary);padding:0 4px;border-radius:4px;background:var(--surface-alt);direction:ltr;unicode-bidi:isolate}
+.negar-math-inline{display:inline-block;direction:ltr;unicode-bidi:isolate;vertical-align:middle;padding:0 2px}
+.negar-math-display{width:100%;height:100%;display:flex;align-items:center;justify-content:center;direction:ltr;font-size:${ptToPx(t.bodySizePt + 2)}px;color:var(--ink)}
+.negar-math-error{color:#DC2626;font-family:var(--font-code);font-size:.9em}
 .negar-list{list-style-position:outside;padding-inline-start:1.5em;font-size:${ptToPx(t.bodySizePt)}px;line-height:${t.lineHeight}}
 .negar-li{margin-bottom:0.35em;color:var(--ink)}
 .negar-li::marker{color:var(--primary)}
@@ -465,7 +574,10 @@ html,body{width:100%;height:100%;overflow:hidden;background:#09090f;color:var(--
 .negar-image-placeholder{width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:var(--surface-alt);border:1px dashed var(--border);border-radius:${radiusPx}px;color:var(--ink-muted);font-size:${ptToPx(t.captionSizePt)}px}
 .negar-divider{border:0;height:3px;width:100%;border-radius:2px;margin-top:4px}
 .negar-shape{width:100%;height:100%}
+.negar-anchor-wrap{width:100%;height:100%;display:flex;flex-direction:column}
 a{color:var(--primary);text-decoration:underline}
+a.negar-slide-link{color:inherit;text-decoration:none}
+a.negar-slide-link:hover{text-decoration:underline}
 [data-anim-state="hidden"]{opacity:0;visibility:hidden}
 [data-anim-state="visible"]{opacity:1;visibility:visible}
 [data-anim-state="entering"]{visibility:visible;animation-fill-mode:both;animation-timing-function:ease-out}
@@ -495,8 +607,21 @@ a{color:var(--primary);text-decoration:underline}
 .negar-controls{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:6px 14px;border-radius:999px;background:rgba(15,14,26,.82);color:#fff;font:500 13px/1 var(--font-fa);z-index:50;backdrop-filter:blur(6px)}
 .negar-controls button{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:5px 12px;cursor:pointer;font:inherit}
 .negar-controls button:hover{background:rgba(109,74,255,.75)}
+#negar-counter{direction:ltr;unicode-bidi:isolate;white-space:nowrap;font-variant-numeric:tabular-nums;min-width:3.5ch;text-align:center}
 .negar-notes{position:fixed;right:18px;bottom:58px;max-width:460px;padding:12px 16px;border-radius:10px;background:rgba(15,14,26,.92);color:#faf7f2;font:14px/1.6 var(--font-fa);z-index:60;display:none;white-space:pre-wrap;direction:rtl}
 .negar-notes.is-open{display:block}
+@media print{
+  @page{size:${stageW}px ${stageH}px;margin:0}
+  *,*::before,*::after{animation:none !important;transition:none !important}
+  html,body{width:${stageW}px;height:auto;overflow:visible;background:var(--bg);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .negar-viewport{display:block;width:${stageW}px;height:auto;overflow:visible}
+  .negar-stage{transform:none !important;box-shadow:none;width:${stageW}px;height:auto;overflow:visible;background:transparent}
+  .negar-slide{position:relative !important;width:${stageW}px;height:${stageH}px;opacity:1 !important;visibility:visible !important;page-break-after:always;break-after:page;overflow:hidden}
+  .negar-slide:last-child{page-break-after:auto;break-after:auto}
+  .negar-controls,.negar-notes{display:none !important}
+  [data-anim-state="hidden"]{opacity:1 !important;visibility:visible !important}
+  body.negar-pdf-step-mode [data-anim-state="hidden"]{opacity:0 !important;visibility:hidden !important}
+}
 `;
 }
 
@@ -508,13 +633,21 @@ function buildRuntimeScript(): string {
   const deckData = JSON.parse(dataEl.textContent || "{}");
   const slides = Array.from(document.querySelectorAll(".negar-slide"));
   const stage = document.querySelector(".negar-stage");
+  const viewport = document.querySelector(".negar-viewport");
   const counter = document.getElementById("negar-counter");
   const notesEl = document.getElementById("negar-notes");
   const schedules = deckData.schedules || [];
   const notes = deckData.notes || [];
   const isRtl = deckData.dir === "rtl";
+  const usePersianDigits = Boolean(deckData.usePersianDigits);
   const stageW = deckData.widthPx || 1280;
   const stageH = deckData.heightPx || 720;
+  const persianDigitMap = ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"];
+
+  function fmtNum(n) {
+    if (!usePersianDigits) return String(n);
+    return String(n).replace(/[0-9]/g, (d) => persianDigitMap[Number(d)] || d);
+  }
 
   let slideIdx = 0;
   let stepIdx = 0;
@@ -527,8 +660,12 @@ function buildRuntimeScript(): string {
 
   function resize() {
     if (!stage) return;
-    const scale = Math.min(window.innerWidth / stageW, window.innerHeight / stageH);
-    stage.style.transform = "scale(" + Math.max(0.1, scale) + ")";
+    const vw = (viewport && viewport.clientWidth) || window.innerWidth;
+    const vh = (viewport && viewport.clientHeight) || window.innerHeight;
+    const scale = Math.min(vw / stageW, vh / stageH);
+    stage.style.width = stageW + "px";
+    stage.style.height = stageH + "px";
+    stage.style.transform = "scale(" + Math.max(0.05, scale) + ")";
   }
 
   function effectKey(eff) {
@@ -593,7 +730,7 @@ function buildRuntimeScript(): string {
 
   function updateHud() {
     if (counter) {
-      counter.textContent = (slideIdx + 1) + " / " + slides.length;
+      counter.textContent = fmtNum(slideIdx + 1) + " / " + fmtNum(slides.length);
     }
     if (notesEl) {
       notesEl.textContent = notes[slideIdx] || "—";
@@ -675,6 +812,14 @@ function buildRuntimeScript(): string {
     notesEl?.classList.toggle("is-open");
   });
   stage?.addEventListener("click", (e) => {
+    const link = e.target && e.target.closest ? e.target.closest("a[data-goto-slide]") : null;
+    if (link) {
+      e.preventDefault();
+      e.stopPropagation();
+      const target = Number(link.getAttribute("data-goto-slide"));
+      if (Number.isFinite(target)) showSlide(target, false);
+      return;
+    }
     if (e.target && e.target.closest && e.target.closest("a,button")) return;
     next();
   });
@@ -704,9 +849,19 @@ function buildRuntimeScript(): string {
     }
   });
 
+  window.__negarGoToSlide = (idx) => showSlide(Number(idx) || 0, false);
+  window.addEventListener("message", (e) => {
+    const data = e.data;
+    if (data && data.type === "gotoSlide" && typeof data.index === "number") {
+      showSlide(data.index, false);
+    }
+  });
   window.addEventListener("resize", resize);
+  if (typeof ResizeObserver !== "undefined" && viewport) {
+    new ResizeObserver(resize).observe(viewport);
+  }
   resize();
-  showSlide(0, false);
+  showSlide(typeof deckData.initialSlide === "number" ? deckData.initialSlide : 0, false);
 })();
 `;
 }
@@ -734,6 +889,36 @@ export function renderHtml(deck: DeckIR, options: RenderHtmlOptions = {}): strin
   const schedules: ScheduledClickGroup[][] = [];
   const notes: string[] = [];
 
+  const usePersianDigits =
+    deck.metadata.digits === "persian" ||
+    (deck.metadata.digits === "auto" && deck.metadata.lang === "fa");
+  const totalSlides = Math.max(1, deck.slides.length);
+  const logoAsset = deck.metadata.logo?.trim()
+    ? (assetsById.get("deck-logo") ?? assetsByPath.get(deck.metadata.logo.trim()))
+    : undefined;
+  const logoDataUri =
+    logoAsset?.bytes && SAFE_IMAGE_MIME_RE.test(logoAsset.mimeType)
+      ? `data:${escapeHtml(logoAsset.mimeType)};base64,${bytesToBase64(logoAsset.bytes)}`
+      : undefined;
+  const isDeckRtl = deck.metadata.dir === "rtl";
+  const marginLpx = Math.round(theme.spacing.marginLeftIn * PX_PER_INCH);
+  const marginRpx = Math.round(theme.spacing.marginRightIn * PX_PER_INCH);
+  const logoReservePx = Math.round(1.26 * PX_PER_INCH);
+
+  const renderChromeText = (template: string, slideNum: number): string => {
+    const expanded = expandTemplateVars(template, {
+      ...(deck.metadata.title !== undefined ? { title: deck.metadata.title } : {}),
+      ...(deck.metadata.subtitle !== undefined ? { subtitle: deck.metadata.subtitle } : {}),
+      ...(deck.metadata.author !== undefined ? { author: deck.metadata.author } : {}),
+      ...(deck.metadata.date !== undefined ? { date: deck.metadata.date } : {}),
+      slide: slideNum,
+      total: totalSlides,
+    });
+    const baseLang = isDeckRtl ? "fa-IR" : "en-US";
+    const runs = convertDigitsForRuns(segmentBidiRuns(expanded, baseLang), deck.metadata.digits);
+    return escapeHtml(wrapHtmlIsolates(runs, baseLang));
+  };
+
   const slideSections = deck.slides.map((slide: SlideIR, i: number) => {
     const schedule = buildHtmlAnimationSchedule(slide.animations);
     schedules.push(schedule);
@@ -750,12 +935,41 @@ export function renderHtml(deck: DeckIR, options: RenderHtmlOptions = {}): strin
       )
       .join("");
 
+    let chromeHtml = "";
+    if (slide.chrome) {
+      const onDark = slide.chrome.onDark === true;
+      const darkTextStyle = onDark ? ";color:#FAF7F2" : "";
+      const darkFooterBorder = onDark ? ";border-top-color:rgba(255,255,255,0.28)" : "";
+      const hasLogo = slide.chrome.logo && Boolean(logoDataUri);
+      if (hasLogo && logoDataUri) {
+        const logoPos = isDeckRtl ? `left:${marginLpx}px` : `right:${marginRpx}px`;
+        chromeHtml += `<img class="negar-logo" src="${logoDataUri}" alt="Logo" style="${logoPos}">`;
+      }
+      const headerText = deck.metadata.header?.trim();
+      if (slide.chrome.header && headerText) {
+        const hLeft = isDeckRtl ? marginLpx + (hasLogo ? logoReservePx : 0) : marginLpx;
+        const hRight = isDeckRtl ? marginRpx : marginRpx + (hasLogo ? logoReservePx : 0);
+        chromeHtml += `<div class="negar-header" dir="${deck.metadata.dir}" style="left:${hLeft}px;right:${hRight}px${darkTextStyle}">${renderChromeText(headerText, i + 1)}</div>`;
+      }
+      const footerText = deck.metadata.footer?.trim();
+      if (slide.chrome.footer && footerText) {
+        chromeHtml += `<div class="negar-footer" dir="${deck.metadata.dir}" style="left:${marginLpx}px;right:${marginRpx}px${darkTextStyle}${darkFooterBorder}">${renderChromeText(footerText, i + 1)}</div>`;
+      }
+      if (slide.chrome.progress) {
+        const pct = (((i + 1) / totalSlides) * 100).toFixed(2);
+        const fillAnchor = slide.dir === "rtl" ? "right:0" : "left:0";
+        const trackBg = onDark ? "background:rgba(255,255,255,0.25)" : "";
+        const fillBg = onDark ? ";background:#A78BFA" : "";
+        chromeHtml += `<div class="negar-progress-track" data-dir="${slide.dir}" style="${trackBg}"><div class="negar-progress-fill" style="${fillAnchor};width:${pct}%${fillBg}"></div></div>`;
+      }
+    }
+
     return (
-      `<section class="negar-slide" data-index="${i}" dir="${slide.dir}" ` +
+      `<section id="slide-${i + 1}" class="negar-slide" data-index="${i}" data-layout="${escapeHtml(slide.layout)}" dir="${slide.dir}" ` +
       `data-transition="${escapeHtml(trType)}" data-tr-dir="${escapeHtml(trDir)}" ` +
       `style="--tr-dur:${trDur}ms">` +
-      `<div class="negar-accent-bar" style="background:${escapeHtml(accent)}"></div>` +
-      `${boxesHtml}</section>`
+      `<div class="negar-accent-bar" style="background:${escapeHtml(accent)};z-index:2"></div>` +
+      `${chromeHtml}${boxesHtml}</section>`
     );
   });
 
@@ -763,10 +977,23 @@ export function renderHtml(deck: DeckIR, options: RenderHtmlOptions = {}): strin
     slideSections.length > 0
       ? slideSections.join("")
       : `<section class="negar-slide is-active" data-index="0" dir="${deck.metadata.dir}"><div class="negar-box" style="left:60px;top:60px"><p class="negar-para">Empty deck</p></div></section>`;
+  const initialSlide = Math.max(
+    0,
+    Math.min(Math.max(0, deck.slides.length - 1), options.initialSlide ?? 0),
+  );
+  const toCounterNum = (n: number): string =>
+    usePersianDigits
+      ? String(n).replace(
+          /[0-9]/g,
+          (d) => ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"][Number(d)] ?? d,
+        )
+      : String(n);
 
   const title = escapeHtml(deck.metadata.title ?? "Negar Presentation");
   const deckDataJson = safeJsonForScript({
     dir: deck.metadata.dir,
+    usePersianDigits,
+    initialSlide,
     widthPx: stageW,
     heightPx: stageH,
     schedules,
@@ -781,7 +1008,7 @@ export function renderHtml(deck: DeckIR, options: RenderHtmlOptions = {}): strin
     `<div id="negar-notes" class="negar-notes" aria-live="polite"></div>\n` +
     `<nav class="negar-controls" aria-label="Slide controls">` +
     `<button id="negar-prev" type="button" title="Previous">◀</button>` +
-    `<span id="negar-counter">1 / ${Math.max(1, deck.slides.length)}</span>` +
+    `<span id="negar-counter" dir="ltr" style="unicode-bidi:isolate">${toCounterNum(initialSlide + 1)} / ${toCounterNum(Math.max(1, deck.slides.length))}</span>` +
     `<button id="negar-next" type="button" title="Next">▶</button>` +
     `<button id="negar-notes-btn" type="button" title="Notes (N)">Notes</button>` +
     `</nav>\n` +

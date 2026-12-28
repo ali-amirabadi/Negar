@@ -132,9 +132,10 @@ export function validateOoxmlBuffer(zipBytes: Uint8Array, label: string): OoxmlV
 
   const parsedXml = new Map<string, OrderedNode[]>();
   for (const name of partNames) {
-    if (MEDIA_PART_RE.test(name) && !name.endsWith("/")) {
+    if (name.endsWith("/")) continue;
+    const isMedia = MEDIA_PART_RE.test(name);
+    if (isMedia) {
       stats.mediaCount += 1;
-      continue;
     }
     if (NOTES_PART_RE.test(name)) {
       stats.notesCount += 1;
@@ -161,7 +162,10 @@ export function validateOoxmlBuffer(zipBytes: Uint8Array, label: string): OoxmlV
       }
       continue;
     }
-    if (!name.endsWith(".xml") && !name.endsWith(".rels")) continue;
+    const lowerName = name.toLowerCase();
+    const isXmlLike =
+      lowerName.endsWith(".xml") || lowerName.endsWith(".rels") || lowerName.endsWith(".svg");
+    if (!isXmlLike) continue;
     const raw = entries[name];
     if (!raw) continue;
     const text = strFromU8(raw);
@@ -172,7 +176,9 @@ export function validateOoxmlBuffer(zipBytes: Uint8Array, label: string): OoxmlV
       );
       continue;
     }
-    parsedXml.set(name, parser.parse(text) as OrderedNode[]);
+    if (!isMedia) {
+      parsedXml.set(name, parser.parse(text) as OrderedNode[]);
+    }
   }
 
   // [Content_Types].xml coverage
@@ -332,6 +338,13 @@ export function validateOoxmlBuffer(zipBytes: Uint8Array, label: string): OoxmlV
             errors.push(`${sName}: a:blip r:embed="${rid}" missing in ${relsName}`);
           }
         }
+        if (t === "a:hlinkClick" && a["@_r:id"]) {
+          const rid = a["@_r:id"];
+          const rel = sRels?.get(rid);
+          if (!rel || (!rel.resolved && rel.target === "")) {
+            errors.push(`${sName}: a:hlinkClick r:id="${rid}" missing or dangling in ${relsName}`);
+          }
+        }
         if (t === "p:cTn") {
           stats.timingNodeCount += 1;
           const id = a["@_id"];
@@ -360,16 +373,16 @@ export function validateOoxmlBuffer(zipBytes: Uint8Array, label: string): OoxmlV
         if (t === "p:bldP" && a["@_spid"]) {
           bldTargets.push(a["@_spid"]);
         }
-        if (t === "a:t") {
+        if (t === "a:t" || t === "m:t") {
           for (const child of kids) {
             if (typeof child["#text"] === "string") {
               const txt = child["#text"];
               if (FORBIDDEN_ISOLATE_RE.test(txt)) {
                 errors.push(
-                  `${sName}: forbidden Unicode directional isolate (U+2066..U+2069) in <a:t>`,
+                  `${sName}: forbidden Unicode directional isolate (U+2066..U+2069) in <${t}>`,
                 );
               }
-              if (txt.length > 0 && STANDALONE_CONTROL_RE.test(txt)) {
+              if (t === "a:t" && txt.length > 0 && STANDALONE_CONTROL_RE.test(txt)) {
                 errors.push(
                   `${sName}: standalone BiDi-control-only <a:t> run is forbidden (ADR-0002)`,
                 );

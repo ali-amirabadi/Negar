@@ -1,6 +1,6 @@
 {
   "name": "@negar/html",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Browser-safe single-file offline HTML slide renderer for Negar with PPTX-parity click/with/after animations and Unicode BiDi isolates.",
@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@negar/bidi": "workspace:*",
-    "@negar/core": "workspace:*"
+    "@negar/core": "workspace:*",
+    "temml": "0.14.1"
   }
 }

@@ -150,7 +150,16 @@ export function extractFrontmatter(lines: readonly SourceLine[]): FrontmatterRes
     return found ?? first;
   };
 
-  for (const key of ["title", "subtitle", "author", "date", "theme"] as const) {
+  for (const key of [
+    "title",
+    "subtitle",
+    "author",
+    "date",
+    "theme",
+    "header",
+    "footer",
+    "logo",
+  ] as const) {
     const value = record[key];
     if (value === undefined || value === null) {
       continue;
@@ -178,6 +187,22 @@ export function extractFrontmatter(lines: readonly SourceLine[]): FrontmatterRes
           `Frontmatter field '${key}' must be a string.`,
           lineLocation(fieldLine(key)),
           `Set '${key}' to a plain string value.`,
+        ),
+      );
+    }
+  }
+
+  if (record["progressBar"] !== undefined) {
+    if (typeof record["progressBar"] === "boolean") {
+      metadata.progressBar = record["progressBar"];
+    } else {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-PARSE-002",
+          "error",
+          `Frontmatter field 'progressBar' must be a boolean (true or false).`,
+          lineLocation(fieldLine("progressBar")),
+          "Set `progressBar: true` or `progressBar: false`.",
         ),
       );
     }

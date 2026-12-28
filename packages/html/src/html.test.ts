@@ -218,6 +218,22 @@ transition: fade
 
     // Offline PNG data URI embedded + missing asset placeholder rendered.
     expect(html1).toContain("data:image/png;base64,");
+    // Print stylesheet & step-mode hook for P2-6 PDF export.
+    expect(html1).toContain("@media print{");
+    expect(html1).toContain('body.negar-pdf-step-mode [data-anim-state="hidden"]');
+    // Scaling, counter isolation/Persian digits, and initialSlide/gotoSlide API.
+    expect(html1).toContain(".negar-stage{flex:0 0 auto;");
+    expect(html1).toContain("ResizeObserver");
+    expect(html1).toContain('id="negar-counter" dir="ltr" style="unicode-bidi:isolate"');
+    expect(html1).toContain("۱ /");
+    expect(html1).toContain("__negarGoToSlide");
+    const slide2Start = renderHtml(ir, { initialSlide: 1 });
+    expect(slide2Start).toContain('"initialSlide":1');
+    const latinIr = {
+      ...ir,
+      metadata: { ...ir.metadata, digits: "latin" as const, lang: "en" as const },
+    };
+    expect(renderHtml(latinIr)).toContain(">1 / ");
     expect(html1).toContain("negar-image-placeholder");
 
     // Tabs expanded inside code block and bullet animations wired per <li>.
@@ -326,5 +342,73 @@ const x = 1;
     expect(html).toContain("negar-divider");
     expect(html).toContain("negar-shape");
     expect(html).toContain("font-weight:700;font-style:italic");
+  });
+
+  it("renders inline and display LaTeX math offline as native MathML without external assets", () => {
+    const md = `## ریاضی آفلاین
+
+پیچیدگی $O(n \\log n)$ است.
+
+$$
+\\frac{a + b}{c - d}
+$$
+`;
+    const ir = layoutDeck(applyBidiToDeck(parseDeck(md, { file: "math.md" })), {
+      theme: makeTheme(),
+    });
+    const html = renderHtml(ir);
+    expect(html).toContain("negar-math-inline");
+    expect(html).toContain("negar-math-display");
+    expect(html).toContain("<math");
+    expect(html).toContain("<mfrac>");
+    expect(html).not.toMatch(/<link[^>]+href=/i);
+    expect(html).not.toMatch(/<script[^>]+src=/i);
+
+    const badIr = layoutDeck(parseDeck("$$\\frac{a}{$$"), { theme: makeTheme() });
+    const badHtml = renderHtml(badIr);
+    expect(badHtml).toContain("negar-math-error");
+  });
+
+  it("renders header, footer, logo, and directional progress bar respecting chrome overrides", () => {
+    const md = `---
+lang: en
+dir: ltr
+digits: latin
+header: "Course Header"
+footer: "Slide {{slide}} of {{total}}"
+logo: ./logo.svg
+progressBar: true
+---
+
+# Title {.title-slide}
+
+---
+
+## Body
+
+---
+
+## Clean {chrome=false}
+`;
+    const ir = layoutDeck(applyBidiToDeck(parseDeck(md, { file: "chrome-en.md" })), {
+      theme: makeTheme(),
+      assets: [
+        {
+          id: "deck-logo",
+          sourcePath: "./logo.svg",
+          mimeType: "image/svg+xml",
+          bytes: Uint8Array.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>', (ch) =>
+            ch.charCodeAt(0),
+          ),
+        },
+      ],
+    });
+    const html = renderHtml(ir);
+    expect(html).toContain("Course Header");
+    expect(html).toContain("Slide 2 of 3");
+    expect(html).toContain("data:image/svg+xml;base64,");
+    expect(html).toContain("left:0;width:66.67%");
+    expect(html.match(/class="negar-progress-track"/g)).toHaveLength(1);
+    expect(html.match(/class="negar-header"/g)).toHaveLength(1);
   });
 });
