@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
-import { buildDeck, formatDiagnostic, lintDeck } from "@negar/cli";
+import { buildDeck, formatDiagnostic, lintDeck, scaffoldNewDeck } from "@negar/cli";
+import { listTemplates } from "@negar/themes";
 import * as vscode from "vscode";
 import {
   LanguageClient,
@@ -220,6 +221,41 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         res.fixed
           ? `Negar normalized ${res.changeCount} Arabic Yeh/Kaf character(s).`
           : "Negar: no Arabic Yeh/Kaf characters found outside code, math, and URLs.",
+      );
+    }),
+    vscode.commands.registerCommand("negar.newFromTemplate", async () => {
+      const items = listTemplates().map((tpl) => ({
+        label: `${tpl.nameFa} (${tpl.id})`,
+        description: tpl.name,
+        detail: tpl.description,
+        templateId: tpl.id,
+      }));
+      const picked = await vscode.window.showQuickPick(items, {
+        placeHolder: "Select a Negar starter or academic template",
+      });
+      if (!picked) return;
+
+      let targetDir = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      if (!targetDir) {
+        const chosen = await vscode.window.showOpenDialog({
+          canSelectFiles: false,
+          canSelectFolders: true,
+          canSelectMany: false,
+          openLabel: "Create slides.md here",
+        });
+        targetDir = chosen?.[0]?.fsPath;
+      }
+      if (!targetDir) return;
+
+      const res = scaffoldNewDeck(targetDir, picked.templateId);
+      if (!res.ok || !res.path) {
+        void vscode.window.showErrorMessage(res.error ?? "Failed to create deck from template.");
+        return;
+      }
+      const createdDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(res.path));
+      await vscode.window.showTextDocument(createdDoc);
+      void vscode.window.showInformationMessage(
+        `Negar created ${basename(res.path)} from template '${picked.templateId}'.`,
       );
     }),
     vscode.workspace.onDidChangeTextDocument((event) => {

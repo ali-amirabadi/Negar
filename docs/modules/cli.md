@@ -11,7 +11,7 @@ Binary (`packages/cli/dist/cli.js`):
 - `negar build <input.md> [--to pptx,html] [--out <dir>] [--theme <id>] [--no-highlight]`
 - `negar watch <input.md> [--to pptx,html] [--out <dir>] [--theme <id>] [--no-highlight]`
 - `negar lint <input.md> [--fix] [--theme <id>]`
-- `negar new [dir] [--template default|lecture]`
+- `negar new [dir] [--template default|lecture|thesis-defense|paper-presentation|lab-report] [--list]` (fails explicitly on unknown template IDs; `--list` prints all templates from `@negar/themes` without creating files)
 
 Programmatic exports (`packages/cli/src/index.ts`): `buildDeck`, `lintDeck`, `scaffoldNewDeck`, `fixArabicCharsOutsideProtected`, `createOsIncludeResolver`, `collectLocalImageAssets`, `isPathInsideRoot`, `parseFormatsFlag`, `formatDiagnostic`.
 

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Provides the built-in browser-safe light (`negar-light`) and dark (`negar-dark`) slide themes aligned with `BRAND.md`, validated against `ThemeSchema` from `@negar/core`.
+Provides the built-in browser-safe light (`negar-light`) and dark (`negar-dark`) slide themes aligned with `BRAND.md`, validated against `ThemeSchema` from `@negar/core`, plus the starter and Iranian academic Markdown template registry (`P2-5`).
 
 ## Public API
 
@@ -14,6 +14,7 @@ Exported from `packages/themes/src/index.ts`:
 - `themes`: readonly map of theme ID to `ThemeTokens`.
 - `listThemes()`: returns `[lightTheme, darkTheme]`.
 - `getTheme(id)`: returns the matching `ThemeTokens` or `undefined` (using `Object.hasOwn` to ignore prototype keys).
+- **Templates (`src/templates.ts`, `P2-5`):** `DeckTemplate`, `DEFAULT_TEMPLATE_ID` (`"default"`), `templates`, `listTemplates()`, `getTemplate(id)` covering `default`, `lecture`, `thesis-defense`, `paper-presentation`, and `lab-report` (using neutral university placeholders and zero copyrighted emblems or external URLs).
 
 ## Usage
 

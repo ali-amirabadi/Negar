@@ -4,7 +4,7 @@ import { applyBidiToDeck } from "@negar/bidi";
 import { createDiagnostic, type Diagnostic, hasErrors, layoutDeck, parseDeck } from "@negar/core";
 import { renderHtml } from "@negar/html";
 import { highlightDeckCode, renderPptxWithDiagnostics } from "@negar/pptx";
-import { DEFAULT_THEME_ID, getTheme, listThemes } from "@negar/themes";
+import { DEFAULT_THEME_ID, getTemplate, getTheme, listTemplates, listThemes } from "@negar/themes";
 import {
   collectLocalImageAssets,
   collectLogoAsset,
@@ -346,93 +346,25 @@ export function lintDeck(
   };
 }
 
-const DEFAULT_TEMPLATE = `---
-title: ارائه‌ی نمونه با نگار
-author: نام ارائه‌دهنده
-lang: fa
-digits: persian
-theme: negar-light
-transition: fade
-aspectRatio: "16:9"
----
-
-# ارائه‌ی نمونه با نگار {.title-slide}
-
-ساخته شده با Markdown فارسی‌اول — خروجی PPTX و HTML آفلاین
-
----
-
-## نکات کلیدی {transition=push-left}
-
-- نوشتار راست‌به‌چپ واقعی همراه با عبارات فنی مثل O(n log n) {anim=fade-up click}
-- کد و کامنت فارسی در یک گروه واحد {anim=fade with delay=0.2s}
-- انیمیشن و گذار بومی در PowerPoint و HTML آفلاین {anim=appear click}
-
----
-
-## نمونه‌ی کد
-
-\`\`\`java {anim=fade-up click highlight="2"}
-int mid = (lo + hi) / 2; // محاسبه‌ی میانه
-String msg = "سلام نگار"; // توضیح فارسی کنار رشته
-merge(a, lo, mid, hi); // ادغام نهایی
-\`\`\`
-
-::: notes
-این یادداشت سخنران در نمای Presenter یا کلید N در HTML نمایش داده می‌شود.
-:::
-`;
-
-const LECTURE_TEMPLATE = `---
-title: جلسه‌ی ۱ — مرتب‌سازی ادغامی
-author: مدرس درس ساختمان داده
-lang: fa
-digits: persian
-theme: negar-light
-transition: fade
-aspectRatio: "16:9"
----
-
-# مرتب‌سازی ادغامی (Merge Sort) {.title-slide}
-
-ساختمان داده و الگوریتم‌ها — جلسه‌ی ۱
-
----
-
-## ایده‌ی اصلی: تقسیم و حل
-
-::: columns 55/45
-- آرایه را به دو نیمه‌ی برابر تقسیم می‌کنیم {anim=fade-up click}
-- هر نیمه را به‌صورت بازگشتی مرتب می‌کنیم {anim=fade-up click}
-- دو نیمه‌ی مرتب را در زمان O(n) ادغام می‌کنیم {anim=fade-up click}
-+++
-| معیار | مقدار |
-|---|---|
-| بدترین زمان | O(n log n) |
-| میانگین زمان | O(n log n) |
-| حافظه‌ی کمکی | O(n) |
-:::
-
----
-
-## شبه‌کد ادغام {transition=wipe-right}
-
-\`\`\`java {anim=fade-up click duration=0.6s highlight="2"}
-int mid = (lo + hi) / 2; // نقطه‌ی میانی
-sort(a, lo, mid); // مرتب‌سازی نیمه‌ی چپ
-sort(a, mid + 1, hi); // مرتب‌سازی نیمه‌ی راست
-merge(a, lo, mid, hi); // ادغام دو نیمه
-\`\`\`
-`;
-
 export interface ScaffoldResult {
   readonly ok: boolean;
   readonly path?: string;
+  readonly templateId?: string;
   readonly error?: string;
 }
 
-/** Scaffold a starter Persian Markdown presentation without overwriting an existing file. */
+/** Scaffold a starter or Iranian academic Markdown presentation without overwriting an existing file. */
 export function scaffoldNewDeck(targetDir: string, template = "default"): ScaffoldResult {
+  const resolvedTemplate = getTemplate(template.trim());
+  if (!resolvedTemplate) {
+    const valid = listTemplates()
+      .map((t) => t.id)
+      .join(", ");
+    return {
+      ok: false,
+      error: `Unknown template '${template}'. Available templates: ${valid}.`,
+    };
+  }
   const dir = resolve(targetDir);
   mkdirSync(dir, { recursive: true });
   const targetPath = join(dir, "slides.md");
@@ -442,7 +374,6 @@ export function scaffoldNewDeck(targetDir: string, template = "default"): Scaffo
       error: `File already exists: '${targetPath}'. Choose another directory to avoid overwriting it.`,
     };
   }
-  const content = template === "lecture" ? LECTURE_TEMPLATE : DEFAULT_TEMPLATE;
-  writeFileSync(targetPath, content, "utf8");
-  return { ok: true, path: targetPath };
+  writeFileSync(targetPath, resolvedTemplate.markdown, "utf8");
+  return { ok: true, path: targetPath, templateId: resolvedTemplate.id };
 }
