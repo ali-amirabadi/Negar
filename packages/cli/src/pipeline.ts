@@ -1,7 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { applyBidiToDeck } from "@negar/bidi";
-import { createDiagnostic, type Diagnostic, hasErrors, layoutDeck, parseDeck } from "@negar/core";
+import {
+  createDiagnostic,
+  type Diagnostic,
+  hasErrors,
+  layoutDeck,
+  type OutputMode,
+  parseDeck,
+} from "@negar/core";
 import { renderHtml } from "@negar/html";
 import { highlightDeckCode, renderPptxWithDiagnostics } from "@negar/pptx";
 import { DEFAULT_THEME_ID, getTemplate, getTheme, listTemplates, listThemes } from "@negar/themes";
@@ -21,6 +28,7 @@ export interface BuildOptions {
   readonly themeId?: string;
   readonly noHighlight?: boolean;
   readonly pdfSteps?: boolean;
+  readonly mode?: OutputMode;
   readonly pdfExporter?: PdfExporter;
 }
 
@@ -109,6 +117,7 @@ export async function buildDeck(
   const parsed = parseDeck(markdown, {
     file: entryFile,
     includeResolver: createOsIncludeResolver(rootDir),
+    ...(options.mode !== undefined ? { mode: options.mode } : {}),
   });
   const diagnostics: Diagnostic[] = [...parsed.diagnostics];
 
@@ -202,7 +211,8 @@ export async function buildDeck(
 
   const outDir = resolve(options.outDir ?? rootDir);
   mkdirSync(outDir, { recursive: true });
-  const stem = stemName(absInput);
+  const baseStem = stemName(absInput);
+  const stem = options.mode === "handout" ? `${baseStem}-handout` : baseStem;
   const outputs: BuiltOutput[] = [];
 
   const pptxDiagnostics: Diagnostic[] = [];
