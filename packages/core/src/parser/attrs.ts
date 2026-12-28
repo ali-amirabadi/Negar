@@ -17,6 +17,11 @@ export interface ParsedCodeCallout {
   readonly text: string;
 }
 
+export interface ParsedCodeLineRange {
+  readonly start: number;
+  readonly end: number;
+}
+
 export interface ParsedAttrs {
   readonly classes: string[];
   readonly flags: string[];
@@ -28,6 +33,8 @@ export interface ParsedAttrs {
   readonly highlightLines?: number[];
   readonly steps?: number[][];
   readonly callouts?: ParsedCodeCallout[];
+  readonly src?: string;
+  readonly lines?: ParsedCodeLineRange;
   readonly chromeOverride?: Partial<SlideChrome>;
 }
 
@@ -51,6 +58,8 @@ export const KNOWN_ATTR_KEYS = new Set([
   "highlight",
   "steps",
   "callout",
+  "src",
+  "lines",
   "chrome",
   "header",
   "footer",
@@ -651,6 +660,58 @@ export function parseAttrs(
     }
   }
 
+  let src: string | undefined;
+  const rawSrc = entries["src"];
+  if (rawSrc !== undefined) {
+    if (rawSrc.trim().length === 0) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-CODE-001",
+          "error",
+          "Code block attribute 'src' cannot be empty.",
+          location,
+          'Provide a relative path inside the deck root, e.g. src="./algo.cpp".',
+        ),
+      );
+    } else {
+      src = rawSrc.trim();
+    }
+  }
+
+  let lines: ParsedCodeLineRange | undefined;
+  const rawLines = entries["lines"];
+  if (rawLines !== undefined) {
+    const trimmed = rawLines.trim();
+    const m = /^([1-9]\d*)(?:-([1-9]\d*))?$/.exec(trimmed);
+    if (!m) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-CODE-001",
+          "error",
+          `Invalid code line range '${rawLines}'.`,
+          location,
+          "Use a 1-based line or range such as lines=10 or lines=10-30.",
+        ),
+      );
+    } else {
+      const start = Number.parseInt(m[1] ?? "0", 10);
+      const end = m[2] !== undefined ? Number.parseInt(m[2], 10) : start;
+      if (end < start) {
+        diagnostics.push(
+          createDiagnostic(
+            "NEG-CODE-001",
+            "error",
+            `Invalid code line range '${rawLines}': end line (${end}) is before start line (${start}).`,
+            location,
+            `Use ascending bounds such as lines=${end}-${start}.`,
+          ),
+        );
+      } else {
+        lines = { start, end };
+      }
+    }
+  }
+
   let parsedAfterMs: number | undefined;
   const rawAfter = entries["after"];
   if (rawAfter !== undefined) {
@@ -801,6 +862,8 @@ export function parseAttrs(
     ...(highlightLines !== undefined ? { highlightLines } : {}),
     ...(steps !== undefined ? { steps } : {}),
     ...(callouts !== undefined ? { callouts } : {}),
+    ...(src !== undefined ? { src } : {}),
+    ...(lines !== undefined ? { lines } : {}),
     ...(chromeOverride !== undefined ? { chromeOverride } : {}),
   };
 
