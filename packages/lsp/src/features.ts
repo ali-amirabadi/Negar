@@ -468,6 +468,13 @@ export function getCompletions(
         insertText: "::: quiz\nquestion: $1\n- الف) $2\n- ب) $3\nanswer: الف\nexplanation: $4\n:::",
       },
       {
+        label: "::: chart",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText:
+          "::: chart\ntype: ${1|bar,line,pie|}\ntitle: $2\ndata: ./${3:data.csv}\nx: $4\ny: $5\n:::",
+      },
+      {
         label: "::: only slide",
         kind: CompletionItemKind.Snippet,
         insertTextFormat: InsertTextFormat.Snippet,

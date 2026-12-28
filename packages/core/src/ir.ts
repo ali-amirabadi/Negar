@@ -296,6 +296,29 @@ export const MathElementSchema = z.strictObject({
 });
 export type MathElement = z.infer<typeof MathElementSchema>;
 
+export const ChartTypeSchema = z.enum(["bar", "line", "pie"]);
+export type ChartType = z.infer<typeof ChartTypeSchema>;
+
+export const ChartSeriesSchema = z.strictObject({
+  name: z.string().min(1),
+  values: z.array(z.number().finite()).min(1),
+  color: z.exactOptional(HexColorSchema),
+});
+export type ChartSeries = z.infer<typeof ChartSeriesSchema>;
+
+export const ChartElementSchema = z.strictObject({
+  id: z.string().min(1),
+  kind: z.literal("chart"),
+  chartType: ChartTypeSchema,
+  title: z.exactOptional(z.string()),
+  categories: z.array(z.string()).min(1),
+  series: z.array(ChartSeriesSchema).min(1),
+  dir: DirectionSchema,
+  animation: z.exactOptional(ElementAnimationSpecSchema),
+  location: SourceLocationSchema,
+});
+export type ChartElement = z.infer<typeof ChartElementSchema>;
+
 export const SlideElementSchema = z.discriminatedUnion("kind", [
   HeadingElementSchema,
   TextElementSchema,
@@ -304,6 +327,7 @@ export const SlideElementSchema = z.discriminatedUnion("kind", [
   MathElementSchema,
   ImageElementSchema,
   TableElementSchema,
+  ChartElementSchema,
   ShapeElementSchema,
 ]);
 export type SlideElement =
@@ -314,6 +338,7 @@ export type SlideElement =
   | MathElement
   | ImageElement
   | TableElement
+  | ChartElement
   | ShapeElement;
 
 export const SlideLayoutTypeSchema = z.enum([

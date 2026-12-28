@@ -156,7 +156,10 @@ function stackElementsInRect(
     // Let a lone image/table/code block expand up to available height for balanced visuals.
     if (
       elements.length === 1 &&
-      (element.kind === "image" || element.kind === "code" || element.kind === "table")
+      (element.kind === "image" ||
+        element.kind === "code" ||
+        element.kind === "table" ||
+        element.kind === "chart")
     ) {
       boxH =
         element.kind === "image"

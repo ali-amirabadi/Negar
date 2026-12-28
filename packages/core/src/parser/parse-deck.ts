@@ -18,6 +18,9 @@ import { unified } from "unified";
 import { createDiagnostic, type Diagnostic, type SourceLocation } from "../diagnostics.ts";
 import type {
   AnimationStep,
+  ChartElement,
+  ChartSeries,
+  ChartType,
   CodeElement,
   DeckMetadata,
   Direction,
@@ -48,6 +51,7 @@ import {
 } from "./attrs.ts";
 import { parseDirectiveBlocks, splitSlides } from "./blocks.ts";
 import { buildCodeLines } from "./code-lines.ts";
+import { parseCsv, parseNumericCell } from "./csv.ts";
 import { extractFrontmatter } from "./frontmatter.ts";
 import { expandIncludes } from "./include.ts";
 import { type IncludeResolver, sanitizeHref, validateRelativePath } from "./security.ts";
@@ -938,6 +942,264 @@ function parseTableAlign(
   }
 }
 
+function parseChartBlock(
+  lines: readonly SourceLine[],
+  loc: SourceLocation,
+  entryFile: string,
+  slideDir: Direction,
+  elementId: string,
+  options: ParseDeckOptions,
+  diagnostics: Diagnostic[],
+): ChartElement | null {
+  let chartType: ChartType = "bar";
+  let title: string | undefined;
+  let dataPath = "";
+  let xCol = "";
+  let yColsRaw = "";
+
+  for (const srcLine of lines) {
+    const trimmed = srcLine.text.trim();
+    if (trimmed.length === 0 || trimmed.startsWith("#")) {
+      continue;
+    }
+    const colonIdx = trimmed.indexOf(":");
+    if (colonIdx === -1) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-CHART-001",
+          "error",
+          `Invalid chart directive line '${trimmed}'. Expected 'key: value'.`,
+          { line: srcLine.line, column: 1, file: srcLine.file },
+          "Use keys `type`, `title`, `data`, `x`, and `y`.",
+        ),
+      );
+      continue;
+    }
+    const key = trimmed.slice(0, colonIdx).trim().toLowerCase();
+    const value = trimmed.slice(colonIdx + 1).trim();
+    if (key === "type") {
+      const normalized = value.toLowerCase();
+      if (normalized === "bar" || normalized === "line" || normalized === "pie") {
+        chartType = normalized;
+      } else {
+        diagnostics.push(
+          createDiagnostic(
+            "NEG-CHART-001",
+            "error",
+            `Unsupported chart type '${value}'. Expected 'bar', 'line', or 'pie'.`,
+            { line: srcLine.line, column: 1, file: srcLine.file },
+            "Set `type: bar`, `type: line`, or `type: pie`.",
+          ),
+        );
+      }
+    } else if (key === "title") {
+      if (value.length > 0) {
+        title = value;
+      }
+    } else if (key === "data") {
+      dataPath = value;
+    } else if (key === "x") {
+      xCol = value;
+    } else if (key === "y") {
+      yColsRaw = value;
+    } else {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-CHART-002",
+          "warning",
+          `Unknown chart option '${key}' ignored.`,
+          { line: srcLine.line, column: 1, file: srcLine.file },
+          "Supported chart options are `type`, `title`, `data`, `x`, and `y`.",
+        ),
+      );
+    }
+  }
+
+  if (dataPath.length === 0) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-CHART-001",
+        "error",
+        "Chart block requires a `data:` CSV file path.",
+        loc,
+        "Add `data: ./benchmarks.csv` inside the `::: chart` block.",
+      ),
+    );
+    return null;
+  }
+
+  const relCheck = validateRelativePath(dataPath, entryFile);
+  if (!relCheck.ok) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-ASSET-001",
+        "error",
+        `Blocked unsafe chart data path '${dataPath}': ${relCheck.reason}.`,
+        loc,
+        "Use a relative CSV file path inside the deck root directory.",
+      ),
+    );
+    return null;
+  }
+
+  if (!options.includeResolver) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-CHART-001",
+        "error",
+        `Cannot load chart CSV '${dataPath}' without a sandboxed file resolver.`,
+        loc,
+        "Build via CLI, LSP, or VS Code preview inside a deck directory.",
+      ),
+    );
+    return null;
+  }
+
+  const canonical = options.includeResolver.resolveCanonical(dataPath, entryFile);
+  if (!canonical) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-ASSET-001",
+        "error",
+        `Chart data file '${dataPath}' escapes the deck root (symlink or unsafe path blocked).`,
+        loc,
+        "Move the CSV file inside the deck root directory.",
+      ),
+    );
+    return null;
+  }
+
+  const csvText = options.includeResolver.readText(canonical);
+  if (csvText === null) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-CHART-001",
+        "error",
+        `Chart CSV file not found: '${dataPath}'.`,
+        loc,
+        "Check the relative path to the CSV file inside the deck root.",
+      ),
+    );
+    return null;
+  }
+
+  const parsedCsv = parseCsv(csvText, loc, "NEG-CHART-001");
+  diagnostics.push(...parsedCsv.diagnostics);
+  if (!parsedCsv.data) {
+    return null;
+  }
+
+  const { headers, rows } = parsedCsv.data;
+  const xIndex = xCol.length > 0 ? headers.indexOf(xCol) : 0;
+  if (xIndex === -1) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-CHART-001",
+        "error",
+        `Chart x-axis column '${xCol}' not found in CSV headers (${headers.join(", ")}).`,
+        loc,
+        `Use one of the CSV header names: ${headers.join(", ")}.`,
+      ),
+    );
+    return null;
+  }
+
+  const requestedYCols =
+    yColsRaw.length > 0
+      ? yColsRaw
+          .split(",")
+          .map((c) => c.trim())
+          .filter((c) => c.length > 0)
+      : headers.filter((_, idx) => idx !== xIndex);
+
+  if (requestedYCols.length === 0) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-CHART-001",
+        "error",
+        "Chart requires at least one numeric `y` series column.",
+        loc,
+        "Specify `y: <column>` matching a numeric column in the CSV.",
+      ),
+    );
+    return null;
+  }
+
+  let effectiveYCols = requestedYCols;
+  if (chartType === "pie" && requestedYCols.length > 1) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-CHART-002",
+        "warning",
+        `Pie charts display a single series; using '${requestedYCols[0]}' and ignoring extra columns.`,
+        loc,
+        "Pass only one column to `y:` for pie charts, or switch `type:` to `bar` or `line`.",
+      ),
+    );
+    effectiveYCols = [requestedYCols[0]!];
+  }
+
+  const categories = rows.map((r) => (r[xIndex] ?? "").trim());
+  const series: ChartSeries[] = [];
+  for (const colName of effectiveYCols) {
+    const colIdx = headers.indexOf(colName);
+    if (colIdx === -1) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-CHART-001",
+          "error",
+          `Chart y-axis column '${colName}' not found in CSV headers (${headers.join(", ")}).`,
+          loc,
+          `Use one of the CSV header names: ${headers.join(", ")}.`,
+        ),
+      );
+      return null;
+    }
+    const values: number[] = [];
+    for (let rIdx = 0; rIdx < rows.length; rIdx += 1) {
+      const rawCell = rows[rIdx]?.[colIdx] ?? "";
+      const num = parseNumericCell(rawCell);
+      if (num === null) {
+        diagnostics.push(
+          createDiagnostic(
+            "NEG-CHART-001",
+            "error",
+            `Non-numeric value '${rawCell}' in chart column '${colName}' (CSV row ${rIdx + 2}).`,
+            loc,
+            "Ensure all values in `y:` columns are finite numbers.",
+          ),
+        );
+        return null;
+      }
+      if (chartType === "pie" && num < 0) {
+        diagnostics.push(
+          createDiagnostic(
+            "NEG-CHART-001",
+            "error",
+            `Pie chart value '${rawCell}' in column '${colName}' (CSV row ${rIdx + 2}) cannot be negative.`,
+            loc,
+            "Use non-negative values for pie charts, or switch `type:` to `bar` or `line`.",
+          ),
+        );
+        return null;
+      }
+      values.push(num);
+    }
+    series.push({ name: colName, values });
+  }
+
+  return {
+    id: elementId,
+    kind: "chart",
+    chartType,
+    ...(title !== undefined ? { title } : {}),
+    categories,
+    series,
+    dir: slideDir,
+    location: loc,
+  };
+}
+
 function parseQuizBlock(
   lines: readonly SourceLine[],
   loc: SourceLocation,
@@ -1798,6 +2060,20 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
           }
         }
         elements.push(...convertNodes(tree.children, seg.lines));
+      } else if (seg.kind === "chart") {
+        nonHeadingNonBlockquoteCount += 1;
+        const chartEl = parseChartBlock(
+          seg.lines,
+          seg.location,
+          entryFile,
+          slideDir,
+          makeId("chart"),
+          options,
+          diagnostics,
+        );
+        if (chartEl) {
+          elements.push(chartEl);
+        }
       } else if (seg.kind === "quiz") {
         directiveHint = "quiz";
         quizSpec = parseQuizBlock(seg.lines, seg.location, diagnostics);

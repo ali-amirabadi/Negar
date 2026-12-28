@@ -2,6 +2,7 @@ import { expandTemplateVars, segmentBidiRuns, stripIsolates } from "@negar/bidi"
 import {
   type BidiRun,
   CHROME_PROGRESS_HEIGHT_IN,
+  type ChartElement,
   type CodeElement,
   createDiagnostic,
   type DeckIR,
@@ -29,6 +30,13 @@ import {
 import { strToU8, zipSync } from "fflate";
 import { relativeLuminance } from "./highlight.ts";
 import { latexToOmml } from "./math-omml.ts";
+import {
+  buildChartXml,
+  CHART_CONTENT_TYPE,
+  CHART_REL_TYPE,
+  type ChartPartEntry,
+  chartGraphicFrameXml,
+} from "./render-chart.ts";
 import { buildSlideTimingXml, buildTransitionXml, type ResolvedAnimationTarget } from "./timing.ts";
 import {
   computeCodePartWidthIn,
@@ -81,6 +89,8 @@ interface SlideRenderContext {
   readonly assetsById: Map<string, ResolvedAsset>;
   readonly assetsByPath: Map<string, ResolvedAsset>;
   readonly mediaEntries: MediaEntry[];
+  readonly chartEntries: ChartPartEntry[];
+  readonly chartOverrides: string[];
   readonly slideRels: string[];
   readonly slideLinkRelIds: Map<number, string>;
   readonly animatedTargets: Set<string>;
@@ -1393,6 +1403,30 @@ function buildChromeShapesXml(
   return shapes;
 }
 
+function renderChart(el: ChartElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  const chartIdx = ctx.chartEntries.length + 1;
+  const fileName = `chart${chartIdx}.xml`;
+  const chartXml = buildChartXml(el, ctx.theme, ctx.slideDir);
+  ctx.chartEntries.push({ fileName, xml: chartXml });
+  ctx.chartOverrides.push(
+    `<Override PartName="/ppt/charts/${fileName}" ContentType="${CHART_CONTENT_TYPE}"/>`,
+  );
+  const relId = ctx.allocSlideRelId();
+  ctx.slideRels.push(
+    `<Relationship Id="${relId}" Type="${CHART_REL_TYPE}" Target="../charts/${fileName}"/>`,
+  );
+  const shapeId = ctx.allocShapeId();
+  return chartGraphicFrameXml({
+    shapeId,
+    name: `Chart_${chartIdx}`,
+    relId,
+    xIn: box.rect.x,
+    yIn: box.rect.y,
+    wIn: box.rect.w,
+    hIn: box.rect.h,
+  });
+}
+
 function renderBoxElement(box: LayoutBox, ctx: SlideRenderContext): string {
   const el = box.element;
   switch (el.kind) {
@@ -1408,6 +1442,8 @@ function renderBoxElement(box: LayoutBox, ctx: SlideRenderContext): string {
       return renderMathBlock(el, box, ctx);
     case "table":
       return renderTable(el, box, ctx);
+    case "chart":
+      return renderChart(el, box, ctx);
     case "image":
       return renderImage(el, box, ctx);
     case "shape":
@@ -1570,6 +1606,8 @@ export function renderPptxWithDiagnostics(
   };
 
   const mediaEntries: MediaEntry[] = [];
+  const chartEntries: ChartPartEntry[] = [];
+  const chartOverrides: string[] = [];
   const slideOverrides: string[] = [];
   const notesOverrides: string[] = [];
   const presRels: string[] = [
@@ -1652,6 +1690,8 @@ export function renderPptxWithDiagnostics(
       assetsById,
       assetsByPath,
       mediaEntries,
+      chartEntries,
+      chartOverrides,
       slideRels: [
         `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="${layoutTarget}"/>`,
       ],
@@ -1820,6 +1860,9 @@ export function renderPptxWithDiagnostics(
     files[`ppt/media/${media.fileName}`] = media.bytes;
     mediaDefaults.set(media.ext, media.mimeType);
   }
+  for (const chart of chartEntries) {
+    addXml(`ppt/charts/${chart.fileName}`, chart.xml);
+  }
 
   const basePresRid = deck.slides.length + 2;
   presRels.push(
@@ -1850,7 +1893,7 @@ export function renderPptxWithDiagnostics(
       `<Override PartName="/ppt/presProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presProps+xml"/>` +
       `<Override PartName="/ppt/viewProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.viewProps+xml"/>` +
       `<Override PartName="/ppt/tableStyles.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml"/>` +
-      `${slideOverrides.join("")}${notesOverrides.join("")}</Types>`,
+      `${slideOverrides.join("")}${notesOverrides.join("")}${chartOverrides.join("")}</Types>`,
   );
 
   addXml(
