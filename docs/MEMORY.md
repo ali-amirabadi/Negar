@@ -1,11 +1,11 @@
 # Project Memory
 
 ## Current state
-- Phase: **Phase 2 complete — `v0.2.0` released on GitHub (awaiting owner approval before Phase 3)** — core/compiler packages at `0.2.0`; `negar-vscode` independent at `0.6.0` (ignored by Changesets); nothing published to npm or Marketplace.
+- Phase: **Phase 3 (`v1.0`) — Stage 0 complete (awaiting owner approval before Stage 1)** — core/compiler packages at `0.2.0` (`v0.2.0` released on GitHub); `negar-vscode` independent at `0.6.1` (local `.vsix` only); nothing published to npm or Marketplace.
 - Repository: `https://github.com/ali-amirabadi/Negar.git` (public, Git `sha1`, migrated from `Negar-old` with owner's GitHub noreply email).
 - Original Persian source docs (`Project-Description.md`, `BRAND.fa.md`) remain local-only in `.git/info/exclude` (never committed). `spikes/out/powerpoint-reference.pptx` remains local-only/gitignored (never commit raw).
-- Merged PRs: PR #1–#28, #30–#43 (`v0.1.0` and `v0.2.0` released on GitHub; `P2-0`–`P2-9` complete; `macos-latest` restored on `develop`). Closed PR #29 (`@types/node` major `24` -> `26`); `.github/dependabot.yml` now ignores `@types/node` major updates and targets `develop`.
-- Current task: **Post-`v0.2.0` stop** — PR #43 merged (`a3dc137`), annotated tag `v0.2.0` pushed, GitHub Release published with audited `negar-0.6.0.vsix` + `.sha256` (`3fcadfdd1272b4b2e2946059414da35597b5831b87e4e877e4f4b09c3d388322`), `main` synced back into `develop`, `macos-latest` restored. Phase 3 **not** started.
+- Merged PRs: PR #1–#28, #30–#45 (`v0.1.0` and `v0.2.0` released on GitHub; `P2-0`–`P2-9` complete; Phase 3 Stage 0 docs/ADRs PR #45 merged; `macos-latest` restored on `develop`). Open Dependabot PR #44 (`@types/vscode` `1.95.0` -> `1.150.0`, held pending review against `engines.vscode: ^1.95.0`).
+- Current task: **Phase 3 Stage 0 (`feat/p3-0-verify-tool`)** — local `negar verify` COM tool + `examples/ce-cpu-pipeline-sample.md` verified with exported PNG inspection + fresh `out/negar-0.6.1.vsix`. Stage 1 **not** started.
 - Environment: Windows, Git `2.56.0.windows.3`, `gh` at `C:\Program Files\GitHub CLI\gh.exe`, Node `v24.22.1`, pnpm `12.31.0` (`pnpm.cmd`), PowerPoint `16.0.20625.20254`, no LibreOffice. `Vazirmatn Medium` is installed locally; `JetBrains Mono` is **not** installed locally.
 
 ## Locked decisions & verified findings
@@ -23,10 +23,12 @@
 - Owner Phase 1 directives: 3 stops (P1-3, P1-6, P1-7); P1-6 writes explicit installed Windows code font + matching comment offset math until `JetBrains Mono` embedding is verified; **P1-6 must handle & test Tab (`\t`) and Persian text inside string literals *before* an inline comment** (offset shift); **P1-7 must map `fade-up` (directional `fade-*`) to PowerPoint Float In (not plain Fade)**; IR `from` = entry origin, syntax suffix = motion direction; test code+comment grouping with animations; migrate spike code cleanly with tests; module doc + concise Persian decision notes per task.
 
 ## Next step
-- **Stop after `v0.2.0` release:** wait for explicit owner approval before starting Phase 3 (`v1.0`) or publishing anything to npm / VS Code Marketplace / Open VSX.
+- **Phase 3 Stage 0 stop:** await owner approval of `ADR-0004` (Plugin API), `ADR-0005` (Mermaid — no deps installed yet), `docs/PHASE-3-PLAN.md`, `negar verify`, and Stage 1 start (code steps/callouts, `{src=... lines=...}`, `::: quiz`, `only slide/handout`).
 
 ## Unverified (needs owner check)
-- **Phase 2 adoption gate (`SPEC.md`):** "10 real users" is **not yet completed** (unverified).
+- **User adoption gates (`SPEC.md`):** Phase 2 ("10 real users") and Phase 3 ("first deck in 15 min") are **not yet completed** (no test users available; non-blocking per owner directive).
+- **Stage 0 `negar verify` scope:** COM `Open` + `Slide.Export` verifies structural validity, opening, and static PNG rendering only; live animation playback and manual editability remain **`unverified`**.
+- **Real bugs caught by `negar verify` PNG inspection on `examples/ce-cpu-pipeline-sample.md` (not yet fixed — await owner go-ahead / Stage 1):** (1) `packages/pptx/src/highlight.ts` picks `github-light` when `deck.theme.mode === "light"`, even though `negar-light` uses dark `codeBackground: "#1E1B4B"`, rendering Slide 5 ASM tokens near-invisible; (2) Slide 4 slight vertical tightness below the `T_pipeline` OMML fraction box; (3) Slide 9 inline code violet `#6D4AFF` has low contrast on dark `#0F0E1A` `full-bleed` scrim.
 - **Independent VS Code extension version:** `negar-vscode` stays at `0.6.0` while core/compiler packages release at `0.2.0` (configured via `ignore: ["negar-vscode"]` in `.changeset/config.json`).
 - **P2-3 static progress bar:** unlike `{{slide}}` (`<a:fld type="slidenum">`), `ProgressBarFill` is a static `<p:sp>` rectangle baked at compile time as `(i + 1) / totalSlides`; manually moving/adding/deleting slides in PowerPoint does not update it (rebuild from Markdown required). Documented in `docs/modules/pptx.md` and `docs/modules/html.md`.
 - **Font embedding (`spike-font-embed.pptx`):** **unverified** on a clean machine without any local `Vazirmatn` installed (`Vazirmatn Medium` is installed here). Also optionally test embedding `JetBrains Mono` for code blocks.
@@ -40,6 +42,7 @@
 - Measure actual `hmtx` advance widths of OS fallback fonts before trusting monospace offset math.
 
 ## Session log (newest first, keep short)
+- 2026-12-28: Started Phase 3 Stage 0: PR #45 merged (`8eee9f1` — `docs/PHASE-3-PLAN.md`, `SPEC.md`/`IMPLEMENTATION.md` updates for `verify`/`negar doctor`/`{src lines}`/`::: quiz`, `ADR-0004` Plugin API opt-in only, `ADR-0005` Mermaid no deps installed, `examples/ce-cpu-pipeline-sample.md`). Implemented `negar verify` (`feat/p3-0-verify-tool`, `docs/modules/verify.md`, `negar-vscode` `0.6.1`). Stopped before Stage 1.
 - 2026-12-28: Owner confirmed `negar-0.6.0.vsix` worked and approved `v0.2.0` release. Merged PR #43 (`a3dc137`, all 9 checks green incl. `macos-15-intel` after `macos-latest` timed out twice), tagged `v0.2.0`, rebuilt & audited `negar-0.6.0.vsix` (`SENSITIVE_HITS: []`, SHA256 `3fcadfdd...322`), published GitHub Release `v0.2.0` with `.vsix` + `.sha256`, synced `main` -> `develop`, restored `macos-latest` on `develop`. Stopped before Phase 3.
 - 2026-12-28: Prepared `release/0.2.0` from `develop` (`d8fc3c0`): bumped 7 packages to `0.2.0`, kept `negar-vscode` independent at `0.6.0`, updated `CHANGELOG.md`/`README.md`/`SPEC.md`/`IMPLEMENTATION.md` (Phase 2 -> `v0.2.0`, "10 real users" gate marked not completed), opened PR #43 to `main` (runs `macos-latest`).
 - 2026-12-28: Owner confirmed `P2-5` & `negar-0.6.0.vsix` worked (PR #41 `d8ccb73` merged). Updated Persian install guide in `out/` to `0.6.0`. Completed `P2-9` (`chore/p2-9-docs-packaging-e2e`: READMEs, Marketplace metadata with `private: true`, HTML/PDF E2E for P2-4 `toc`/`full-bleed`/links, repacked `negar-0.6.0.vsix`).
