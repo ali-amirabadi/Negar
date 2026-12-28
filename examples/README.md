@@ -11,6 +11,7 @@
 | [p2-2-typography-sample.md](p2-2-typography-sample.md) | Guillemets (`<< >>` → `«»` in IR), Jalali dates, template variables (`{{...}}`), and ZWNJ lint sample |
 | [p2-3-chrome-sample.md](p2-3-chrome-sample.md) | Slide Master/Layout chrome (`header`, `footer`, local PNG `logo`, native `slidenum`), RTL/LTR progress bar, and per-slide hide overrides |
 | [p2-4-layouts-sample.md](p2-4-layouts-sample.md) | Extra layouts (`comparison`, `full-bleed` with local hero PNG, `quote`, horizontal/vertical `timeline`, linked 2-col `toc`) in RTL & `{dir=ltr}` |
+| [ce-cpu-pipeline-sample.md](ce-cpu-pipeline-sample.md) | Real Computer Engineering lecture sample (CPU Pipeline & Hazards: `toc`, 5-stage `timeline`, OMML speedup/CPI formulas, ASM code with Persian inline comments, `comparison`, animated table, `quote`, `full-bleed`, speaker notes) |
 
 ## Build Any Example
 
