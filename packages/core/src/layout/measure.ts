@@ -375,9 +375,13 @@ export function createHeuristicTextMeasurer(codeAdvanceRatioOverride?: number): 
             const w = measureLineWidthIn(line.raw, sizePt, "code", codeAdvanceRatio);
             widest = Math.max(widest, w);
           }
+          const calloutReserveIn =
+            codeEl.callouts && codeEl.callouts.length > 0
+              ? 0.12 + codeEl.callouts.length * 0.48
+              : 0;
           return {
             widthIn: widest + theme.spacing.boxPaddingIn * 2,
-            heightIn: lineCount * lineH + theme.spacing.boxPaddingIn * 2,
+            heightIn: lineCount * lineH + theme.spacing.boxPaddingIn * 2 + calloutReserveIn,
             lineCount,
           };
         }

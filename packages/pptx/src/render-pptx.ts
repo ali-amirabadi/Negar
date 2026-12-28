@@ -643,6 +643,9 @@ function renderCode(el: CodeElement, box: LayoutBox, ctx: SlideRenderContext): s
   const padIn = ctx.theme.spacing.boxPaddingIn;
   const highlightSet = new Set(el.highlightLines ?? []);
 
+  const hasCallouts = Boolean(el.callouts && el.callouts.length > 0);
+  const naturalCardH = Math.max(0.4, el.lines.length * lineHIn + padIn * 2);
+  const cardH = hasCallouts ? Math.min(box.rect.h, naturalCardH) : box.rect.h;
   const parts: string[] = [];
 
   // Code card background rectangle
@@ -653,7 +656,7 @@ function renderCode(el: CodeElement, box: LayoutBox, ctx: SlideRenderContext): s
       xIn: box.rect.x,
       yIn: box.rect.y,
       wIn: box.rect.w,
-      hIn: box.rect.h,
+      hIn: cardH,
       fill: ctx.theme.colors.codeBackground,
       borderColor: ctx.theme.colors.codeBorder,
       borderWidthPt: 1.25,
@@ -665,6 +668,57 @@ function renderCode(el: CodeElement, box: LayoutBox, ctx: SlideRenderContext): s
   const innerX = box.rect.x + padIn;
   const innerW = Math.max(0.5, box.rect.w - padIn * 2);
   const innerY = box.rect.y + padIn;
+
+  // P3-1a: click-revealed step highlight bands (grouped per step, native editable shapes).
+  if (el.steps && el.steps.length > 0) {
+    for (let sIdx = 0; sIdx < el.steps.length; sIdx += 1) {
+      const stepLines = el.steps[sIdx];
+      if (!stepLines || stepLines.length === 0) continue;
+      const stepGrpId = ctx.allocShapeId();
+      const bandShapes: string[] = [];
+      for (const ln of stepLines) {
+        const ly = innerY + (ln - 1) * lineHIn;
+        bandShapes.push(
+          rectShapeXml({
+            id: ctx.allocShapeId(),
+            name: `CodeStepBand_${el.id}_${sIdx}_${ln}`,
+            xIn: box.rect.x + 0.04,
+            yIn: ly,
+            wIn: Math.max(0.1, box.rect.w - 0.08),
+            hIn: lineHIn,
+            fill: "#6D4AFF",
+            fillOpacity: 0.28,
+            paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
+          }),
+        );
+        bandShapes.push(
+          rectShapeXml({
+            id: ctx.allocShapeId(),
+            name: `CodeStepBar_${el.id}_${sIdx}_${ln}`,
+            xIn: box.rect.x + 0.04,
+            yIn: ly,
+            wIn: 0.05,
+            hIn: lineHIn,
+            fill: "#A78BFA",
+            paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
+          }),
+        );
+      }
+      ctx.animationTargets.set(`${el.id}:step:${sIdx}`, { spid: stepGrpId, kind: "grpSp" });
+      const gx = inToEmu(box.rect.x + 0.04);
+      const gy = inToEmu(innerY);
+      const gw = inToEmu(Math.max(0.1, box.rect.w - 0.08));
+      const gh = inToEmu(Math.max(0.1, el.lines.length * lineHIn));
+      parts.push(
+        `<p:grpSp>` +
+          `<p:nvGrpSpPr><p:cNvPr id="${stepGrpId}" name="${escapeXml(`CodeStepGroup_${el.id}_${sIdx}`)}"/>` +
+          `<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
+          `<p:grpSpPr><a:xfrm><a:off x="${gx}" y="${gy}"/><a:ext cx="${gw}" cy="${gh}"/>` +
+          `<a:chOff x="${gx}" y="${gy}"/><a:chExt cx="${gw}" cy="${gh}"/></a:xfrm></p:grpSpPr>` +
+          `${bandShapes.join("")}</p:grpSp>`,
+      );
+    }
+  }
 
   for (let idx = 0; idx < el.lines.length; idx += 1) {
     const line = el.lines[idx];
@@ -798,6 +852,53 @@ function renderCode(el: CodeElement, box: LayoutBox, ctx: SlideRenderContext): s
         `<a:chOff x="${grpX}" y="${grpY}"/><a:chExt cx="${grpW}" cy="${grpH}"/></a:xfrm></p:grpSpPr>` +
         `${codeShape}${commentShape}</p:grpSp>`,
     );
+  }
+
+  // P3-1a: native editable RTL Persian callout pills directly below the code card.
+  if (el.callouts && el.callouts.length > 0) {
+    let calloutY = box.rect.y + cardH + 0.12;
+    const calloutH = 0.4;
+    const calloutGap = 0.08;
+    for (let cIdx = 0; cIdx < el.callouts.length; cIdx += 1) {
+      const c = el.callouts[cIdx];
+      if (!c) continue;
+      const calloutSpId = ctx.allocShapeId();
+      ctx.animationTargets.set(c.id, { spid: calloutSpId, kind: "sp" });
+      const labelRuns = segmentBidiRuns(`خط ${c.line}: ${c.text}`, "fa-IR");
+      const runsXml = labelRuns
+        .map((r) =>
+          buildTextRunXml(r.text, {
+            sizePt: 13,
+            color: ctx.theme.colors.ink,
+            lang: r.lang,
+            latinFont:
+              r.lang === "fa-IR"
+                ? ctx.theme.typography.persianFont
+                : ctx.theme.typography.latinFont,
+            csFont: ctx.theme.typography.persianFont,
+          }),
+        )
+        .join("");
+      parts.push(
+        rectShapeXml({
+          id: calloutSpId,
+          name: `CodeCallout_${el.id}_${cIdx + 1}`,
+          xIn: box.rect.x,
+          yIn: calloutY,
+          wIn: box.rect.w,
+          hIn: calloutH,
+          fill: ctx.theme.colors.surface,
+          borderColor: ctx.theme.colors.primary,
+          borderWidthPt: 1,
+          rounded: true,
+          anchor: "ctr",
+          paragraphsXml:
+            `<a:p><a:pPr algn="r" rtl="1"/>` +
+            `${runsXml}<a:endParaRPr lang="fa-IR" sz="1300"/></a:p>`,
+        }),
+      );
+      calloutY += calloutH + calloutGap;
+    }
   }
 
   if (outerGroupId !== undefined) {

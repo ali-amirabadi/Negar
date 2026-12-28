@@ -217,6 +217,14 @@ export const CodeLineSchema = z.strictObject({
 });
 export type CodeLine = z.infer<typeof CodeLineSchema>;
 
+export const CodeCalloutSchema = z.strictObject({
+  id: z.string().min(1),
+  line: z.number().int().min(1),
+  text: z.string().min(1),
+  stepIndex: z.exactOptional(z.number().int().nonnegative()),
+});
+export type CodeCallout = z.infer<typeof CodeCalloutSchema>;
+
 export const CodeElementSchema = z.strictObject({
   id: z.string().min(1),
   kind: z.literal("code"),
@@ -226,6 +234,8 @@ export const CodeElementSchema = z.strictObject({
   dir: z.literal("ltr"),
   fontSizePt: z.exactOptional(z.number().finite().positive()),
   highlightLines: z.exactOptional(z.array(z.number().int().min(1))),
+  steps: z.exactOptional(z.array(z.array(z.number().int().min(1)).min(1))),
+  callouts: z.exactOptional(z.array(CodeCalloutSchema)),
   animation: z.exactOptional(ElementAnimationSpecSchema),
   location: SourceLocationSchema,
 });
