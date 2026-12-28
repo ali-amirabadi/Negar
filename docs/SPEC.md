@@ -22,7 +22,7 @@
 
 ## Phase Alignment Summary (Owner Decisions)
 
-- **Lean Phase 1 (`v0.1`):** Strictly follows `IMPLEMENTATION.md`. Extra v1 items from the original design draft (LaTeX math, PDF export, header/footer/university logo, progress bar, table of contents, extra layouts beyond core layouts, and guillemet conversion) are moved to **Phase 2 (`v0.5`)**.
+- **Lean Phase 1 (`v0.1.0`):** Strictly follows `IMPLEMENTATION.md`. Extra v1 items from the original design draft (LaTeX math, PDF export, header/footer/university logo, progress bar, table of contents, extra layouts beyond core layouts, and guillemet conversion) are moved to **Phase 2 (`v0.2.0`)**.
 - **Font embedding in PPTX:** Time-boxed feasibility experiment in **Phase 0**. Included in Phase 1 only if Phase 0 succeeds; otherwise deferred to a later phase.
 - **Normalization rule:** Automatic Persian normalization applies to the compiled **Deck IR only**. Source `.md` files are modified only when the user explicitly runs `negar lint --fix`. Code, math, and URLs are never rewritten.
 - **PowerPoint acceptance target:** Desktop Microsoft PowerPoint on **Windows** is the primary reference. **PowerPoint Web** is secondary. macOS PowerPoint, LibreOffice, and Google Slides follow later.
@@ -405,13 +405,13 @@ Estimates are approximate and assume ~10 human hours/week. See [IMPLEMENTATION.m
 - [ ] CLI (`build`, `watch`, `lint`, `new`) and quick-start examples
 - **Gate:** Real course presentation builds to both outputs; 30 slides in under 3 s; IR and XML snapshot tests passing.
 
-### Phase 2: VS Code, Math, and PDF — `v0.5`
-- [ ] Pre-phase: SVG brand assets and math-engine ADR (`KaTeX` vs `MathJax SVG` vs unified)
-- [ ] VS Code extension (live preview, autocomplete, diagnostics, quick fixes via `lsp`)
-- [ ] PDF export via Playwright and LaTeX math
-- [ ] Header/footer/logo, progress bar, TOC, extra layouts, Iranian academic templates, guillemet IR normalization
-- [ ] Marketplace package (after finalizing npm/marketplace name)
-- **Gate:** 10 real users.
+### Phase 2: VS Code, Math, and PDF — `v0.2.0` (formerly planned as `v0.5`; `negar-vscode` versioned separately at `0.6.0`)
+- [x] Pre-phase: SVG brand assets (`assets/brand/`) and math-engine ADR (`ADR-0003`: native OMML primary)
+- [x] VS Code extension (`negar-vscode` `0.6.0` — live preview, autocomplete, diagnostics, quick fixes via `@negar/lsp`)
+- [x] PDF export via Playwright (with system Edge/Chrome/Chromium fallback) and LaTeX math (OMML + `temml` MathML)
+- [x] Header/footer/logo, progress bar, TOC, extra layouts, Iranian academic templates, guillemet IR normalization
+- [ ] Marketplace package publishing (held pending final npm/marketplace name and explicit owner approval)
+- **Gate:** 10 real users — **not yet completed** (pending real-user testing).
 
 ### Phase 3: Technical Content — `v1.0`
 - [ ] Plugin API, code steps & callouts, Magic Move/Code Diff
