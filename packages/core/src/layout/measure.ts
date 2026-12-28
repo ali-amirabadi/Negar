@@ -153,7 +153,7 @@ function measureMathDimensionsIn(
   if (isMatrixOrCases) {
     heightIn = lineCount * emIn * 1.55 + (hasFrac ? emIn * 0.9 : emIn * 0.5);
   } else {
-    if (hasFrac) heightIn += emIn * 1.25;
+    if (hasFrac) heightIn += emIn * (display ? 1.85 : 1.25);
     if (hasBigOp) heightIn += emIn * 0.95;
     if (hasSqrt) heightIn += emIn * 0.3;
   }
@@ -168,9 +168,11 @@ function paragraphMetrics(
   let text = "";
   let extraHeightIn = 0;
   const emIn = fontSizePt / PT_PER_INCH;
+  const nonEmptySpans = paragraph.spans.filter((s) => s.text.length > 0);
+  const isStandaloneMath = nonEmptySpans.length === 1 && nonEmptySpans[0]?.style?.math === true;
   for (const span of paragraph.spans) {
     if (span.style?.math) {
-      const m = measureMathDimensionsIn(span.text, fontSizePt, false);
+      const m = measureMathDimensionsIn(span.text, fontSizePt, isStandaloneMath);
       // Approximate horizontal math span footprint using 'a' width (~0.54 em) characters.
       const approxChars = Math.max(1, Math.round(m.widthIn / Math.max(0.01, emIn * 0.58)));
       text += "a".repeat(approxChars);
