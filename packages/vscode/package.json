@@ -151,7 +151,7 @@
     "vscode-languageclient": "12.0.0"
   },
   "devDependencies": {
-    "@types/vscode": "1.95.0",
+    "@types/vscode": "1.150.0",
     "esbuild": "0.28.2"
   }
 }
