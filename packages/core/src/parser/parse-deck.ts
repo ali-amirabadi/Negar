@@ -64,6 +64,15 @@ export interface ParseDeckOptions {
   readonly maxIncludeDepth?: number;
 }
 
+export interface QuizSpec {
+  readonly question: string;
+  readonly options: readonly string[];
+  readonly answerIndex: number;
+  readonly answerLabel: string;
+  readonly explanation?: string;
+  readonly location: SourceLocation;
+}
+
 export interface ParsedSlide {
   readonly id: string;
   readonly index: number;
@@ -73,6 +82,7 @@ export interface ParsedSlide {
   readonly notes?: string;
   readonly columnRatios?: number[];
   readonly chrome?: Partial<SlideChrome>;
+  readonly quiz?: QuizSpec;
   readonly elements: SlideElement[];
   readonly columnElements?: SlideElement[][];
   readonly animations: AnimationStep[];
@@ -925,16 +935,130 @@ function parseTableAlign(
   }
 }
 
+function parseQuizBlock(
+  lines: readonly SourceLine[],
+  loc: SourceLocation,
+  diagnostics: Diagnostic[],
+): QuizSpec | undefined {
+  let question = "";
+  const options: string[] = [];
+  let rawAnswer = "";
+  let explanation = "";
+  const persianMap: Readonly<Record<string, string>> = {
+    "۰": "0",
+    "۱": "1",
+    "۲": "2",
+    "۳": "3",
+    "۴": "4",
+    "۵": "5",
+    "۶": "6",
+    "۷": "7",
+    "۸": "8",
+    "۹": "9",
+  };
+
+  for (const srcLine of lines) {
+    const trimmed = srcLine.text.trim();
+    if (trimmed.length === 0) continue;
+    if (/^(question|سؤال|سوال)\s*:/i.test(trimmed)) {
+      question = trimmed.replace(/^(question|سؤال|سوال)\s*:\s*/i, "").trim();
+    } else if (/^(answer|پاسخ|جواب)\s*:/i.test(trimmed)) {
+      rawAnswer = trimmed.replace(/^(answer|پاسخ|جواب)\s*:\s*/i, "").trim();
+    } else if (/^(explanation|توضیح)\s*:/i.test(trimmed)) {
+      explanation = trimmed.replace(/^(explanation|توضیح)\s*:\s*/i, "").trim();
+    } else if (/^[-*]\s+/.test(trimmed)) {
+      options.push(trimmed.replace(/^[-*]\s+/, "").trim());
+    }
+  }
+
+  if (question.length === 0) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-QUIZ-001",
+        "error",
+        "A '::: quiz' block must include a non-empty 'question:' line.",
+        loc,
+        "Add `question: ...` inside the `::: quiz` block.",
+      ),
+    );
+    return undefined;
+  }
+  if (options.length < 2) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-QUIZ-001",
+        "error",
+        `A '::: quiz' block must include at least 2 option bullets (found ${options.length}).`,
+        loc,
+        "Add at least two `- ...` option lines inside `::: quiz`.",
+      ),
+    );
+    return undefined;
+  }
+  if (rawAnswer.length === 0) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-QUIZ-001",
+        "error",
+        "A '::: quiz' block must specify an 'answer:' matching one of the options.",
+        loc,
+        "Add `answer: <option label or 1-based index>` inside `::: quiz`.",
+      ),
+    );
+    return undefined;
+  }
+
+  const asciiAns = rawAnswer.replace(/[۰-۹]/g, (ch) => persianMap[ch] ?? ch);
+  let answerIndex = -1;
+  if (/^[1-9]\d*$/.test(asciiAns)) {
+    const idx = Number.parseInt(asciiAns, 10) - 1;
+    if (idx >= 0 && idx < options.length) answerIndex = idx;
+  }
+  if (answerIndex < 0) {
+    const normAns = rawAnswer.toLowerCase();
+    answerIndex = options.findIndex((opt) => {
+      const lower = opt.toLowerCase();
+      if (lower === normAns) return true;
+      const prefixMatch = /^([^\s).:،]+)\s*[).:]/.exec(opt);
+      return prefixMatch?.[1]?.toLowerCase() === normAns;
+    });
+  }
+  if (answerIndex < 0) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-QUIZ-001",
+        "error",
+        `Quiz answer '${rawAnswer}' does not match any option.`,
+        loc,
+        `Use a 1-based index (1-${options.length}) or an option prefix such as the letter before ')'.`,
+      ),
+    );
+    return undefined;
+  }
+
+  return {
+    question,
+    options,
+    answerIndex,
+    answerLabel: options[answerIndex] ?? rawAnswer,
+    ...(explanation.length > 0 ? { explanation } : {}),
+    location: loc,
+  };
+}
+
 function inferLayout(
   elements: readonly SlideElement[],
   hasColumns: boolean,
   explicitLayout: SlideLayoutType | undefined,
   slideIndex: number,
-  directiveHint?: "comparison" | "timeline",
+  directiveHint?: "comparison" | "timeline" | "quiz",
   isPureBlockquote = false,
 ): SlideLayoutType {
   if (explicitLayout) {
     return explicitLayout;
+  }
+  if (directiveHint === "quiz") {
+    return "quiz";
   }
   if (directiveHint === "comparison") {
     return "comparison";
@@ -1011,7 +1135,8 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
     let explicitLayout: SlideLayoutType | undefined;
     let columnRatios: number[] | undefined;
     let slideChrome: Partial<SlideChrome> | undefined;
-    let directiveHint: "comparison" | "timeline" | undefined;
+    let directiveHint: "comparison" | "timeline" | "quiz" | undefined;
+    let quizSpec: QuizSpec | undefined;
     let blockquoteCount = 0;
     let nonHeadingNonBlockquoteCount = 0;
 
@@ -1659,6 +1784,31 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
           }
         }
         elements.push(...convertNodes(tree.children, seg.lines));
+      } else if (seg.kind === "quiz") {
+        directiveHint = "quiz";
+        quizSpec = parseQuizBlock(seg.lines, seg.location, diagnostics);
+        if (quizSpec) {
+          recordAnimation(`${slideId}-quiz-reveal-hl`, {
+            effect: "fade",
+            trigger: "click",
+            delayMs: 0,
+            durationMs: 280,
+          });
+          recordAnimation(`${slideId}-quiz-reveal-badge`, {
+            effect: "fade",
+            trigger: "with",
+            delayMs: 0,
+            durationMs: 280,
+          });
+          if (quizSpec.explanation) {
+            recordAnimation(`${slideId}-quiz-reveal-exp`, {
+              effect: "fade",
+              trigger: "with",
+              delayMs: 0,
+              durationMs: 280,
+            });
+          }
+        }
       } else if (seg.kind === "columns" || seg.kind === "comparison") {
         if (seg.kind === "comparison") {
           directiveHint = "comparison";
@@ -1726,6 +1876,7 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
       ...(notes.length > 0 ? { notes } : {}),
       ...(columnRatios ? { columnRatios } : {}),
       ...(slideChrome ? { chrome: slideChrome } : {}),
+      ...(quizSpec ? { quiz: quizSpec } : {}),
       ...(columnElements.length > 0 ? { columnElements } : {}),
     };
     return parsedSlide;

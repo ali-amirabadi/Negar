@@ -328,6 +328,7 @@ export const SlideLayoutTypeSchema = z.enum([
   "quote",
   "timeline",
   "toc",
+  "quiz",
   "blank",
 ]);
 export type SlideLayoutType = z.infer<typeof SlideLayoutTypeSchema>;

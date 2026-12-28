@@ -67,6 +67,7 @@ const LAYOUT_VALUES = [
   "quote",
   "timeline",
   "toc",
+  "quiz",
   "blank",
 ];
 const TRANSITION_VALUES = [
@@ -459,6 +460,12 @@ export function getCompletions(
         kind: CompletionItemKind.Snippet,
         insertTextFormat: InsertTextFormat.Snippet,
         insertText: "::: timeline\n- $1 | $2\n- $3 | $4\n:::",
+      },
+      {
+        label: "::: quiz",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText: "::: quiz\nquestion: $1\n- الف) $2\n- ب) $3\nanswer: الف\nexplanation: $4\n:::",
       },
       {
         label: "::: notes",
