@@ -92,6 +92,7 @@ async function runExport(
   format: "pptx" | "html" | "pdf",
   targetUri?: vscode.Uri,
   notifyWebview = false,
+  mode: "slide" | "handout" = "slide",
 ): Promise<void> {
   const fsPath = targetUri?.scheme === "file" ? targetUri.fsPath : previewFsPath;
   let doc: vscode.TextDocument | undefined;
@@ -117,6 +118,7 @@ async function runExport(
   const result = await buildDeck(doc.uri.fsPath, {
     formats: [format],
     noHighlight: false,
+    mode,
   });
   if (result.hasErrors) {
     const first = result.diagnostics.find((d) => d.severity === "error") ?? result.diagnostics[0];
@@ -208,6 +210,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     ),
     vscode.commands.registerCommand("negar.exportPdf", (targetUri?: vscode.Uri) =>
       runExport("pdf", targetUri),
+    ),
+    vscode.commands.registerCommand("negar.exportHandoutPdf", (targetUri?: vscode.Uri) =>
+      runExport("pdf", targetUri, false, "handout"),
     ),
     vscode.commands.registerCommand("negar.lintFix", async (targetUri?: vscode.Uri) => {
       const doc = await resolveTargetDocument(targetUri);

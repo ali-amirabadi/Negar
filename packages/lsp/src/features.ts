@@ -468,6 +468,18 @@ export function getCompletions(
         insertText: "::: quiz\nquestion: $1\n- الف) $2\n- ب) $3\nanswer: الف\nexplanation: $4\n:::",
       },
       {
+        label: "::: only slide",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText: "::: only slide\n$1\n:::",
+      },
+      {
+        label: "::: only handout",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText: "::: only handout\n$1\n:::",
+      },
+      {
         label: "::: notes",
         kind: CompletionItemKind.Snippet,
         insertTextFormat: InsertTextFormat.Snippet,

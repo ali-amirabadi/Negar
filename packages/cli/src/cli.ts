@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync, watch } from "node:fs";
 import { dirname, resolve } from "node:path";
+import type { OutputMode } from "@negar/core";
 import { listTemplates } from "@negar/themes";
 import { Command } from "commander";
 import {
@@ -32,6 +33,7 @@ program
   .option("-t, --theme <id>", "Override theme ID (negar-light, negar-dark)")
   .option("--no-highlight", "Skip Shiki syntax highlighting")
   .option("--pdf-steps", "Export one PDF page per animation click step")
+  .option("--mode <mode>", "Content filter mode (slide or handout)", "slide")
   .action(
     async (
       input: string,
@@ -41,6 +43,7 @@ program
         theme?: string;
         highlight?: boolean;
         pdfSteps?: boolean;
+        mode?: string;
       },
     ) => {
       const formats = parseFormatsFlag(opts.to);
@@ -51,12 +54,20 @@ program
         process.exitCode = 1;
         return;
       }
+      const modeRaw = (opts.mode ?? "slide").trim().toLowerCase();
+      if (modeRaw !== "slide" && modeRaw !== "handout") {
+        console.error(`Invalid --mode value '${opts.mode ?? ""}'. Expected 'slide' or 'handout'.`);
+        process.exitCode = 1;
+        return;
+      }
+      const mode: OutputMode = modeRaw;
       const result = await buildDeck(input, {
         formats,
         ...(opts.out !== undefined ? { outDir: opts.out } : {}),
         ...(opts.theme !== undefined ? { themeId: opts.theme } : {}),
         noHighlight: opts.highlight === false,
         pdfSteps: opts.pdfSteps === true,
+        mode,
       });
       for (const diag of result.diagnostics) {
         const line = formatDiagnostic(diag);
@@ -83,6 +94,7 @@ program
   .option("-t, --theme <id>", "Override theme ID (negar-light, negar-dark)")
   .option("--no-highlight", "Skip Shiki syntax highlighting")
   .option("--pdf-steps", "Export one PDF page per animation click step")
+  .option("--mode <mode>", "Content filter mode (slide or handout)", "slide")
   .action(
     async (
       input: string,
@@ -92,6 +104,7 @@ program
         theme?: string;
         highlight?: boolean;
         pdfSteps?: boolean;
+        mode?: string;
       },
     ) => {
       const formats = parseFormatsFlag(opts.to);
@@ -102,6 +115,13 @@ program
         process.exitCode = 1;
         return;
       }
+      const modeRaw = (opts.mode ?? "slide").trim().toLowerCase();
+      if (modeRaw !== "slide" && modeRaw !== "handout") {
+        console.error(`Invalid --mode value '${opts.mode ?? ""}'. Expected 'slide' or 'handout'.`);
+        process.exitCode = 1;
+        return;
+      }
+      const mode: OutputMode = modeRaw;
       const absInput = resolve(input);
       const watchDir = dirname(absInput);
       const runBuild = async (): Promise<void> => {
@@ -111,6 +131,7 @@ program
           ...(opts.theme !== undefined ? { themeId: opts.theme } : {}),
           noHighlight: opts.highlight === false,
           pdfSteps: opts.pdfSteps === true,
+          mode,
         });
         for (const diag of result.diagnostics) {
           console.warn(formatDiagnostic(diag));

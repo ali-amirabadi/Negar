@@ -141,6 +141,7 @@ export {
   expandIncludes,
 } from "./parser/include.ts";
 export {
+  type OutputMode,
   type ParseDeckOptions,
   type ParsedDeck,
   type ParsedSlide,

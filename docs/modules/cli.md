@@ -8,8 +8,8 @@ Provides the `negar` CLI connecting `@negar/core`, `@negar/bidi`, `@negar/themes
 
 Binary (`packages/cli/dist/cli.js`):
 
-- `negar build <input.md> [--to pptx,html] [--out <dir>] [--theme <id>] [--no-highlight]`
-- `negar watch <input.md> [--to pptx,html] [--out <dir>] [--theme <id>] [--no-highlight]`
+- `negar build <input.md> [--to pptx,html,pdf] [--out <dir>] [--theme <id>] [--mode slide|handout] [--pdf-steps] [--no-highlight]` (`--mode handout` filters `::: only handout` blocks and appends `-handout` to output stems)
+- `negar watch <input.md> [--to pptx,html,pdf] [--out <dir>] [--theme <id>] [--mode slide|handout] [--pdf-steps] [--no-highlight]`
 - `negar lint <input.md> [--fix] [--theme <id>]`
 - `negar new [dir] [--template default|lecture|thesis-defense|paper-presentation|lab-report] [--list]` (fails explicitly on unknown template IDs; `--list` prints all templates from `@negar/themes` without creating files)
 - `negar verify <file.pptx> [--out <dir>] [--timeout <ms>] [--width <px>] [--no-com] [--force-com] [--json]` — local OOXML + Windows PowerPoint COM verifier (see [verify.md](verify.md))

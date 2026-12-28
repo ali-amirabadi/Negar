@@ -449,7 +449,7 @@ function layoutQuizSlide(
     bodyH = top.bodyH;
   }
 
-  const align = slide.dir === "rtl" ? "end" : "start";
+  const align = "start";
   const qEl: TextElement = {
     id: `${slide.id}-quiz-question`,
     kind: "text",

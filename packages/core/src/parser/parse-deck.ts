@@ -58,10 +58,13 @@ import {
   toSourceLines,
 } from "./source-lines.ts";
 
+export type OutputMode = "slide" | "handout";
+
 export interface ParseDeckOptions {
   readonly file?: string;
   readonly includeResolver?: IncludeResolver;
   readonly maxIncludeDepth?: number;
+  readonly mode?: OutputMode;
 }
 
 export interface QuizSpec {
@@ -1773,6 +1776,17 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
             .join("\n")
             .trim(),
         );
+      } else if (seg.kind === "only") {
+        const activeMode: OutputMode = options.mode ?? "slide";
+        if (seg.mode === activeMode) {
+          const tree = parseMarkdownChunk(seg.lines);
+          for (const child of tree.children) {
+            if (child.type !== "heading" && child.type !== "blockquote") {
+              nonHeadingNonBlockquoteCount += 1;
+            }
+          }
+          elements.push(...convertNodes(tree.children, seg.lines));
+        }
       } else if (seg.kind === "markdown" || seg.kind === "timeline") {
         if (seg.kind === "timeline") {
           directiveHint = "timeline";

@@ -42,12 +42,18 @@ export type SlideSegment =
       readonly location: SourceLocation;
     }
   | {
+      readonly kind: "only";
+      readonly mode: "slide" | "handout";
+      readonly lines: SourceLine[];
+      readonly location: SourceLocation;
+    }
+  | {
       readonly kind: "notes";
       readonly lines: SourceLine[];
       readonly location: SourceLocation;
     };
 
-const FUTURE_DIRECTIVES = new Set(["algorithm", "memory", "diagram", "chart", "qr", "only"]);
+const FUTURE_DIRECTIVES = new Set(["algorithm", "memory", "diagram", "chart", "qr"]);
 const DIRECTIVE_CLOSE_RE = /^ {0,3}(:{3,})[ \t]*$/;
 const COLUMN_SPLIT_RE = /^ {0,3}\+{3,}[ \t]*$/;
 
@@ -429,6 +435,21 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
       segments.push({ kind: "timeline", lines: body, location: startLoc });
     } else if (name === "quiz") {
       segments.push({ kind: "quiz", lines: body, location: startLoc });
+    } else if (name === "only") {
+      const normalizedArg = arg.trim().toLowerCase();
+      if (normalizedArg !== "slide" && normalizedArg !== "handout") {
+        diagnostics.push(
+          createDiagnostic(
+            "NEG-PARSE-006",
+            "error",
+            `Invalid '::: only' target '${arg.trim()}'. Expected 'slide' or 'handout'.`,
+            startLoc,
+            "Use `::: only slide` or `::: only handout`.",
+          ),
+        );
+      } else {
+        segments.push({ kind: "only", mode: normalizedArg, lines: body, location: startLoc });
+      }
     } else if (name === "columns" || name === "comparison") {
       const columns: SourceLine[][] = [];
       let colBuffer: SourceLine[] = [];
@@ -492,7 +513,7 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
           "warning",
           `Unknown directive '::: ${name}'.`,
           startLoc,
-          "Supported directives are `::: columns`, `::: comparison`, `::: timeline`, `::: quiz`, and `::: notes`.",
+          "Supported directives are `::: columns`, `::: comparison`, `::: timeline`, `::: quiz`, `::: only slide/handout`, and `::: notes`.",
         ),
       );
     }

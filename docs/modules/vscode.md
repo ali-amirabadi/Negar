@@ -1,4 +1,4 @@
-# VS Code Extension (`P2-8` — `negar-vscode` v0.6.0)
+# VS Code Extension (`P2-8` — `negar-vscode` v0.7.0)
 
 ## Purpose
 
@@ -11,6 +11,7 @@ Provides the Negar VS Code extension with **live offline preview** (scaling, Per
 - Preview bottom bar **`Export ▾`** menu (`PPTX`, `HTML`, `PDF`) with inline status/error toast and notification actions (`Open File`, `Reveal in Folder`).
 - Explicit normalization command: `Negar: Fix Arabic Yeh/Kaf Characters` (`negar.lintFix`).
 - Template scaffolding command (`P2-5`): `Negar: New Deck from Template` (`negar.newFromTemplate`) — QuickPick over `listTemplates()` from `@negar/themes`, opens the generated `slides.md`, refuses to overwrite existing files.
+- Handout PDF command (`P3-1d`): `Negar: Export Handout PDF` (`negar.exportHandoutPdf`) — exports `*-handout.pdf` using `--mode handout` (`::: only handout`).
 
 ## Packaging & Security
 
