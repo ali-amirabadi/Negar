@@ -6,7 +6,7 @@
 
 **Persian-first Markdown presentation compiler: write plain text, ship editable slides.**
 
-> **Status:** `v0.1.0` (Phase 1 source release on GitHub — not yet published to npm or any marketplace).
+> **Status:** Phase 2 complete on `develop` (latest GitHub release: `v0.1.0`; **not yet published to npm, VS Code Marketplace, or Open VSX**).
 > The name **Negar** is provisional; npm and marketplace availability will be finalized before the first publish.
 
 ## Why Negar?
@@ -15,9 +15,9 @@ Building technical Persian presentations is painful: mixing Persian, English, co
 
 Negar differentiates on three pillars combined:
 
-1. **Persian-first from the ground up** — proper RTL/BiDi handling for mixed prose, technical expressions (like `std::vector<int>` and `O(n log n)`), digits, punctuation, and Vazirmatn typography.
-2. **Native, editable PPTX with real animations** — not flattened screenshots, so instructors and students can still make last-minute edits in PowerPoint.
-3. **Educational automation** — single-file offline HTML and editable PPTX generated from one `Deck IR`.
+1. **Persian-first from the ground up** — proper RTL/BiDi handling for mixed prose, technical expressions (`std::vector<int>`, `O(n log n)`), digits, guillemets (`«»`), Jalali dates, ZWNJ lint, and Vazirmatn typography.
+2. **Native, editable PPTX with real animations & formulas** — not flattened screenshots: editable OOXML text/shapes, native OMML math (including Persian `\text{...}`), Slide Master chrome (`slideLayout2.xml`), native `slidenum`, and internal slide hyperlinks.
+3. **One `Deck IR`, every output** — editable PPTX, offline single-file HTML, vector PDF (with optional `--pdf-steps`), `@negar/lsp`, and a VS Code extension generated from a single canonical IR.
 
 ## Quick Start (Build Your First Presentation)
 
@@ -26,6 +26,7 @@ Negar differentiates on three pillars combined:
 - **Node.js** `>= 24.0.0`
 - **pnpm** `>= 10.0.0` (repo pins `pnpm@12.31.0`)
 - **Git**
+- Optional for PDF export: **Playwright Chromium** or system-installed **Microsoft Edge / Google Chrome / Chromium**
 
 ### 1. Clone and Build
 
@@ -47,40 +48,45 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-### 2. Compile an Example Deck (PPTX + Offline HTML)
+### 2. Compile an Example Deck (PPTX + Offline HTML + PDF)
 
 **Windows PowerShell:**
 
 ```powershell
-node packages/cli/dist/cli.js build "examples\mergesort-lecture.md" --to pptx,html --out "out\demo"
+node packages/cli/dist/cli.js build "examples\p2-4-layouts-sample.md" --to pptx,html,pdf --out "out\demo"
 ```
 
 **Linux / macOS:**
 
 ```bash
-node packages/cli/dist/cli.js build examples/mergesort-lecture.md --to pptx,html --out out/demo
+node packages/cli/dist/cli.js build examples/p2-4-layouts-sample.md --to pptx,html,pdf --out out/demo
 ```
 
 This writes:
 
-- `out/demo/mergesort-lecture.pptx` — editable OOXML PowerPoint deck with RTL BiDi runs, native transitions, Float In/Fade/Fly/Appear animations, bullet paragraph builds, and grouped code + Persian inline comments.
-- `out/demo/mergesort-lecture.html` — completely offline single-file HTML deck with Unicode directional isolates (`LRI`/`RLI`+`PDI`), RTL-aware keyboard navigation (`ArrowLeft` = next), speaker notes (`N`), and PPTX-parity `click`/`with`/`after` timing.
+- `out/demo/p2-4-layouts-sample.pptx` — editable OOXML PowerPoint deck with RTL BiDi runs, native transitions, animations, OMML formulas, Slide Master chrome, cover-cropped local images, ellipse timeline nodes, and clickable internal TOC links.
+- `out/demo/p2-4-layouts-sample.html` — completely offline single-file HTML deck with Unicode directional isolates (`LRI`/`RLI`+`PDI`), `temml` MathML, RTL-aware navigation (`ArrowLeft` = next), speaker notes (`N`), clickable TOC links, and PPTX-parity `click`/`with`/`after` timing.
+- `out/demo/p2-4-layouts-sample.pdf` — offline vector PDF with clickable internal TOC links (add `--pdf-steps` for one page per animation click step).
 
-### 3. Build Your Own Presentation
+### 3. Scaffold Academic Templates, Lint & Watch
 
 ```powershell
-# Scaffold a starter lecture deck (paths with spaces/Persian letters must be quoted)
-node packages/cli/dist/cli.js new "my lecture" --template lecture
+# List built-in starter & Iranian academic templates
+node packages/cli/dist/cli.js new --list
 
-# Lint and optionally normalize Arabic Yeh/Kaf in prose only (never alters code/math/URLs)
-node packages/cli/dist/cli.js lint "my lecture\slides.md"
-node packages/cli/dist/cli.js lint "my lecture\slides.md" --fix
+# Scaffold: default | lecture | thesis-defense | paper-presentation | lab-report
+node packages/cli/dist/cli.js new "my-defense" --template thesis-defense
 
-# Build with light or dark theme (negar-light | negar-dark)
-node packages/cli/dist/cli.js build "my lecture\slides.md" --to pptx,html --theme negar-dark --out "out\lecture"
+# Lint (Arabic Yeh/Kaf + non-destructive ZWNJ suggestions) and explicit --fix (prose only)
+node packages/cli/dist/cli.js lint "my-defense\slides.md"
+node packages/cli/dist/cli.js lint "my-defense\slides.md" --fix
+
+# Build with light or dark theme (negar-light | negar-dark) or step-by-step PDF
+node packages/cli/dist/cli.js build "my-defense\slides.md" --to pptx,html,pdf --theme negar-dark --out "out\defense"
+node packages/cli/dist/cli.js build "examples\p2-1-math-sample.md" --to pdf --pdf-steps --out "out\steps"
 
 # Rebuild automatically on save
-node packages/cli/dist/cli.js watch "my lecture\slides.md" --to pptx,html --out "out\lecture"
+node packages/cli/dist/cli.js watch "my-defense\slides.md" --to pptx,html --out "out\defense"
 ```
 
 > **Windows note:** Always wrap paths containing spaces or Persian characters in double quotes. When referencing local images whose path contains spaces in Markdown, wrap the path in angle brackets: `![diagram](<./my images/fig 1.png>)`.
@@ -99,29 +105,32 @@ pnpm check:licenses
 ## Architecture
 
 ```text
-.md -> Parser -> AST -> Resolve -> Deck IR -> Layout -+-> PPTX (OOXML)
-                                                      +-> HTML (offline single-file) -> PDF / PNG
-                                                      +-> Handout / Video (later)
+.md -> Parser -> AST -> Resolve -> Deck IR -> Layout -+-> PPTX (OOXML + OMML)
+                                                      +-> HTML (offline single-file + MathML) -> PDF
+                                                      +-> LSP / VS Code live preview
 ```
 
-`core`, `bidi`, `pptx`, `html`, and `themes` are browser-safe (`types: []`, zero `node:` imports; file access is injected). Only `@negar/cli` uses Node.js filesystem APIs with `realpathSync` sandboxing.
+`core`, `bidi`, `pptx`, `html`, and `themes` are browser-safe (`types: []`, zero `node:` imports; file access is injected). Only `@negar/cli`, `@negar/lsp`, and `negar-vscode` use Node.js APIs with `realpathSync` sandboxing.
 
-### Phase 1 Packages & Docs
+### Packages & Module Docs (Phase 1 & Phase 2)
 
 | Package | Purpose | Module Doc |
 |---|---|---|
-| `@negar/core` | `Deck IR` v1, Zod v4 theme schema, parser, layout/overflow | [core-ir.md](docs/modules/core-ir.md), [core-parser.md](docs/modules/core-parser.md), [core-layout.md](docs/modules/core-layout.md) |
-| `@negar/bidi` | BiDi segmentation, HTML isolates, digit/char normalization | [bidi.md](docs/modules/bidi.md) |
-| `@negar/pptx` | Direct OOXML writer (`fflate`), Shiki, animations, validator | [pptx.md](docs/modules/pptx.md) |
-| `@negar/html` | Single-file offline HTML renderer + PPTX-parity schedule | [html.md](docs/modules/html.md) |
-| `@negar/themes` | `negar-light` and `negar-dark` themes matching `BRAND.md` | [themes.md](docs/modules/themes.md) |
-| `@negar/cli` | `negar build`, `watch`, `lint [--fix]`, `new` | [cli.md](docs/modules/cli.md) |
+| `@negar/core` | `Deck IR` v1, Zod v4 theme schema, parser, layouts (`comparison`, `full-bleed`, `quote`, `timeline`, `toc`), overflow | [core-ir.md](docs/modules/core-ir.md), [core-parser.md](docs/modules/core-parser.md), [core-layout.md](docs/modules/core-layout.md) |
+| `@negar/bidi` | BiDi segmentation, HTML isolates, digit/guillemet normalization, Jalali dates, template variables | [bidi.md](docs/modules/bidi.md) |
+| `@negar/pptx` | Direct OOXML writer (`fflate`), Shiki, native OMML math, Slide Master chrome, animations, validator | [pptx.md](docs/modules/pptx.md), [math.md](docs/modules/math.md) |
+| `@negar/html` | Single-file offline HTML renderer, `temml` MathML, PPTX-parity schedule, interactive TOC | [html.md](docs/modules/html.md) |
+| `@negar/themes` | `negar-light`/`negar-dark` themes + 5 starter/Iranian academic templates | [themes.md](docs/modules/themes.md) |
+| `@negar/cli` | `negar build` (PPTX/HTML/PDF/`--pdf-steps`), `watch`, `lint [--fix]`, `new [--template/--list]` | [cli.md](docs/modules/cli.md), [pdf.md](docs/modules/pdf.md) |
+| `@negar/lsp` | Live diagnostics, completions, and quick fixes (`NEG-PARSE-*`, `NEG-LAYOUT-*`, `NEG-MATH-001`, `NEG-LINT-001/002`) | [lsp.md](docs/modules/lsp.md) |
+| `negar-vscode` | Live offline preview, Shiki, cursor sync, `Export ▾`, `New Deck from Template`, standalone PDF fallback | [vscode.md](docs/modules/vscode.md) |
 
-## Current Known Limitations (Phase 1)
+## Current Known Limitations
 
-- PPTX code blocks explicitly specify `Courier New` (`0.6001` advance ratio across ASCII and 31/31 Persian glyphs in Windows `hmtx`) until `JetBrains Mono` embedding is verified on a clean PC without local fonts.
-- Font embedding (`Vazirmatn` / `JetBrains Mono`) remains disabled pending clean-machine verification of `spike-font-embed.pptx`.
-- LaTeX math rendering, PDF export, VS Code extension, and custom YAML/JSON themes are scheduled for Phase 2.
+- **Static PPTX progress bar (`P2-3`):** unlike `{{slide}}` (native `<a:fld type="slidenum">`), `ProgressBarFill` is a static `<p:sp>` rectangle baked at compile time; manual slide reordering/insertion/deletion in PowerPoint requires rebuilding from Markdown.
+- **SVG logos & SVG full-bleed backgrounds:** supported in HTML/PDF/Preview; PowerPoint requires a local PNG/JPEG (`NEG-ASSET-002` warning emitted on PPTX export).
+- **Code font & font embedding:** PPTX code blocks explicitly specify `Courier New` (`0.6001` advance ratio across ASCII and 31/31 Persian glyphs in Windows `hmtx`). Font embedding (`Vazirmatn` / `JetBrains Mono`) remains disabled pending clean-machine verification of `spike-font-embed.pptx`.
+- **Single-file LSP & non-recursive watch:** cross-file `@include` diagnostics are scheduled for Phase 3; `negar watch` monitors only the entry directory.
 
 ## Roadmap
 
@@ -129,8 +138,8 @@ pnpm check:licenses
 |---|---|---|
 | Step 0 | Repository setup | Governance docs, CI hygiene, `main`/`develop` workflow |
 | Phase 0 | Feasibility (`spikes/`) | Persian/BiDi, highlighted code, `p:timing` animations, font embedding spike, OOXML validator, ADR-0001/0002 |
-| Phase 1 | `v0.1` | Core IR, parser, `bidi`, layout/overflow, PPTX, entrance animations, offline HTML, light/dark themes, CLI (**complete on `develop`**) |
-| Phase 2 | `v0.5` | VS Code extension, LSP, PDF export, LaTeX math, university templates, extra layouts, SVG brand assets |
+| Phase 1 | `v0.1.0` | Core IR, parser, `bidi`, layout/overflow, PPTX, animations, offline HTML, light/dark themes, CLI (**released on GitHub**) |
+| Phase 2 | `v0.2.0` (source) | SVG brand assets, ADR-0003, OMML/MathML LaTeX math, guillemets/Jalali/vars/ZWNJ lint, Slide Master chrome & progress bar, extra layouts & linked TOC, Iranian academic templates, PDF export, LSP, VS Code extension (**complete on `develop`**) |
 | Phase 3 | `v1.0` | Plugin API, code steps/callouts, Magic Move, Mermaid, CSV charts, QR, BibTeX, algorithms, memory diagrams, Agent Skill |
 | Phase 4–5 | `v1.5`–`v2.0` | Web/PWA, MCP server, presenter view, desktop, JetBrains, mobile (after CLI/VS Code adoption) |
 
@@ -145,13 +154,14 @@ pnpm check:licenses
 | Light canvas | Paper | `#FAF7F2` |
 | Dark canvas | Night | `#0F0E1A` |
 
-Typography: **Vazirmatn** (Persian & UI), **Sora** (Latin brand name), **JetBrains Mono** (code — `Courier New` fallback in Phase 1 PPTX). The JPEGs in `Logo/` are references only; vector SVG assets are scheduled before Phase 2.
+Typography: **Vazirmatn** (Persian & UI), **Sora** (Latin brand name), **JetBrains Mono** (code — `Courier New` fallback in PPTX). Vector brand SVGs live in `assets/brand/`.
 
 ## Documentation
 
 - Examples: [examples/README.md](examples/README.md)
 - Product specification: [docs/SPEC.md](docs/SPEC.md)
 - Implementation order & stack: [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md)
+- Architecture decisions: [ADR-0001](docs/adr/0001-pptx-generation-strategy.md), [ADR-0002](docs/adr/0002-pptx-bidi-strategy.md), [ADR-0003](docs/adr/0003-math-rendering-strategy.md)
 - Visual identity: [BRAND.md](BRAND.md)
 - Git workflow & commits: [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md)
 - CI/CD & release checklist: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)

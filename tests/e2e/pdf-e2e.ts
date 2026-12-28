@@ -107,8 +107,26 @@ try {
   assert.equal(persianRun.status, 0, `Persian path PDF failed: ${persianRun.stderr}`);
   assertValidPdf(readFileSync(join(outDir, "ارائه با فرمول.pdf")), 1, "ارائه با فرمول.pdf");
 
+  // 5) P2-4 PDF internal TOC link annotations check.
+  const p24Md = resolve(process.cwd(), "examples/p2-4-layouts-sample.md");
+  const p24OutDir = join(tempDir, "خروجی لینک‌دار");
+  const p24Run = spawnSync(
+    process.execPath,
+    [cliEntry, "build", p24Md, "--to", "pdf", "--out", p24OutDir, "--no-highlight"],
+    { encoding: "utf8" },
+  );
+  assert.equal(p24Run.status, 0, `P2-4 PDF failed: ${p24Run.stderr}\n${p24Run.stdout}`);
+  const p24PdfBytes = readFileSync(join(p24OutDir, "p2-4-layouts-sample.pdf"));
+  assertValidPdf(p24PdfBytes, 11, "p2-4-layouts-sample.pdf");
+  const linkCount = (
+    Buffer.from(p24PdfBytes)
+      .toString("latin1")
+      .match(/\/Subtype\s*\/Link/g) ?? []
+  ).length;
+  assert.ok(linkCount >= 9, `Expected >= 9 internal TOC link annotations, got ${linkCount}`);
+
   console.log(
-    `PDF E2E OK: default=${countPdfPages(defaultBytes)} pages (${defaultBytes.byteLength} B), steps=${countPdfPages(stepsBytes)} pages (${stepsBytes.byteLength} B), offline blocking & Persian paths verified.`,
+    `PDF E2E OK: default=${countPdfPages(defaultBytes)} pages (${defaultBytes.byteLength} B), steps=${countPdfPages(stepsBytes)} pages (${stepsBytes.byteLength} B), p24Links=${linkCount}, offline blocking & Persian paths verified.`,
   );
 } finally {
   rmSync(tempDir, { recursive: true, force: true });

@@ -393,6 +393,65 @@ async function main(): Promise<void> {
     console.log(
       "HTML E2E OK: 5 slides, offline file://, 0 external requests, counter, multi-viewport scaling, timing & grouping verified.",
     );
+
+    // P2-4 extra layouts E2E: interactive TOC jump, local full-bleed PNG data URI, zero horizontal overflow.
+    const p24MdPath = resolve("examples/p2-4-layouts-sample.md");
+    const p24Md = readFileSync(p24MdPath, "utf8");
+    const p24Ir = layoutDeck(
+      applyBidiToDeck(parseDeck(p24Md, { file: "p2-4-layouts-sample.md" })),
+      {
+        theme: LIGHT_THEME,
+        assets: [
+          {
+            id: "deck-logo",
+            sourcePath: "./assets/mock-logo.png",
+            mimeType: "image/png",
+            bytes: readFileSync(resolve("examples/assets/mock-logo.png")),
+            widthPx: 180,
+            heightPx: 60,
+          },
+          {
+            id: "asset-1",
+            sourcePath: "./assets/mock-hero.png",
+            mimeType: "image/png",
+            bytes: readFileSync(resolve("examples/assets/mock-hero.png")),
+            widthPx: 640,
+            heightPx: 480,
+          },
+        ],
+      },
+    );
+    const p24HtmlFile = join(tmpDir, "p24.html");
+    writeFileSync(p24HtmlFile, renderHtml(p24Ir), "utf8");
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(pathToFileURL(p24HtmlFile).href, { waitUntil: "load" });
+    await page.evaluate(() => {
+      const win = window as unknown as { __negarGoToSlide?: (idx: number) => void };
+      win.__negarGoToSlide?.(1);
+    });
+    await page.locator('.negar-slide[data-index="1"] a.negar-slide-link').first().click();
+    const afterToc = await getState(page);
+    assert.equal(afterToc.slideIndex, 2, "TOC click must jump to slide index 2");
+    assert.equal(await page.locator("#negar-counter").textContent(), "۳ / ۱۱");
+    const fbImgSrc = await page
+      .locator('.negar-slide[data-index="4"] img.negar-image')
+      .getAttribute("src");
+    assert.ok(
+      fbImgSrc?.startsWith("data:image/png;base64,"),
+      "full-bleed hero must be inline data URI",
+    );
+    for (let idx = 0; idx < 11; idx += 1) {
+      const ovf = await page
+        .locator(`.negar-slide[data-index="${idx}"]`)
+        .evaluate((el) => el.scrollWidth > el.clientWidth);
+      assert.equal(ovf, false, `P2-4 slide ${idx + 1} must have no horizontal overflow`);
+    }
+    assert.deepEqual(externalRequests, [], "P2-4 HTML must make zero external requests");
+    assert.deepEqual(consoleErrors, [], "P2-4 HTML must emit zero console errors");
+    assert.deepEqual(pageErrors, [], "P2-4 HTML must emit zero page errors");
+    console.log(
+      "P2-4 HTML E2E OK: 11 slides, TOC click jump, local full-bleed PNG & zero overflow verified.",
+    );
   } finally {
     await browser.close();
     rmSync(tmpDir, { recursive: true, force: true });
