@@ -60,8 +60,13 @@ Pre-phase prerequisites: SVG brand assets (from `Logo/` JPEGs) and math-engine A
 Scope: live preview, completion, diagnostics and quick fixes (`lsp`), PDF via Playwright, LaTeX math, header/footer/university logo, progress bar, table of contents, extra layouts (comparison, full-bleed image, quote, timeline), guillemet IR normalization (`<< >>` -> `«»`), university templates, Marketplace packaging readiness (actual Marketplace publish held until npm/marketplace name is finalized and owner approves).
 **Gate:** 10 real users — **not yet completed**.
 
-## Phase 3: Technical content (v1.0)
-Plugin API, code steps and callouts, Magic Move, QR and CSV charts, BibTeX, Mermaid, two algorithms, `::: memory`, `only slide/handout`, custom themes, Agent Skill, docs site.
+## Phase 3: Technical content (v1.0 — see `docs/PHASE-3-PLAN.md`)
+- **Stage 0:** local PowerPoint COM `verify` tool (timeout, open-file safe, PNG export, honest `unverified` labels for animations/editability), full Phase 3 plan, [ADR-0004](adr/0004-plugin-api-strategy.md) (Plugin API — explicit opt-in only), [ADR-0005](adr/0005-mermaid-rendering-strategy.md) (Mermaid).
+- **Stage 1:** code steps & callouts, code from file (`{src=... lines=10-30}`, sandboxed), `::: quiz` click-to-reveal, `only slide/handout`.
+- **Stage 2:** Mermaid, CSV charts, QR code, BibTeX.
+- **Stage 3:** Magic Move / Code Diff, `::: memory`, two algorithm visualizers (`mergesort`, `bfs`).
+- **Stage 4:** custom themes, `negar doctor` (overflow/crowding, contrast, alt text, reading order, timing estimate), Plugin API, Agent Skill, docs site (no deploy until owner approves).
+**User gates:** Phase 2 ("10 real users") and Phase 3 ("first deck in 15 min") — **not yet completed** (non-blocking).
 
 ## Phase 4 and 5
 Web/PWA, MCP server, presenter view; then desktop, JetBrains, mobile based on feedback. Create no empty folders for them before Phase 3 is approved.
