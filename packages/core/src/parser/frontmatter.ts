@@ -3,6 +3,7 @@ import { createDiagnostic, type Diagnostic } from "../diagnostics.ts";
 import {
   type CardinalDirection,
   CardinalDirectionSchema,
+  CitationStyleSchema,
   type DeckMetadata,
   DigitsModeSchema,
   DirectionSchema,
@@ -159,6 +160,7 @@ export function extractFrontmatter(lines: readonly SourceLine[]): FrontmatterRes
     "header",
     "footer",
     "logo",
+    "bibliography",
   ] as const) {
     const value = record[key];
     if (value === undefined || value === null) {
@@ -189,6 +191,27 @@ export function extractFrontmatter(lines: readonly SourceLine[]): FrontmatterRes
           `Set '${key}' to a plain string value.`,
         ),
       );
+    }
+  }
+
+  if (record["citationStyle"] !== undefined) {
+    const parsedStyle = CitationStyleSchema.safeParse(
+      typeof record["citationStyle"] === "string"
+        ? record["citationStyle"].trim().toLowerCase()
+        : record["citationStyle"],
+    );
+    if (!parsedStyle.success) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-PARSE-002",
+          "error",
+          `Invalid citationStyle '${String(record["citationStyle"])}'.`,
+          lineLocation(fieldLine("citationStyle")),
+          "Use 'ieee' or 'apa' for frontmatter 'citationStyle'.",
+        ),
+      );
+    } else {
+      metadata.citationStyle = parsedStyle.data;
     }
   }
 
