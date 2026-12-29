@@ -30,6 +30,8 @@ export {
   ChartSeriesSchema,
   type ChartType,
   ChartTypeSchema,
+  type CitationStyle,
+  CitationStyleSchema,
   type CodeComment,
   CodeCommentSchema,
   type CodeElement,
@@ -126,6 +128,13 @@ export {
   type StripAttrsResult,
   stripTrailingAttrs,
 } from "./parser/attrs.ts";
+export {
+  type BibEntry,
+  type BibParseResult,
+  formatBibEntry,
+  formatShortApaCitation,
+  parseBibtex,
+} from "./parser/bibtex.ts";
 export {
   parseDirectiveBlocks,
   type RawSlide,

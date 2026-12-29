@@ -464,6 +464,9 @@ export const ResolvedAssetSchema = z.strictObject({
 });
 export type ResolvedAsset = z.infer<typeof ResolvedAssetSchema>;
 
+export const CitationStyleSchema = z.enum(["ieee", "apa"]);
+export type CitationStyle = z.infer<typeof CitationStyleSchema>;
+
 export const DeckMetadataSchema = z.strictObject({
   title: z.exactOptional(z.string()),
   subtitle: z.exactOptional(z.string()),
@@ -473,6 +476,8 @@ export const DeckMetadataSchema = z.strictObject({
   footer: z.exactOptional(z.string()),
   logo: z.exactOptional(z.string()),
   progressBar: z.exactOptional(z.boolean()),
+  bibliography: z.exactOptional(z.string()),
+  citationStyle: z.exactOptional(CitationStyleSchema),
   lang: z.enum(["fa", "en"]),
   dir: ResolvedDirectionSchema,
   digits: DigitsModeSchema,

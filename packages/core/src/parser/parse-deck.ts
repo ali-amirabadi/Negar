@@ -49,6 +49,7 @@ import {
   parseAttrs,
   stripTrailingAttrs,
 } from "./attrs.ts";
+import { type BibEntry, formatBibEntry, formatShortApaCitation, parseBibtex } from "./bibtex.ts";
 import { parseDirectiveBlocks, splitSlides } from "./blocks.ts";
 import { buildCodeLines } from "./code-lines.ts";
 import { parseCsv, parseNumericCell } from "./csv.ts";
@@ -940,6 +941,268 @@ function parseTableAlign(
     default:
       return undefined;
   }
+}
+
+function scanCitationSpan(
+  text: string,
+  hasBibliography: boolean,
+  bibEntries: ReadonlyMap<string, BibEntry>,
+  citationStyle: "ieee" | "apa",
+  refsSlideNum: number,
+  citedOrder: string[],
+  citedNumbers: Map<string, number>,
+  location: SourceLocation,
+  diagnostics: Diagnostic[],
+  baseStyle: InlineStyle | undefined,
+): TextSpan[] | null {
+  if (!text.includes("[@")) return null;
+
+  const out: TextSpan[] = [];
+  let cursor = 0;
+  let changed = false;
+
+  while (cursor < text.length) {
+    const start = text.indexOf("[@", cursor);
+    if (start === -1) break;
+    const end = text.indexOf("]", start + 2);
+    if (end === -1) break;
+
+    const rawInside = text.slice(start + 1, end);
+    const parts = rawInside.split(";").map((p) => p.trim());
+    const validKeys: string[] = [];
+    let isCitationList = parts.length > 0;
+    for (const part of parts) {
+      if (!part.startsWith("@") || part.length < 2 || /\s/.test(part)) {
+        isCitationList = false;
+        break;
+      }
+      validKeys.push(part.slice(1));
+    }
+
+    if (!isCitationList) {
+      out.push({
+        text: text.slice(cursor, start + 2),
+        ...(baseStyle ? { style: baseStyle } : {}),
+      });
+      cursor = start + 2;
+      continue;
+    }
+
+    changed = true;
+    if (start > cursor) {
+      out.push({
+        text: text.slice(cursor, start),
+        ...(baseStyle ? { style: baseStyle } : {}),
+      });
+    }
+
+    const labels: string[] = [];
+    let anyResolved = false;
+    for (const key of validKeys) {
+      if (!hasBibliography) {
+        diagnostics.push(
+          createDiagnostic(
+            "NEG-BIB-001",
+            "error",
+            `Citation '[@${key}]' used without a 'bibliography' file in frontmatter.`,
+            location,
+            "Add `bibliography: ./refs.bib` to the YAML frontmatter.",
+          ),
+        );
+        labels.push(`?${key}`);
+        continue;
+      }
+      const entry = bibEntries.get(key);
+      if (!entry) {
+        diagnostics.push(
+          createDiagnostic(
+            "NEG-BIB-001",
+            "error",
+            `Citation key '${key}' was not found in the bibliography file.`,
+            location,
+            `Add '@article{${key}, ...}' to your .bib file or fix the key name.`,
+          ),
+        );
+        labels.push(`?${key}`);
+        continue;
+      }
+      anyResolved = true;
+      let num = citedNumbers.get(key);
+      if (num === undefined) {
+        num = citedOrder.length + 1;
+        citedOrder.push(key);
+        citedNumbers.set(key, num);
+      }
+      if (citationStyle === "apa") {
+        labels.push(formatShortApaCitation(entry));
+      } else {
+        labels.push(String(num));
+      }
+    }
+
+    const rendered = citationStyle === "apa" ? `(${labels.join("; ")})` : `[${labels.join(", ")}]`;
+    out.push({
+      text: rendered,
+      style: anyResolved ? { ...baseStyle, href: `#slide-${refsSlideNum}` } : { ...baseStyle },
+    });
+    cursor = end + 1;
+  }
+
+  if (!changed) return null;
+  if (cursor < text.length) {
+    out.push({
+      text: text.slice(cursor),
+      ...(baseStyle ? { style: baseStyle } : {}),
+    });
+  }
+  return out;
+}
+
+function resolveCitationsInSlides(
+  slides: ParsedSlide[],
+  hasBibliography: boolean,
+  bibEntries: ReadonlyMap<string, BibEntry>,
+  metadata: DeckMetadata,
+  entryFile: string,
+  diagnostics: Diagnostic[],
+): void {
+  const citationStyle = metadata.citationStyle ?? "ieee";
+  const refsSlideNum = slides.length + 1;
+  const citedOrder: string[] = [];
+  const citedNumbers = new Map<string, number>();
+  const visitedParagraphs = new WeakSet<Paragraph>();
+
+  const visitParagraph = (paragraph: Paragraph, loc: SourceLocation): void => {
+    if (visitedParagraphs.has(paragraph)) return;
+    visitedParagraphs.add(paragraph);
+    const nextSpans: TextSpan[] = [];
+    let replaced = false;
+    for (const span of paragraph.spans) {
+      if (span.style?.code || span.style?.math || span.style?.href) {
+        nextSpans.push(span);
+        continue;
+      }
+      const split = scanCitationSpan(
+        span.text,
+        hasBibliography,
+        bibEntries,
+        citationStyle,
+        refsSlideNum,
+        citedOrder,
+        citedNumbers,
+        loc,
+        diagnostics,
+        span.style,
+      );
+      if (split) {
+        replaced = true;
+        nextSpans.push(...split);
+      } else {
+        nextSpans.push(span);
+      }
+    }
+    if (replaced) {
+      paragraph.spans = nextSpans;
+    }
+  };
+
+  const visitList = (list: ListElement): void => {
+    for (const item of list.items) {
+      visitParagraph(item.paragraph, item.location);
+      if (item.children) {
+        for (const child of item.children) visitList(child);
+      }
+    }
+  };
+
+  const visitElement = (el: SlideElement): void => {
+    switch (el.kind) {
+      case "heading":
+        visitParagraph(el.paragraph, el.location);
+        break;
+      case "text":
+        for (const p of el.paragraphs) visitParagraph(p, el.location);
+        break;
+      case "list":
+        visitList(el);
+        break;
+      case "table":
+        for (const cell of [...el.headers, ...el.rows.flat()]) {
+          for (const p of cell.paragraphs) visitParagraph(p, el.location);
+        }
+        break;
+      case "image":
+        if (el.caption) visitParagraph(el.caption, el.location);
+        break;
+      default:
+        break;
+    }
+  };
+
+  for (const slide of slides) {
+    for (const el of slide.elements) visitElement(el);
+    if (slide.columnElements) {
+      for (const col of slide.columnElements) {
+        for (const el of col) visitElement(el);
+      }
+    }
+  }
+
+  if (citedOrder.length === 0) return;
+
+  const refSlideId = `slide-${refsSlideNum}`;
+  const refHeadingText = metadata.lang === "fa" ? "مراجع" : "References";
+  const refLoc: SourceLocation = { line: 1, column: 1, file: entryFile };
+  const refItems: ListItem[] = citedOrder.map((key, idx) => {
+    const entry = bibEntries.get(key);
+    const formatted = entry ? formatBibEntry(entry, citationStyle, idx + 1) : key;
+    return {
+      id: `${refSlideId}-ref-${idx + 1}`,
+      paragraph: {
+        id: `${refSlideId}-ref-p-${idx + 1}`,
+        dir: metadata.dir,
+        spans: [{ text: formatted }],
+      },
+      location: refLoc,
+    };
+  });
+
+  slides.push({
+    id: refSlideId,
+    index: slides.length,
+    layout: "content",
+    dir: metadata.dir,
+    ...(metadata.transition ? { transition: metadata.transition } : {}),
+    elements: [
+      {
+        id: `${refSlideId}-heading`,
+        kind: "heading",
+        level: 2,
+        paragraph: {
+          id: `${refSlideId}-heading-p`,
+          dir: metadata.dir,
+          spans: [{ text: refHeadingText }],
+        },
+        location: refLoc,
+      },
+      {
+        id: `${refSlideId}-list`,
+        kind: "list",
+        ordered: false,
+        dir: "ltr",
+        items: refItems.map((it) => ({
+          ...it,
+          paragraph: {
+            ...it.paragraph,
+            dir: citationStyle === "ieee" ? "auto" : metadata.dir,
+          },
+        })),
+        location: refLoc,
+      },
+    ],
+    animations: [],
+    location: refLoc,
+  });
 }
 
 function parseChartBlock(
@@ -2172,9 +2435,80 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
     return parsedSlide;
   });
 
+  const bibEntries = new Map<string, BibEntry>();
+  const bibSpec = frontmatter.metadata.bibliography?.trim();
+  const hasBibliography = Boolean(bibSpec && bibSpec.length > 0);
+  if (bibSpec && bibSpec.length > 0) {
+    const bibLoc: SourceLocation = { line: 1, column: 1, file: entryFile };
+    const relCheck = validateRelativePath(bibSpec, entryFile);
+    if (!relCheck.ok) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-ASSET-001",
+          "error",
+          `Blocked unsafe bibliography path '${bibSpec}': ${relCheck.reason}.`,
+          bibLoc,
+          "Use a relative .bib file path inside the deck root directory.",
+        ),
+      );
+    } else if (!options.includeResolver) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-BIB-001",
+          "error",
+          `Cannot load bibliography '${bibSpec}' without a sandboxed file resolver.`,
+          bibLoc,
+          "Build via CLI, LSP, or VS Code preview inside a deck directory.",
+        ),
+      );
+    } else {
+      const canonical = options.includeResolver.resolveCanonical(bibSpec, entryFile);
+      if (!canonical) {
+        diagnostics.push(
+          createDiagnostic(
+            "NEG-ASSET-001",
+            "error",
+            `Bibliography file '${bibSpec}' escapes the deck root (symlink or unsafe path blocked).`,
+            bibLoc,
+            "Move the .bib file inside the deck root directory.",
+          ),
+        );
+      } else {
+        const bibText = options.includeResolver.readText(canonical);
+        if (bibText === null) {
+          diagnostics.push(
+            createDiagnostic(
+              "NEG-BIB-001",
+              "error",
+              `Bibliography file not found: '${bibSpec}'.`,
+              bibLoc,
+              "Check the relative path to the .bib file inside the deck root.",
+            ),
+          );
+        } else {
+          const parsedBib = parseBibtex(bibText, bibLoc, "NEG-BIB-001");
+          diagnostics.push(...parsedBib.diagnostics);
+          for (const [k, v] of parsedBib.entries.entries()) {
+            bibEntries.set(k, v);
+          }
+        }
+      }
+    }
+  }
+
   return {
     metadata: frontmatter.metadata,
-    slides,
+    slides: (() => {
+      resolveCitationsInSlides(
+        slides,
+        hasBibliography,
+        bibEntries,
+        frontmatter.metadata,
+        entryFile,
+        diagnostics,
+      );
+      return slides;
+    })(),
     diagnostics: sortDiagnostics(diagnostics),
   };
 }
