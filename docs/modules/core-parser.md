@@ -30,7 +30,11 @@ Exported from `packages/core/src/index.ts`:
 | `NEG-PARSE-004` | error | Unclosed `:::` directive, stray `:::`, or stray `+++` |
 | `NEG-PARSE-005` | error | Invalid `{attrs}` syntax or unsupported attribute value |
 | `NEG-PARSE-006` | error | Invalid `::: columns` ratios or section-count mismatch |
-| `NEG-PARSE-007` | warning | Future-phase directive (`algorithm`, `memory`, `diagram`, `chart`, `qr`, `only`) or unknown directive |
+| `NEG-PARSE-007` | warning | Future-phase directive (`algorithm`, `memory`, `diagram`, `qr`) or unknown directive |
+| `NEG-CHART-001` | error | Invalid `::: chart` config, malformed CSV, missing column/file, non-numeric `y:` value, or negative `pie` value |
+| `NEG-CHART-002` | warning | Unknown `::: chart` option or extra `y:` columns ignored on a `pie` chart |
+| `NEG-BIB-001` | error | Missing/malformed `.bib` file, missing citation key, missing resolver, or `[@key]` used without `bibliography:` |
+| `NEG-BIB-002` | warning | Duplicate BibTeX entry key (later entry kept) |
 | `NEG-PARSE-008` | warning | Raw HTML or unsafe URL (`javascript:`, `data:`, `vbscript:`, protocol-relative `//`) blocked |
 | `NEG-INCLUDE-001` | error | Unsafe `@include` path (traversal `..`, absolute, drive, UNC, URL scheme, null byte) |
 | `NEG-INCLUDE-002` | error | Canonical path escaped deck root (possible symlink escape) |
@@ -77,7 +81,9 @@ const deck = parseDeck(markdown, {
 - `parseDeck` is synchronous; CLI/Node hosts inject a synchronous `IncludeResolver` (or pre-read files). An async helper can be added if needed for web/VS Code hosts.
 - BiDi run segmentation and IR-only Persian character normalization (`ی`/`ک`) are handled in **P1-4** (`@negar/bidi`), not in the parser.
 - Syntax highlighting tokens (Shiki) are populated in **P1-6**; in P1-3, `CodeLine.tokens` contains plain code/comment splits.
-- Future directives (`::: algorithm`, `::: memory`, `::: diagram`, `::: chart`, `::: qr`, `::: only`) emit `NEG-PARSE-007` warnings and are skipped in Phase 1.
+- Future directives (`::: algorithm`, `::: memory`, `::: diagram`, `::: qr`) emit `NEG-PARSE-007` warnings and are skipped until their stage is approved.
+- **Stage 2 CSV Charts (`P3-2b`):** zero-dep RFC 4180 parser (`src/parser/csv.ts`) with linear numeric validation (supports Persian/Arabic-Indic digits, UTF-8 BOM, quoted commas/newlines, `""` escapes). Sandboxed `data:` paths block traversal/symlinks with `NEG-ASSET-001`.
+- **Stage 2 BibTeX (`P3-2d`):** zero-dep linear `.bib` parser (`src/parser/bibtex.ts`) supporting `@article`/`@book`/`@inproceedings`/`@incollection`/`@techreport`/`@phdthesis`/`@mastersthesis`/`@misc`, `@string` macros, nested braces, basic LaTeX escapes, and Persian UTF-8. Frontmatter `bibliography:` (sandboxed) + `citationStyle: ieee|apa` resolves `[@key]` / `[@k1; @k2]` (skipping code/math/href) into `#slide-N` links pointing to an auto-appended `مراجع` / `References` slide.
 
 ## How to Test
 
