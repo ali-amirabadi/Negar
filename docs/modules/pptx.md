@@ -54,6 +54,7 @@ const check = validateOoxmlBuffer(pptxBytes, "deck.pptx");
 
 ## Limitations
 
+- **Native OOXML Charts (`P3-2b`, `src/render-chart.ts`):** emits true native `<c:chartSpace>` parts (`ppt/charts/chartN.xml`) for `bar`, `line`, and `pie` charts with inline literal caches (`<c:strLit>` / `<c:numLit>`), theme palette colors, Persian RTL title/axes/legend, and zero external `.xlsx` workbook. Verified in Windows PowerPoint `16.0` COM via `negar verify` with zero Repair errors. *Limitation:* PowerPoint displays and styles them natively, while editing underlying values requires updating the CSV and recompiling.
 - **Static progress bar (`P2-3`):** unlike `{{slide}}` (which uses a native `<a:fld type="slidenum">` field and updates dynamically when slides are moved), `ProgressBarFill` is a **static `<p:sp>` rectangle** baked per slide at compile time with width `(i + 1) / totalSlides`. OOXML has no native dynamic progress-bar field without VBA macros (intentionally avoided for security), so manually reordering, inserting, or deleting slides inside PowerPoint does **not** update the progress bar — rebuild from Markdown to recalculate it.
 - Font embedding (`p:embeddedFontLst` + `.fntdata`) remains disabled pending clean-machine verification of `spike-font-embed.pptx`.
 - Joined Arabic/Persian shaping inside `Courier New` can differ slightly from isolated `0.6001` glyph advance widths; `stop2-sample.pptx` was confirmed correct by the owner in Windows PowerPoint.

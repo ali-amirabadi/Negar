@@ -43,6 +43,7 @@ const html = renderHtml(ir);
 
 ## Limitations
 
+- **Inline SVG Charts (`P3-2b`, `src/render-chart.ts`):** renders `bar`, `line`, and `pie` charts directly from `ChartElement` IR as offline, theme-matched inline `<svg>` with strict XML escaping, RTL-aware axis/legend direction, and zero external requests.
 - **Static progress bar (`P2-3`):** `negar-progress-fill` widths are baked at compile time as `(i + 1) / totalSlides * 100%` (rebuilding updates them if slides change order).
 - Webfont files (`Vazirmatn`, `Sora`, `JetBrains Mono`) are not yet base64-embedded in Phase 1; the CSS falls back cleanly to locally installed system fonts while keeping zero network requests.
 - Phase 1 HTML renders Shiki token colors populated by `highlightDeckCode`; without calling `highlightDeckCode`, code lines fall back to the theme's foreground/comment colors.
