@@ -529,8 +529,26 @@ export function getCompletions(
   const citeOpen = prefix.lastIndexOf("[@");
   const citeClose = prefix.lastIndexOf("]");
   if (citeOpen !== -1 && citeOpen > citeClose && options.rootDir) {
-    const bibMatch = /^\s*bibliography\s*:\s*["']?([^"'\r\n]+)["']?\s*$/m.exec(text);
-    const bibRel = bibMatch?.[1]?.trim();
+    let bibRel: string | undefined;
+    const docLines = text.split(/\r?\n/);
+    if (docLines[0]?.trim() === "---") {
+      for (let idx = 1; idx < docLines.length; idx += 1) {
+        const trimmed = (docLines[idx] ?? "").trim();
+        if (trimmed === "---") break;
+        if (trimmed.startsWith("bibliography:")) {
+          let val = trimmed.slice("bibliography:".length).trim();
+          if (
+            val.length >= 2 &&
+            ((val.startsWith('"') && val.endsWith('"')) ||
+              (val.startsWith("'") && val.endsWith("'")))
+          ) {
+            val = val.slice(1, -1).trim();
+          }
+          if (val.length > 0) bibRel = val;
+          break;
+        }
+      }
+    }
     if (bibRel) {
       const resolver = createOsIncludeResolver(options.rootDir);
       const canonical = resolver.resolveCanonical(bibRel, "deck.md");
