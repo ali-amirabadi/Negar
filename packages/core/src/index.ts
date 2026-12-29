@@ -24,6 +24,12 @@ export {
   BidiRunSchema,
   type CardinalDirection,
   CardinalDirectionSchema,
+  type ChartElement,
+  ChartElementSchema,
+  type ChartSeries,
+  ChartSeriesSchema,
+  type ChartType,
+  ChartTypeSchema,
   type CodeComment,
   CodeCommentSchema,
   type CodeElement,
@@ -127,6 +133,12 @@ export {
   splitSlides,
 } from "./parser/blocks.ts";
 export { buildCodeLines } from "./parser/code-lines.ts";
+export {
+  type CsvParseResult,
+  type ParsedCsv,
+  parseCsv,
+  parseNumericCell,
+} from "./parser/csv.ts";
 export {
   DEFAULT_TRANSITION_DURATION_MS,
   defaultMetadata,

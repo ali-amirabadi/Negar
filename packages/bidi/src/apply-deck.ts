@@ -187,6 +187,21 @@ function processElement(
             }
           : {}),
       };
+    case "chart": {
+      const normChartLabel = (s: string): string => {
+        const n = normalizePersianChars(s).text;
+        return slideDir === "rtl" ? normalizeGuillemets(n) : n;
+      };
+      return {
+        ...element,
+        ...(element.title !== undefined ? { title: normChartLabel(element.title) } : {}),
+        categories: element.categories.map(normChartLabel),
+        series: element.series.map((s) => ({
+          ...s,
+          name: normChartLabel(s.name),
+        })),
+      };
+    }
     case "shape":
     case "math":
       return element;

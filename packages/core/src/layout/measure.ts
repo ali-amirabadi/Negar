@@ -1,4 +1,5 @@
 import type {
+  ChartElement,
   CodeElement,
   HeadingElement,
   ImageElement,
@@ -416,6 +417,15 @@ export function createHeuristicTextMeasurer(codeAdvanceRatioOverride?: number): 
             heightIn += Math.max(rowBaseH, maxLines * (sizePt / PT_PER_INCH) * 1.45 + 0.12);
           }
           return { widthIn: maxWidthIn, heightIn, lineCount: rowCount };
+        }
+        case "chart": {
+          const chartEl = element as ChartElement;
+          const heightIn = chartEl.title ? 3.85 : 3.45;
+          return {
+            widthIn: maxWidthIn,
+            heightIn,
+            lineCount: Math.max(1, chartEl.categories.length),
+          };
         }
         case "image": {
           const imgEl = element as ImageElement;

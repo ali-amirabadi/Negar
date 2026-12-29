@@ -26,6 +26,7 @@ import {
   type ThemeTokens,
 } from "@negar/core";
 import temml from "temml";
+import { renderChartHtml } from "./render-chart.ts";
 import { buildHtmlAnimationSchedule, type ScheduledClickGroup } from "./schedule.ts";
 
 export interface RenderHtmlOptions {
@@ -534,6 +535,9 @@ function renderBox(
       break;
     case "table":
       inner = renderTable(el, slideDir, animatedIds);
+      break;
+    case "chart":
+      inner = renderChartHtml(el, theme, slideDir, animatedIds);
       break;
     case "image":
       inner = renderImage(el, assetsById, assetsByPath, animatedIds);
