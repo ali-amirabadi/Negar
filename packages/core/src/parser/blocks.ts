@@ -47,6 +47,11 @@ export type SlideSegment =
       readonly location: SourceLocation;
     }
   | {
+      readonly kind: "qr";
+      readonly lines: SourceLine[];
+      readonly location: SourceLocation;
+    }
+  | {
       readonly kind: "diagram";
       readonly lines: SourceLine[];
       readonly location: SourceLocation;
@@ -63,7 +68,7 @@ export type SlideSegment =
       readonly location: SourceLocation;
     };
 
-const FUTURE_DIRECTIVES = new Set(["algorithm", "memory", "qr"]);
+const FUTURE_DIRECTIVES = new Set(["algorithm", "memory"]);
 const DIRECTIVE_CLOSE_RE = /^ {0,3}(:{3,})[ \t]*$/;
 const COLUMN_SPLIT_RE = /^ {0,3}\+{3,}[ \t]*$/;
 
@@ -447,6 +452,8 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
       segments.push({ kind: "quiz", lines: body, location: startLoc });
     } else if (name === "chart") {
       segments.push({ kind: "chart", lines: body, location: startLoc });
+    } else if (name === "qr") {
+      segments.push({ kind: "qr", lines: body, location: startLoc });
     } else if (name === "diagram" || name === "mermaid") {
       segments.push({ kind: "diagram", lines: body, location: startLoc });
     } else if (name === "only") {
@@ -527,7 +534,7 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
           "warning",
           `Unknown directive '::: ${name}'.`,
           startLoc,
-          "Supported directives are `::: columns`, `::: comparison`, `::: timeline`, `::: quiz`, `::: chart`, `::: mermaid` (`::: diagram`), `::: only slide/handout`, and `::: notes`.",
+          "Supported directives are `::: columns`, `::: comparison`, `::: timeline`, `::: quiz`, `::: chart`, `::: qr`, `::: mermaid` (`::: diagram`), `::: only slide/handout`, and `::: notes`.",
         ),
       );
     }

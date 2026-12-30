@@ -28,6 +28,7 @@ import {
 import temml from "temml";
 import { renderChartHtml } from "./render-chart.ts";
 import { renderDiagramHtml } from "./render-diagram.ts";
+import { renderQrHtml } from "./render-qr.ts";
 import { buildHtmlAnimationSchedule, type ScheduledClickGroup } from "./schedule.ts";
 
 export interface RenderHtmlOptions {
@@ -539,6 +540,9 @@ function renderBox(
       break;
     case "chart":
       inner = renderChartHtml(el, theme, slideDir, animatedIds);
+      break;
+    case "qr":
+      inner = renderQrHtml(el, theme, slideDir, animatedIds);
       break;
     case "diagram":
       inner = renderDiagramHtml(el, theme, slideDir, animatedIds);

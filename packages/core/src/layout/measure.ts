@@ -8,6 +8,7 @@ import type {
   ListItem,
   MathElement,
   Paragraph,
+  QrElement,
   SlideElement,
   TableElement,
   TextElement,
@@ -426,6 +427,16 @@ export function createHeuristicTextMeasurer(codeAdvanceRatioOverride?: number): 
             widthIn: maxWidthIn,
             heightIn,
             lineCount: Math.max(1, chartEl.categories.length),
+          };
+        }
+        case "qr": {
+          const qrEl = element as QrElement;
+          const sideIn = Math.min(maxWidthIn, 3.1);
+          const heightIn = sideIn + (qrEl.label ? 0.55 : 0.15);
+          return {
+            widthIn: sideIn,
+            heightIn,
+            lineCount: 1,
           };
         }
         case "diagram": {

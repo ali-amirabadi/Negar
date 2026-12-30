@@ -202,6 +202,14 @@ function processElement(
         })),
       };
     }
+    case "qr": {
+      if (element.label === undefined) return element;
+      const n = normalizePersianChars(element.label).text;
+      return {
+        ...element,
+        label: slideDir === "rtl" ? normalizeGuillemets(n) : n,
+      };
+    }
     case "diagram": {
       const normDiagLabel = (s: string): string => {
         const n = normalizePersianChars(s).text;

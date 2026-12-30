@@ -16,6 +16,7 @@ import {
   type ListItem,
   type MathElement,
   type Paragraph,
+  type QrElement,
   type ResolvedAsset,
   type ResolvedDirection,
   type ShapeElement,
@@ -40,6 +41,7 @@ import {
   chartGraphicFrameXml,
 } from "./render-chart.ts";
 import { renderDiagramShapes } from "./render-diagram.ts";
+import { renderQrShapes } from "./render-qr.ts";
 import { buildSlideTimingXml, buildTransitionXml, type ResolvedAnimationTarget } from "./timing.ts";
 import {
   computeCodePartWidthIn,
@@ -1429,6 +1431,17 @@ function renderChart(el: ChartElement, box: LayoutBox, ctx: SlideRenderContext):
   });
 }
 
+function renderQr(el: QrElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  return renderQrShapes(el, box.rect, {
+    theme: ctx.theme,
+    slideDir: ctx.slideDir,
+    allocShapeId: () => ctx.allocShapeId(),
+    registerAnimationTarget: (elementId, spid) => {
+      ctx.animationTargets.set(elementId, { spid, kind: "sp" });
+    },
+  });
+}
+
 function renderDiagram(el: DiagramElement, box: LayoutBox, ctx: SlideRenderContext): string {
   return renderDiagramShapes(el, box.rect, {
     theme: ctx.theme,
@@ -1457,6 +1470,8 @@ function renderBoxElement(box: LayoutBox, ctx: SlideRenderContext): string {
       return renderTable(el, box, ctx);
     case "chart":
       return renderChart(el, box, ctx);
+    case "qr":
+      return renderQr(el, box, ctx);
     case "diagram":
       return renderDiagram(el, box, ctx);
     case "image":

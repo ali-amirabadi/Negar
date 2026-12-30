@@ -349,6 +349,26 @@ digits: persian
     }
   });
 
+  it("normalizes QR caption without altering payload or module matrix", () => {
+    const md = [
+      "---",
+      "lang: fa",
+      "dir: rtl",
+      "---",
+      "::: qr",
+      "url: https://example.com/k",
+      "label: كد <<يك>>",
+      ":::",
+    ].join("\n");
+    const processed = applyBidiToDeck(parseDeck(md, { file: "qr.md" }));
+    const qr = processed.slides[0]?.elements.find((e) => e.kind === "qr");
+    expect(qr?.kind).toBe("qr");
+    if (qr?.kind === "qr") {
+      expect(qr.payload).toBe("https://example.com/k");
+      expect(qr.label).toBe("کد «یک»");
+    }
+  });
+
   it("normalizes Arabic Yeh/Kaf and guillemets in flowchart and sequence diagram labels", () => {
     const fcMd = [
       "---",
