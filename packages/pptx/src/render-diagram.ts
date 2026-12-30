@@ -263,6 +263,7 @@ function renderFlowchartShapes(
   const offY = rect.y + (rect.h - dh * scale) / 2 - el.offsetY * scale;
   const tx = (px: number) => offX + px * scale;
   const ty = (py: number) => offY + py * scale;
+  const fontScale = Math.min(1, Math.max(0.58, scale * 52));
 
   const out: string[] = [];
 
@@ -284,14 +285,14 @@ function renderFlowchartShapes(
         paragraphsXml: buildTextParagraphsXml(
           g.label.split("\n"),
           ctx.theme,
-          10.5,
+          Math.max(8, 10.5 * fontScale),
           ctx.theme.mode === "dark" ? "C4B5FD" : colors.primary,
           true,
           "ctr",
           baseDir,
         ),
         anchor: "t",
-        tInsIn: 0.06,
+        tInsIn: 0.05,
       }),
     );
   }
@@ -335,7 +336,10 @@ function renderFlowchartShapes(
         : n.shape === "ellipse"
           ? colors.secondary
           : colors.primary;
-    const fontPt = n.shape === "diamond" ? computeDiamondFontPt(n.label, box.w, 10.5) : 11.5;
+    const fontPt =
+      n.shape === "diamond"
+        ? computeDiamondFontPt(n.label, box.w, 10.5 * Math.max(0.75, fontScale))
+        : Math.max(7.5, Math.min(11.5 * fontScale, box.h * 22));
     out.push(
       shapeXml({
         id: box.id,
@@ -358,10 +362,10 @@ function renderFlowchartShapes(
           baseDir,
         ),
         anchor: "ctr",
-        lInsIn: n.shape === "diamond" ? 0 : 0.06,
-        rInsIn: n.shape === "diamond" ? 0 : 0.06,
-        tInsIn: n.shape === "diamond" ? 0 : 0.03,
-        bInsIn: n.shape === "diamond" ? 0 : 0.03,
+        lInsIn: n.shape === "diamond" ? 0 : 0.04,
+        rInsIn: n.shape === "diamond" ? 0 : 0.04,
+        tInsIn: n.shape === "diamond" ? 0 : 0.01,
+        bInsIn: n.shape === "diamond" ? 0 : 0.01,
       }),
     );
   }

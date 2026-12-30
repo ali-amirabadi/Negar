@@ -431,7 +431,8 @@ export function createHeuristicTextMeasurer(codeAdvanceRatioOverride?: number): 
         case "diagram": {
           const diagEl = element as DiagramElement;
           const ratio = diagEl.height / Math.max(1, diagEl.width);
-          const heightIn = Math.min(4.8, Math.max(2.6, maxWidthIn * ratio));
+          // Diagrams auto-scale inside their layout box; report a balanced nominal height.
+          const heightIn = Math.min(4.0, Math.max(2.6, maxWidthIn * ratio));
           const count = (diagEl.nodes?.length ?? 0) + (diagEl.participants?.length ?? 0);
           return {
             widthIn: maxWidthIn,
