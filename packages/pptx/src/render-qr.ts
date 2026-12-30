@@ -123,7 +123,7 @@ export function renderQrShapes(el: QrElement, rect: LayoutRect, ctx: RenderQrCtx
     `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>` +
     `<a:rect l="l" t="t" r="r" b="b"/><a:pathLst>${pathsXml}</a:pathLst></a:custGeom>` +
     `<a:solidFill><a:srgbClr val="000000"/></a:solidFill>` +
-    `<a:ln><a:noFill/></a:ln></p:spPr>` +
+    `<a:ln w="3175" cap="flat"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></p:spPr>` +
     `<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>`;
 
   const baseDir: ResolvedDirection = el.dir === "auto" ? ctx.slideDir : el.dir;
