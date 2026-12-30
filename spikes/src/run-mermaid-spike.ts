@@ -139,6 +139,38 @@ function shapeXml(opts: {
   return `<p:sp><p:nvSpPr><p:cNvPr id="${opts.id}" name="${escapeXml(opts.name)}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${inToEmu(opts.xIn)}" y="${inToEmu(opts.yIn)}"/><a:ext cx="${Math.max(12700, inToEmu(opts.wIn))}" cy="${Math.max(12700, inToEmu(opts.hIn))}"/></a:xfrm><a:prstGeom prst="${opts.prst}">${avLst}</a:prstGeom>${fillXml}${lnXml}</p:spPr><p:txBody><a:bodyPr wrap="square" lIns="${lIns}" rIns="${rIns}" tIns="${tIns}" bIns="${bIns}" anchor="${anchor}"><a:noAutofit/></a:bodyPr><a:lstStyle/>${opts.paragraphsXml}</p:txBody></p:sp>`;
 }
 
+function sideToConnIdx(
+  side: string,
+  prst: "rect" | "roundRect" | "diamond" | "ellipse",
+): number {
+  if (prst === "ellipse") {
+    switch (side) {
+      case "top":
+        return 0;
+      case "left":
+        return 2;
+      case "bottom":
+        return 4;
+      case "right":
+        return 6;
+      default:
+        return 4;
+    }
+  }
+  switch (side) {
+    case "top":
+      return 0;
+    case "left":
+      return 1;
+    case "bottom":
+      return 2;
+    case "right":
+      return 3;
+    default:
+      return 2;
+  }
+}
+
 function connectorXml(opts: {
   id: number;
   name: string;
@@ -151,64 +183,72 @@ function connectorXml(opts: {
   dash?: "dash" | "solid";
   arrowEnd?: boolean;
   arrowStart?: boolean;
+  prst?: "straightConnector1" | "bentConnector2" | "bentConnector3";
+  stCxn?: { readonly id: number; readonly idx: number };
+  endCxn?: { readonly id: number; readonly idx: number };
+  rot?: number;
+  adj1?: number;
 }): string {
   const minX = Math.min(opts.x1In, opts.x2In);
   const minY = Math.min(opts.y1In, opts.y2In);
-  const wEmu = Math.max(0, inToEmu(Math.abs(opts.x2In - opts.x1In)));
-  const hEmu = Math.max(0, inToEmu(Math.abs(opts.y2In - opts.y1In)));
-  const flipH = opts.x2In < opts.x1In ? ' flipH="1"' : "";
-  const flipV = opts.y2In < opts.y1In ? ' flipV="1"' : "";
+  let wEmu = Math.max(0, inToEmu(Math.abs(opts.x2In - opts.x1In)));
+  let hEmu = Math.max(0, inToEmu(Math.abs(opts.y2In - opts.y1In)));
+  let offX = inToEmu(minX);
+  let offY = inToEmu(minY);
+  let flipH = opts.x2In < opts.x1In;
+  let flipV = opts.y2In < opts.y1In;
+  // PowerPoint rotates connector bounds around center; swap ext for 90°/270° rotations so
+  // horizontal-first bentConnector3 matches the requested bounding box exactly.
+  const rotAttr = opts.rot ? ` rot="${opts.rot}"` : "";
+  if (opts.rot === 5400000) {
+    // 90° CW maps local +X -> screen +Y (down) and local +Y -> screen -X (left).
+    // Swap ext so rotated bounds match [minX..maxX, minY..maxY], then flip in local axes:
+    //   flipH mirrors screen Y (for y2 < y1); flipV mirrors screen X (for x2 > x1).
+    const cx = offX + wEmu / 2;
+    const cy = offY + hEmu / 2;
+    const tmp = wEmu;
+    wEmu = hEmu;
+    hEmu = tmp;
+    offX = Math.round(cx - wEmu / 2);
+    offY = Math.round(cy - hEmu / 2);
+    flipH = opts.y2In < opts.y1In;
+    flipV = opts.x2In > opts.x1In;
+  }
+  const flipHAttr = flipH ? ' flipH="1"' : "";
+  const flipVAttr = flipV ? ' flipV="1"' : "";
   const dashXml = opts.dash === "dash" ? '<a:prstDash val="dash"/>' : "";
   const headXml = opts.arrowStart ? '<a:headEnd type="triangle" w="med" len="med"/>' : "";
   const tailXml = opts.arrowEnd ? '<a:tailEnd type="triangle" w="med" len="med"/>' : "";
-  return `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${opts.id}" name="${escapeXml(opts.name)}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr><a:xfrm${flipH}${flipV}><a:off x="${inToEmu(minX)}" y="${inToEmu(minY)}"/><a:ext cx="${wEmu}" cy="${hEmu}"/></a:xfrm><a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom><a:ln w="${Math.round((opts.strokePt ?? 1.5) * 12700)}"><a:solidFill><a:srgbClr val="${opts.stroke}"/></a:solidFill>${dashXml}${headXml}${tailXml}</a:ln></p:spPr></p:cxnSp>`;
+  const prst = opts.prst ?? "straightConnector1";
+  const avLst =
+    opts.adj1 !== undefined && prst === "bentConnector3"
+      ? `<a:avLst><a:gd name="adj1" fmla="val ${Math.round(opts.adj1)}"/></a:avLst>`
+      : "<a:avLst/>";
+  const cxnChildren =
+    (opts.stCxn ? `<a:stCxn id="${opts.stCxn.id}" idx="${opts.stCxn.idx}"/>` : "") +
+    (opts.endCxn ? `<a:endCxn id="${opts.endCxn.id}" idx="${opts.endCxn.idx}"/>` : "");
+  const cNvCxnSpPr = cxnChildren
+    ? `<p:cNvCxnSpPr>${cxnChildren}</p:cNvCxnSpPr>`
+    : "<p:cNvCxnSpPr/>";
+  return `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${opts.id}" name="${escapeXml(opts.name)}"/>${cNvCxnSpPr}<p:nvPr/></p:nvCxnSpPr><p:spPr><a:xfrm${rotAttr}${flipHAttr}${flipVAttr}><a:off x="${offX}" y="${offY}"/><a:ext cx="${wEmu}" cy="${hEmu}"/></a:xfrm><a:prstGeom prst="${prst}">${avLst}</a:prstGeom><a:ln w="${Math.round((opts.strokePt ?? 1.5) * 12700)}"><a:solidFill><a:srgbClr val="${opts.stroke}"/></a:solidFill>${dashXml}${headXml}${tailXml}</a:ln></p:spPr></p:cxnSp>`;
 }
 
-function polylineArrowXml(opts: {
-  id: number;
-  name: string;
-  pointsIn: readonly Pt[];
-  stroke: string;
-  strokePt?: number;
-  dash?: "dash" | "solid";
-  arrowEnd?: boolean;
-}): string {
-  if (opts.pointsIn.length === 2) {
-    const p0 = opts.pointsIn[0]!;
-    const p1 = opts.pointsIn[1]!;
-    return connectorXml({
-      id: opts.id,
-      name: opts.name,
-      x1In: p0.x,
-      y1In: p0.y,
-      x2In: p1.x,
-      y2In: p1.y,
-      stroke: opts.stroke,
-      strokePt: opts.strokePt,
-      dash: opts.dash,
-      arrowEnd: opts.arrowEnd,
-    });
+function getConnPointIn(
+  node: { readonly x: number; readonly y: number; readonly w: number; readonly h: number },
+  side: string,
+): Pt {
+  switch (side) {
+    case "top":
+      return { x: node.x + node.w / 2, y: node.y };
+    case "bottom":
+      return { x: node.x + node.w / 2, y: node.y + node.h };
+    case "left":
+      return { x: node.x, y: node.y + node.h / 2 };
+    case "right":
+      return { x: node.x + node.w, y: node.y + node.h / 2 };
+    default:
+      return { x: node.x + node.w / 2, y: node.y + node.h / 2 };
   }
-  const xs = opts.pointsIn.map((p) => p.x);
-  const ys = opts.pointsIn.map((p) => p.y);
-  const minX = Math.min(...xs);
-  const maxX = Math.max(...xs);
-  const minY = Math.min(...ys);
-  const maxY = Math.max(...ys);
-  const wEmu = Math.max(12700, inToEmu(maxX - minX));
-  const hEmu = Math.max(12700, inToEmu(maxY - minY));
-  const cmds = opts.pointsIn
-    .map((p, idx) => {
-      const px = inToEmu(p.x - minX);
-      const py = inToEmu(p.y - minY);
-      return idx === 0
-        ? `<a:moveTo><a:pt x="${px}" y="${py}"/></a:moveTo>`
-        : `<a:lnTo><a:pt x="${px}" y="${py}"/></a:lnTo>`;
-    })
-    .join("");
-  const dashXml = opts.dash === "dash" ? '<a:prstDash val="dash"/>' : "";
-  const tailXml = opts.arrowEnd ? '<a:tailEnd type="triangle" w="med" len="med"/>' : "";
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${opts.id}" name="${escapeXml(opts.name)}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${inToEmu(minX)}" y="${inToEmu(minY)}"/><a:ext cx="${wEmu}" cy="${hEmu}"/></a:xfrm><a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="${wEmu}" b="${hEmu}"/><a:pathLst><a:path w="${wEmu}" h="${hEmu}" fill="none">${cmds}</a:path></a:pathLst></a:custGeom><a:noFill/><a:ln w="${Math.round((opts.strokePt ?? 1.5) * 12700)}"><a:solidFill><a:srgbClr val="${opts.stroke}"/></a:solidFill>${dashXml}${tailXml}</a:ln></p:spPr></p:sp>`;
 }
 
 function slideHeader(title: string, subtitle: string): string {
@@ -372,12 +412,76 @@ function buildFlowchartSlide(
     );
   }
 
-  // 2. Edges (behind nodes/labels)
-  const edgeViewById = new Map<string, { text: string; stroke: string; arrowEnd: boolean }>();
+  // 2. Pre-allocate node shape IDs and slide-space boxes so connectors glue via <a:stCxn>/<a:endCxn>
+  const vertexById = new Map(parsed.model.vertices.map((v) => [v.id, v]));
+  const nodeBoxById = new Map<
+    string,
+    { id: number; x: number; y: number; w: number; h: number; prst: ReturnType<typeof mapFlowchartPrst> }
+  >();
+  for (const [nid, ln] of layout.nodes.entries()) {
+    const v = vertexById.get(nid);
+    if (!v) continue;
+    const prst = mapFlowchartPrst(v.type);
+    const nx = tx(ln.x - ln.width / 2);
+    const ny = ty(ln.y - ln.height / 2);
+    const nw = ln.width * scale;
+    const nh = ln.height * scale;
+    nodeBoxById.set(nid, { id: nextId++, x: nx, y: ny, w: nw, h: nh, prst });
+  }
+
+  // 3. Emit nodes BEFORE connectors so arrowheads remain crisp and never clipped by node borders.
+  const nodeShapes: string[] = [];
+  for (const [nid, box] of nodeBoxById.entries()) {
+    const v = vertexById.get(nid);
+    if (!v) continue;
+    const fill =
+      box.prst === "diamond"
+        ? "FEF3C7"
+        : box.prst === "ellipse"
+          ? "CCFBF1"
+          : COLORS.white;
+    const stroke =
+      box.prst === "diamond"
+        ? COLORS.saffron
+        : box.prst === "ellipse"
+          ? COLORS.turquoise
+          : COLORS.violet;
+    const fontPt = box.prst === "diamond" ? 10.5 : 12.5;
+    nodeShapes.push(
+      shapeXml({
+        id: box.id,
+        name: `Node_${nid}`,
+        prst: box.prst,
+        xIn: box.x,
+        yIn: box.y,
+        wIn: box.w,
+        hIn: box.h,
+        fill,
+        stroke,
+        strokePt: 2,
+        paragraphsXml: buildTextParagraphs([v.text || v.id], fontPt, COLORS.ink, true, "ctr"),
+        anchor: "ctr",
+        lInsIn: box.prst === "diamond" ? 0 : 0.08,
+        rInsIn: box.prst === "diamond" ? 0 : 0.08,
+        tInsIn: box.prst === "diamond" ? 0 : 0.04,
+        bInsIn: box.prst === "diamond" ? 0 : 0.04,
+      }),
+    );
+  }
+  shapes.push(...nodeShapes);
+
+  // 4. Glued connectors (straightConnector1 for aligned/short edges, bentConnector3 for elbows).
+  // In PowerPoint DrawingML, bentConnector3 rot=0 is H-V-H; rot=90deg (5400000) is V-H-V.
+  const edgeViewById = new Map<
+    string,
+    { source: string; target: string; text: string; stroke: string; arrowEnd: boolean }
+  >();
   const flowPrepared = layout.flow;
   if (flowPrepared) {
     for (const ev of flowPrepared.edges) {
       edgeViewById.set(ev.id, {
+        source: ev.source,
+        target: ev.target,
         text: ev.edge.text ?? "",
         stroke: ev.edge.stroke,
         arrowEnd: ev.edge.type !== "arrow_open",
@@ -386,6 +490,8 @@ function buildFlowchartSlide(
   } else {
     for (const e of parsed.model.edges) {
       edgeViewById.set(`${e.start}-${e.end}`, {
+        source: e.start,
+        target: e.end,
         text: e.text ?? "",
         stroke: e.stroke,
         arrowEnd: e.type !== "arrow_open",
@@ -395,24 +501,40 @@ function buildFlowchartSlide(
 
   const labelShapes: string[] = [];
   for (const [eid, le] of layout.edges.entries()) {
-    const meta = edgeViewById.get(eid) ?? { text: "", stroke: "normal", arrowEnd: true };
-    const pts = le.points.map((p) => ({ x: tx(p.x), y: ty(p.y) }));
-    if (pts.length >= 2) {
-      shapes.push(
-        polylineArrowXml({
-          id: nextId++,
-          name: `Edge_${eid}`,
-          pointsIn: pts,
-          stroke: COLORS.ink,
-          strokePt: meta.stroke === "thick" ? 2.5 : 1.6,
-          dash: meta.stroke === "dotted" ? "dash" : "solid",
-          arrowEnd: meta.arrowEnd,
-        }),
-      );
-    }
+    const meta = edgeViewById.get(eid);
+    if (!meta) continue;
+    const srcNode = nodeBoxById.get(meta.source);
+    const dstNode = nodeBoxById.get(meta.target);
+    if (!srcNode || !dstNode) continue;
+
+    const stSide = le.ports.source;
+    const endSide = le.ports.target;
+    const pStart = getConnPointIn(srcNode, stSide);
+    const pEnd = getConnPointIn(dstNode, endSide);
+    const isStraight =
+      Math.abs(pStart.x - pEnd.x) < 0.08 || Math.abs(pStart.y - pEnd.y) < 0.08;
+    const isHorizontalEdge = stSide === "left" || stSide === "right";
+    shapes.push(
+      connectorXml({
+        id: nextId++,
+        name: `Edge_${eid}`,
+        x1In: pStart.x,
+        y1In: pStart.y,
+        x2In: pEnd.x,
+        y2In: pEnd.y,
+        stroke: COLORS.ink,
+        strokePt: meta.stroke === "thick" ? 2.5 : 1.6,
+        dash: meta.stroke === "dotted" ? "dash" : "solid",
+        arrowEnd: meta.arrowEnd,
+        prst: isStraight ? "straightConnector1" : "bentConnector3",
+        ...(!isHorizontalEdge && !isStraight ? { rot: 5400000 } : {}),
+        stCxn: { id: srcNode.id, idx: sideToConnIdx(stSide, srcNode.prst) },
+        endCxn: { id: dstNode.id, idx: sideToConnIdx(endSide, dstNode.prst) },
+      }),
+    );
     if (meta.text && le.label) {
-      const lx = tx(le.label.x);
-      const ly = ty(le.label.y);
+      const lx = isHorizontalEdge ? tx(le.label.x) : (pStart.x + pEnd.x) / 2 + (pEnd.x < pStart.x ? -0.35 : 0.35);
+      const ly = isHorizontalEdge ? ty(le.label.y) : (pStart.y + pEnd.y) / 2;
       const clean = stripOuterQuotes(meta.text);
       const lw = Math.max(0.95, clean.length * 0.1 + 0.35);
       const lh = 0.34;
@@ -437,50 +559,6 @@ function buildFlowchartSlide(
         }),
       );
     }
-  }
-
-  // 3. Nodes
-  const vertexById = new Map(parsed.model.vertices.map((v) => [v.id, v]));
-  for (const [nid, ln] of layout.nodes.entries()) {
-    const v = vertexById.get(nid);
-    if (!v) continue;
-    const prst = mapFlowchartPrst(v.type);
-    const nx = tx(ln.x - ln.width / 2);
-    const ny = ty(ln.y - ln.height / 2);
-    const nw = ln.width * scale;
-    const nh = ln.height * scale;
-    const cx = nx + nw / 2;
-    const cy = ny + nh / 2;
-    const fill =
-      prst === "diamond"
-        ? "FEF3C7"
-        : prst === "ellipse"
-          ? "CCFBF1"
-          : COLORS.white;
-    const stroke =
-      prst === "diamond"
-        ? COLORS.saffron
-        : prst === "ellipse"
-          ? COLORS.turquoise
-          : COLORS.violet;
-    shapes.push(
-      shapeXml({
-        id: nextId++,
-        name: `Node_${nid}`,
-        prst,
-        xIn: cx - nw / 2,
-        yIn: cy - nh / 2,
-        wIn: nw,
-        hIn: nh,
-        fill,
-        stroke,
-        strokePt: 2,
-        paragraphsXml: buildTextParagraphs([v.text || v.id], 12.5, COLORS.ink, true, "ctr"),
-        anchor: "ctr",
-        lInsIn: prst === "diamond" ? 0.14 : 0.08,
-        rInsIn: prst === "diamond" ? 0.14 : 0.08,
-      }),
-    );
   }
 
   shapes.push(...labelShapes);
