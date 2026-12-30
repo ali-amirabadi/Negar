@@ -368,4 +368,47 @@ digits: persian
       expect(qr.label).toBe("کد «یک»");
     }
   });
+
+  it("normalizes Arabic Yeh/Kaf and guillemets in flowchart and sequence diagram labels", () => {
+    const fcMd = [
+      "---",
+      "lang: fa",
+      "dir: rtl",
+      "---",
+      "",
+      "```mermaid",
+      "flowchart TD",
+      '    subgraph G["گروه <<يك>>"]',
+      '        A["كلاس اول"] -->|"تاييد"| B["پايان"]',
+      "    end",
+      "```",
+      "",
+      "---",
+      "",
+      "```mermaid",
+      "sequenceDiagram",
+      "    participant C as كلاينت",
+      "    participant S as سرور",
+      "    C->>S: درخواست <<ورود>>",
+      "    Note over C,S: بررسي",
+      "    S-->>C: تاييد",
+      "```",
+    ].join("\n");
+
+    const processed = applyBidiToDeck(parseDeck(fcMd, { file: "diag.md" }));
+    const fc = processed.slides[0]?.elements.find((e) => e.kind === "diagram");
+    expect(fc?.kind).toBe("diagram");
+    if (fc?.kind === "diagram") {
+      expect(fc.groups?.[0]?.label).toBe("گروه «یک»");
+      expect(fc.nodes?.some((n) => n.label === "کلاس اول")).toBe(true);
+      expect(fc.edges?.[0]?.label).toBe("تایید");
+    }
+    const seq = processed.slides[1]?.elements.find((e) => e.kind === "diagram");
+    expect(seq?.kind).toBe("diagram");
+    if (seq?.kind === "diagram") {
+      expect(seq.participants?.[0]?.label).toBe("کلاینت");
+      expect(seq.messages?.[0]?.label).toBe("درخواست «ورود»");
+      expect(seq.notes?.[0]?.lines[0]).toBe("بررسی");
+    }
+  });
 });

@@ -210,6 +210,53 @@ function processElement(
         label: slideDir === "rtl" ? normalizeGuillemets(n) : n,
       };
     }
+    case "diagram": {
+      const normDiagLabel = (s: string): string => {
+        const n = normalizePersianChars(s).text;
+        return slideDir === "rtl" ? normalizeGuillemets(n) : n;
+      };
+      return {
+        ...element,
+        ...(element.groups
+          ? { groups: element.groups.map((g) => ({ ...g, label: normDiagLabel(g.label) })) }
+          : {}),
+        ...(element.nodes
+          ? { nodes: element.nodes.map((n) => ({ ...n, label: normDiagLabel(n.label) })) }
+          : {}),
+        ...(element.edges
+          ? {
+              edges: element.edges.map((e) => ({
+                ...e,
+                ...(e.label !== undefined ? { label: normDiagLabel(e.label) } : {}),
+              })),
+            }
+          : {}),
+        ...(element.participants
+          ? {
+              participants: element.participants.map((p) => ({
+                ...p,
+                label: normDiagLabel(p.label),
+              })),
+            }
+          : {}),
+        ...(element.messages
+          ? {
+              messages: element.messages.map((m) => ({
+                ...m,
+                ...(m.label !== undefined ? { label: normDiagLabel(m.label) } : {}),
+              })),
+            }
+          : {}),
+        ...(element.notes
+          ? {
+              notes: element.notes.map((n) => ({
+                ...n,
+                lines: n.lines.map(normDiagLabel),
+              })),
+            }
+          : {}),
+      };
+    }
     case "shape":
     case "math":
       return element;

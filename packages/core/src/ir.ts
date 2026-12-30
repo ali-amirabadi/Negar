@@ -337,6 +337,108 @@ export const QrElementSchema = z.strictObject({
 });
 export type QrElement = z.infer<typeof QrElementSchema>;
 
+export const DiagramSideSchema = z.enum(["top", "bottom", "left", "right"]);
+export type DiagramSide = z.infer<typeof DiagramSideSchema>;
+
+export const DiagramNodeShapeSchema = z.enum(["rect", "roundRect", "diamond", "ellipse"]);
+export type DiagramNodeShape = z.infer<typeof DiagramNodeShapeSchema>;
+
+export const DiagramGroupSchema = z.strictObject({
+  id: z.string().min(1),
+  label: z.string(),
+  x: z.number().finite(),
+  y: z.number().finite(),
+  w: z.number().finite().nonnegative(),
+  h: z.number().finite().nonnegative(),
+});
+export type DiagramGroup = z.infer<typeof DiagramGroupSchema>;
+
+export const DiagramNodeSchema = z.strictObject({
+  id: z.string().min(1),
+  label: z.string(),
+  shape: DiagramNodeShapeSchema,
+  x: z.number().finite(),
+  y: z.number().finite(),
+  w: z.number().finite().nonnegative(),
+  h: z.number().finite().nonnegative(),
+});
+export type DiagramNode = z.infer<typeof DiagramNodeSchema>;
+
+export const DiagramEdgeSchema = z.strictObject({
+  id: z.string().min(1),
+  source: z.string().min(1),
+  target: z.string().min(1),
+  sourceSide: DiagramSideSchema,
+  targetSide: DiagramSideSchema,
+  label: z.exactOptional(z.string()),
+  labelX: z.exactOptional(z.number().finite()),
+  labelY: z.exactOptional(z.number().finite()),
+  stroke: z.enum(["normal", "thick", "dotted"]),
+  arrowStart: z.boolean(),
+  arrowEnd: z.boolean(),
+});
+export type DiagramEdge = z.infer<typeof DiagramEdgeSchema>;
+
+export const DiagramParticipantSchema = z.strictObject({
+  id: z.string().min(1),
+  label: z.string(),
+  x: z.number().finite(),
+  w: z.number().finite().positive(),
+  topY: z.number().finite(),
+  bottomY: z.exactOptional(z.number().finite()),
+  h: z.number().finite().positive(),
+  lifelineX: z.number().finite(),
+  lifelineY1: z.number().finite(),
+  lifelineY2: z.number().finite(),
+});
+export type DiagramParticipant = z.infer<typeof DiagramParticipantSchema>;
+
+export const DiagramMessageSchema = z.strictObject({
+  id: z.string().min(1),
+  from: z.string().min(1),
+  to: z.string().min(1),
+  label: z.exactOptional(z.string()),
+  startX: z.number().finite(),
+  stopX: z.number().finite(),
+  y: z.number().finite(),
+  dotted: z.boolean(),
+  bidirectional: z.boolean(),
+  selfRight: z.exactOptional(z.number().finite()),
+  selfBottom: z.exactOptional(z.number().finite()),
+});
+export type DiagramMessage = z.infer<typeof DiagramMessageSchema>;
+
+export const DiagramNoteSchema = z.strictObject({
+  id: z.string().min(1),
+  lines: z.array(z.string()),
+  x: z.number().finite(),
+  y: z.number().finite(),
+  w: z.number().finite().positive(),
+  h: z.number().finite().positive(),
+});
+export type DiagramNote = z.infer<typeof DiagramNoteSchema>;
+
+export const DiagramElementSchema = z.strictObject({
+  id: z.string().min(1),
+  kind: z.literal("diagram"),
+  diagramType: z.enum(["flowchart", "sequence"]),
+  width: z.number().finite().positive(),
+  height: z.number().finite().positive(),
+  offsetX: z.number().finite(),
+  offsetY: z.number().finite(),
+  flowchartDirection: z.exactOptional(z.enum(["TD", "TB", "BT", "LR", "RL"])),
+  groups: z.exactOptional(z.array(DiagramGroupSchema)),
+  nodes: z.exactOptional(z.array(DiagramNodeSchema)),
+  edges: z.exactOptional(z.array(DiagramEdgeSchema)),
+  participants: z.exactOptional(z.array(DiagramParticipantSchema)),
+  messages: z.exactOptional(z.array(DiagramMessageSchema)),
+  notes: z.exactOptional(z.array(DiagramNoteSchema)),
+  dir: DirectionSchema,
+  animation: z.exactOptional(ElementAnimationSpecSchema),
+  location: SourceLocationSchema,
+});
+export type DiagramElement = z.infer<typeof DiagramElementSchema>;
+
 export const SlideElementSchema = z.discriminatedUnion("kind", [
   HeadingElementSchema,
   TextElementSchema,
@@ -347,6 +449,7 @@ export const SlideElementSchema = z.discriminatedUnion("kind", [
   TableElementSchema,
   ChartElementSchema,
   QrElementSchema,
+  DiagramElementSchema,
   ShapeElementSchema,
 ]);
 export type SlideElement =
@@ -359,6 +462,7 @@ export type SlideElement =
   | TableElement
   | ChartElement
   | QrElement
+  | DiagramElement
   | ShapeElement;
 
 export const SlideLayoutTypeSchema = z.enum([

@@ -19,6 +19,9 @@
     "clean": "node -e \"import('node:fs').then(f=>f.rmSync('dist',{recursive:true,force:true}))\""
   },
   "dependencies": {
+    "@mermaid-js/core": "13.0.0",
+    "@mermaid-js/diagram-flowchart": "13.0.0",
+    "@mermaid-js/diagram-sequence": "13.0.0",
     "lean-qr": "2.7.4",
     "remark-gfm": "4.0.1",
     "remark-math": "6.0.0",

@@ -58,6 +58,7 @@ import { buildCodeLines } from "./code-lines.ts";
 import { parseCsv, parseNumericCell } from "./csv.ts";
 import { extractFrontmatter } from "./frontmatter.ts";
 import { expandIncludes } from "./include.ts";
+import { parseMermaidBlock } from "./mermaid.ts";
 import { type IncludeResolver, sanitizeHref, validateRelativePath } from "./security.ts";
 import {
   mapMdastLocation,
@@ -951,6 +952,7 @@ function scanCitationSpan(
   hasBibliography: boolean,
   bibEntries: ReadonlyMap<string, BibEntry>,
   citationStyle: "ieee" | "apa",
+  isPersian: boolean,
   refsSlideNum: number,
   citedOrder: string[],
   citedNumbers: Map<string, number>,
@@ -1000,6 +1002,7 @@ function scanCitationSpan(
     }
 
     const labels: string[] = [];
+    const ieeeNums: number[] = [];
     let anyResolved = false;
     for (const key of validKeys) {
       if (!hasBibliography) {
@@ -1038,12 +1041,20 @@ function scanCitationSpan(
       }
       if (citationStyle === "apa") {
         labels.push(formatShortApaCitation(entry));
-      } else {
-        labels.push(String(num));
+      } else if (!ieeeNums.includes(num)) {
+        ieeeNums.push(num);
       }
     }
 
-    const rendered = citationStyle === "apa" ? `(${labels.join("; ")})` : `[${labels.join(", ")}]`;
+    let rendered: string;
+    if (citationStyle === "apa") {
+      rendered = `(${labels.join(isPersian ? "؛ " : "; ")})`;
+    } else {
+      // Keep multi-citations sorted numerically and separated with Persian comma `، ` in Persian decks.
+      ieeeNums.sort((a, b) => a - b);
+      const combined = [...ieeeNums.map(String), ...labels];
+      rendered = `[${combined.join(isPersian ? "، " : ", ")}]`;
+    }
     out.push({
       text: rendered,
       style: anyResolved ? { ...baseStyle, href: `#slide-${refsSlideNum}` } : { ...baseStyle },
@@ -1090,6 +1101,7 @@ function resolveCitationsInSlides(
         hasBibliography,
         bibEntries,
         citationStyle,
+        metadata.lang === "fa" && metadata.dir === "rtl",
         refsSlideNum,
         citedOrder,
         citedNumbers,
@@ -2080,6 +2092,34 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
           case "code": {
             const cNode = node as Code;
             const loc = mapMdastLocation(chunk, cNode.position, entryFile);
+            const rawLang = (cNode.lang ?? "").trim().toLowerCase();
+            if (rawLang === "mermaid") {
+              const attrs = parseMetaAttrs(
+                cNode.meta,
+                CODE_SUPPORTED_ATTRS,
+                "code",
+                loc,
+                diagnostics,
+              );
+              const bodyLoc: SourceLocation = {
+                ...(loc.file ? { file: loc.file } : {}),
+                line: loc.line + 1,
+                column: 1,
+              };
+              const diagEl = parseMermaidBlock(
+                normalizeNewlines(cNode.value),
+                bodyLoc,
+                makeId("diagram"),
+                slideDir,
+                diagnostics,
+                attrs?.animation,
+              );
+              if (diagEl) {
+                recordAnimation(diagEl.id, attrs?.animation);
+                result.push(diagEl);
+              }
+              break;
+            }
             const attrs = parseMetaAttrs(
               cNode.meta,
               CODE_SUPPORTED_ATTRS,
@@ -2492,6 +2532,27 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
         const qrEl = parseQrBlock(seg.lines, seg.location, slideDir, makeId("qr"), diagnostics);
         if (qrEl) {
           elements.push(qrEl);
+        }
+      } else if (seg.kind === "diagram") {
+        nonHeadingNonBlockquoteCount += 1;
+        const firstBodyLine = seg.lines[0];
+        const bodyLoc: SourceLocation = firstBodyLine
+          ? { line: firstBodyLine.line, column: 1, file: firstBodyLine.file }
+          : {
+              ...(seg.location.file ? { file: seg.location.file } : {}),
+              line: seg.location.line + 1,
+              column: 1,
+            };
+        const rawSource = seg.lines.map((l) => l.text).join("\n");
+        const diagEl = parseMermaidBlock(
+          rawSource,
+          bodyLoc,
+          makeId("diagram"),
+          slideDir,
+          diagnostics,
+        );
+        if (diagEl) {
+          elements.push(diagEl);
         }
       } else if (seg.kind === "quiz") {
         directiveHint = "quiz";
