@@ -493,6 +493,19 @@ export function getCompletions(
           "::: chart\ntype: ${1|bar,line,pie|}\ntitle: $2\ndata: ./${3:data.csv}\nx: $4\ny: $5\n:::",
       },
       {
+        label: "::: mermaid",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText: "::: mermaid\n${1|flowchart TD,flowchart RL,sequenceDiagram|}\n    $2\n:::",
+      },
+      {
+        label: "::: diagram",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText:
+          '::: diagram\nflowchart TD\n    A["$1"] --> B{"$2"}\n    B -->|"بله"| C("$3")\n:::',
+      },
+      {
         label: "::: only slide",
         kind: CompletionItemKind.Snippet,
         insertTextFormat: InsertTextFormat.Snippet,

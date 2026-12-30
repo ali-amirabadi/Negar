@@ -7,6 +7,7 @@ import {
   createDiagnostic,
   type DeckIR,
   type Diagnostic,
+  type DiagramElement,
   type HeadingElement,
   hasAnyDeckChrome,
   type ImageElement,
@@ -37,6 +38,7 @@ import {
   type ChartPartEntry,
   chartGraphicFrameXml,
 } from "./render-chart.ts";
+import { renderDiagramShapes } from "./render-diagram.ts";
 import { buildSlideTimingXml, buildTransitionXml, type ResolvedAnimationTarget } from "./timing.ts";
 import {
   computeCodePartWidthIn,
@@ -1427,6 +1429,17 @@ function renderChart(el: ChartElement, box: LayoutBox, ctx: SlideRenderContext):
   });
 }
 
+function renderDiagram(el: DiagramElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  return renderDiagramShapes(el, box.rect, {
+    theme: ctx.theme,
+    slideDir: ctx.slideDir,
+    allocShapeId: () => ctx.allocShapeId(),
+    registerAnimationTarget: (elementId, spid) => {
+      ctx.animationTargets.set(elementId, { spid, kind: "sp" });
+    },
+  });
+}
+
 function renderBoxElement(box: LayoutBox, ctx: SlideRenderContext): string {
   const el = box.element;
   switch (el.kind) {
@@ -1444,6 +1457,8 @@ function renderBoxElement(box: LayoutBox, ctx: SlideRenderContext): string {
       return renderTable(el, box, ctx);
     case "chart":
       return renderChart(el, box, ctx);
+    case "diagram":
+      return renderDiagram(el, box, ctx);
     case "image":
       return renderImage(el, box, ctx);
     case "shape":

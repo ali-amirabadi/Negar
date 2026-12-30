@@ -55,6 +55,7 @@ import { buildCodeLines } from "./code-lines.ts";
 import { parseCsv, parseNumericCell } from "./csv.ts";
 import { extractFrontmatter } from "./frontmatter.ts";
 import { expandIncludes } from "./include.ts";
+import { parseMermaidBlock } from "./mermaid.ts";
 import { type IncludeResolver, sanitizeHref, validateRelativePath } from "./security.ts";
 import {
   mapMdastLocation,
@@ -1930,6 +1931,34 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
           case "code": {
             const cNode = node as Code;
             const loc = mapMdastLocation(chunk, cNode.position, entryFile);
+            const rawLang = (cNode.lang ?? "").trim().toLowerCase();
+            if (rawLang === "mermaid") {
+              const attrs = parseMetaAttrs(
+                cNode.meta,
+                CODE_SUPPORTED_ATTRS,
+                "code",
+                loc,
+                diagnostics,
+              );
+              const bodyLoc: SourceLocation = {
+                ...(loc.file ? { file: loc.file } : {}),
+                line: loc.line + 1,
+                column: 1,
+              };
+              const diagEl = parseMermaidBlock(
+                normalizeNewlines(cNode.value),
+                bodyLoc,
+                makeId("diagram"),
+                slideDir,
+                diagnostics,
+                attrs?.animation,
+              );
+              if (diagEl) {
+                recordAnimation(diagEl.id, attrs?.animation);
+                result.push(diagEl);
+              }
+              break;
+            }
             const attrs = parseMetaAttrs(
               cNode.meta,
               CODE_SUPPORTED_ATTRS,
@@ -2336,6 +2365,27 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
         );
         if (chartEl) {
           elements.push(chartEl);
+        }
+      } else if (seg.kind === "diagram") {
+        nonHeadingNonBlockquoteCount += 1;
+        const firstBodyLine = seg.lines[0];
+        const bodyLoc: SourceLocation = firstBodyLine
+          ? { line: firstBodyLine.line, column: 1, file: firstBodyLine.file }
+          : {
+              ...(seg.location.file ? { file: seg.location.file } : {}),
+              line: seg.location.line + 1,
+              column: 1,
+            };
+        const rawSource = seg.lines.map((l) => l.text).join("\n");
+        const diagEl = parseMermaidBlock(
+          rawSource,
+          bodyLoc,
+          makeId("diagram"),
+          slideDir,
+          diagnostics,
+        );
+        if (diagEl) {
+          elements.push(diagEl);
         }
       } else if (seg.kind === "quiz") {
         directiveHint = "quiz";
