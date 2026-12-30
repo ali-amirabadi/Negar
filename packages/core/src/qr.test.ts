@@ -1,3 +1,4 @@
+import * as jsQrMod from "jsqr";
 import { describe, expect, it } from "vitest";
 import { layoutDeck, parseDeck, type ThemeTokens, validateDeckIR } from "./index.ts";
 
@@ -320,8 +321,7 @@ function decodeQrMatrix(matrix: boolean[][]): { text: string; ecc: string; versi
         const b1 = bytes[i + 1] ?? 0;
         const b2 = bytes[i + 2] ?? 0;
         const b3 = bytes[i + 3] ?? 0;
-        const cp =
-          ((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f);
+        const cp = ((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f);
         text += String.fromCodePoint(cp);
         i += 4;
       }
@@ -401,6 +401,70 @@ describe("::: qr directive powered by lean-qr@2.7.4", () => {
 
       const ir = layoutDeck(parsed, { theme: LIGHT_THEME });
       expect(validateDeckIR(ir).ok).toBe(true);
+    }
+  });
+
+  it("decodes short, Persian UTF-8, and long (>V6) URL payloads via independent jsQR decoder", () => {
+    const rasterizeWithQuietZone = (rows: readonly string[], size: number, scale = 4, pad = 4) => {
+      const dim = (size + pad * 2) * scale;
+      const rgba = new Uint8ClampedArray(dim * dim * 4);
+      rgba.fill(255);
+      for (let y = 0; y < size; y += 1) {
+        const row = rows[y] ?? "";
+        for (let x = 0; x < size; x += 1) {
+          if (row[x] !== "1") continue;
+          for (let dy = 0; dy < scale; dy += 1) {
+            const py = (y + pad) * scale + dy;
+            for (let dx = 0; dx < scale; dx += 1) {
+              const px = (x + pad) * scale + dx;
+              const off = (py * dim + px) * 4;
+              rgba[off] = 0;
+              rgba[off + 1] = 0;
+              rgba[off + 2] = 0;
+              rgba[off + 3] = 255;
+            }
+          }
+        }
+      }
+      return { rgba, dim };
+    };
+
+    const longUrl =
+      "https://github.com/ali-amirabadi/Negar/blob/develop/examples/ce-stage2-complete-sample.md?lecture=computer-architecture&topic=memory-hierarchy&semester=1405";
+    const cases = [
+      { key: "url", value: "https://github.com/ali-amirabadi/Negar", ecc: "M" },
+      { key: "text", value: "1234567890", ecc: "L" },
+      { key: "text", value: "HTTPS://EXAMPLE.ORG/CS", ecc: "Q" },
+      { key: "text", value: "درس مهندسی کامپیوتر - نگار", ecc: "H" },
+      { key: "url", value: longUrl, ecc: "M" },
+    ];
+    for (const c of cases) {
+      const md = ["## QR", "", "::: qr", `${c.key}: ${c.value}`, `ecc: ${c.ecc}`, ":::"].join("\n");
+      const parsed = parseDeck(md, { file: "qr-jsqr.md" });
+      expect(parsed.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+      const qr = parsed.slides[0]?.elements.find((e) => e.kind === "qr");
+      expect(qr?.kind).toBe("qr");
+      if (qr?.kind !== "qr") continue;
+
+      const { rgba, dim } = rasterizeWithQuietZone(qr.rows, qr.size);
+      type JsQrResult = { data: string; version: number } | null;
+      type JsQrCall = (
+        data: Uint8ClampedArray,
+        width: number,
+        height: number,
+        opts?: { inversionAttempts?: "dontInvert" | "onlyInvert" | "attemptBoth" | "invertFirst" },
+      ) => JsQrResult;
+      const raw: unknown = jsQrMod;
+      const decodeFn =
+        typeof raw === "function" ? (raw as JsQrCall) : (raw as { default?: JsQrCall }).default;
+      if (!decodeFn) throw new Error("jsQR export unavailable");
+      const decoded = decodeFn(rgba, dim, dim, { inversionAttempts: "dontInvert" });
+      expect(decoded).not.toBeNull();
+      expect(decoded?.data).toBe(c.value);
+      if (c.value === longUrl) {
+        expect(qr.size).toBeGreaterThan(41);
+        expect(decoded?.version).toBeGreaterThan(6);
+      }
     }
   });
 
