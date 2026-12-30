@@ -153,10 +153,44 @@ describe("BibTeX citations in parseDeck", () => {
       const linkSpans = pEl.paragraphs.flatMap((p) => p.spans).filter((s) => s.style?.href);
       expect(linkSpans.map((s) => [s.text, s.style?.href])).toEqual([
         ["[1]", "#slide-3"],
-        ["[2, 3]", "#slide-3"],
+        ["[2، 3]", "#slide-3"],
       ]);
       const codeSpans = pEl.paragraphs.flatMap((p) => p.spans).filter((s) => s.style?.code);
       expect(codeSpans[0]?.text).toBe("[@not_a_citation]");
+    }
+
+    // Reversed multi-citation keys sort ascending with Persian comma `[1، 2]`, and English keeps `[1, 2]`.
+    const reversedFa = parseDeck(
+      [
+        "---",
+        "lang: fa",
+        "bibliography: ./refs.bib",
+        "---",
+        "اول [@patterson2020] و دوم [@wulf1995]؛ سپس [@wulf1995; @patterson2020].",
+      ]
+        .join("\n")
+        .replaceAll("wulf1995", "vaswani2017"),
+      { file: "deck.md", includeResolver: resolver },
+    );
+    const revEl = reversedFa.slides[0]?.elements.find((e) => e.kind === "text");
+    if (revEl?.kind === "text") {
+      const links = revEl.paragraphs.flatMap((p) => p.spans).filter((s) => s.style?.href);
+      expect(links.map((s) => s.text)).toEqual(["[1]", "[2]", "[1، 2]"]);
+    }
+    const enDeck = parseDeck(
+      [
+        "---",
+        "lang: en",
+        "bibliography: ./refs.bib",
+        "---",
+        "First [@patterson2020] and [@vaswani2017]; both [@vaswani2017; @patterson2020].",
+      ].join("\n"),
+      { file: "deck.md", includeResolver: resolver },
+    );
+    const enEl = enDeck.slides[0]?.elements.find((e) => e.kind === "text");
+    if (enEl?.kind === "text") {
+      const links = enEl.paragraphs.flatMap((p) => p.spans).filter((s) => s.style?.href);
+      expect(links.map((s) => s.text)).toEqual(["[1]", "[2]", "[1, 2]"]);
     }
 
     // APA mode

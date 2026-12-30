@@ -159,10 +159,34 @@ describe("renderPptx native OOXML charts", () => {
     expect(validation.errors).toEqual([]);
 
     const zip = unzipSync(bytes);
-    expect(strFromU8(zip["ppt/charts/chart1.xml"]!)).toContain("<c:barChart>");
-    expect(strFromU8(zip["ppt/charts/chart2.xml"]!)).toContain("<c:lineChart>");
-    expect(strFromU8(zip["ppt/charts/chart3.xml"]!)).toContain("<c:pieChart>");
-    expect(strFromU8(zip["ppt/slides/slide1.xml"]!)).toContain("<c:chart ");
-    expect(strFromU8(zip["[Content_Types].xml"]!)).toContain("/ppt/charts/chart1.xml");
+    const c1 = zip["ppt/charts/chart1.xml"];
+    const c2 = zip["ppt/charts/chart2.xml"];
+    const c3 = zip["ppt/charts/chart3.xml"];
+    const s1 = zip["ppt/slides/slide1.xml"];
+    const ct = zip["[Content_Types].xml"];
+    const rels1 = zip["ppt/charts/_rels/chart1.xml.rels"];
+    const xlsx1 = zip["ppt/embeddings/Microsoft_Excel_Worksheet1.xlsx"];
+    expect(c1 && c2 && c3 && s1 && ct && rels1 && xlsx1).toBeTruthy();
+    if (c1 && c2 && c3 && s1 && ct && rels1 && xlsx1) {
+      expect(strFromU8(c1)).toContain("<c:barChart>");
+      expect(strFromU8(c1)).toContain('<c:externalData r:id="rId1">');
+      expect(strFromU8(c1)).toContain("Sheet1!$A$2:$A$4");
+      expect(strFromU8(c2)).toContain("<c:lineChart>");
+      expect(strFromU8(c3)).toContain("<c:pieChart>");
+      expect(strFromU8(s1)).toContain("<c:chart ");
+      expect(strFromU8(ct)).toContain("/ppt/charts/chart1.xml");
+      expect(strFromU8(ct)).toContain('Extension="xlsx"');
+      expect(strFromU8(rels1)).toContain("../embeddings/Microsoft_Excel_Worksheet1.xlsx");
+
+      // Inspect embedded .xlsx workbook integrity directly
+      const wb = unzipSync(xlsx1);
+      expect(wb["xl/workbook.xml"] && wb["xl/worksheets/sheet1.xml"]).toBeTruthy();
+      if (wb["xl/worksheets/sheet1.xml"]) {
+        const sheet = strFromU8(wb["xl/worksheets/sheet1.xml"]);
+        expect(sheet).toContain("L1");
+        expect(sheet).toContain("تأخیر");
+        expect(sheet).toContain("<v>45</v>");
+      }
+    }
   });
 });

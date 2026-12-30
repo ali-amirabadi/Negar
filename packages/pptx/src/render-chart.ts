@@ -1,9 +1,12 @@
 import type { ChartElement, ResolvedDirection, ThemeTokens } from "@negar/core";
+import { buildChartWorkbookXlsx, excelColumnLetter } from "./chart-xlsx.ts";
 import { escapeXml, inToEmu, ptToHundredths, XML_HEADER } from "./xml.ts";
 
 export interface ChartPartEntry {
   readonly fileName: string;
   readonly xml: string;
+  readonly xlsxFileName: string;
+  readonly xlsxBytes: Uint8Array;
 }
 
 const CHART_NS = "http://schemas.openxmlformats.org/drawingml/2006/chart";
@@ -78,21 +81,22 @@ function buildRichTitleXml(
   );
 }
 
-function buildStrLitXml(values: readonly string[]): string {
+function buildStrRefXml(formula: string, values: readonly string[]): string {
   const pts = values
     .map((v, idx) => `<c:pt idx="${idx}"><c:v>${escapeXml(v)}</c:v></c:pt>`)
     .join("");
-  return `<c:strLit><c:ptCount val="${values.length}"/>${pts}</c:strLit>`;
+  return `<c:strRef><c:f>${escapeXml(formula)}</c:f><c:strCache><c:ptCount val="${values.length}"/>${pts}</c:strCache></c:strRef>`;
 }
 
-function buildNumLitXml(values: readonly number[]): string {
+function buildNumRefXml(formula: string, values: readonly number[]): string {
   const pts = values.map((v, idx) => `<c:pt idx="${idx}"><c:v>${v}</c:v></c:pt>`).join("");
-  return `<c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="${values.length}"/>${pts}</c:numLit>`;
+  return `<c:numRef><c:f>${escapeXml(formula)}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${values.length}"/>${pts}</c:numCache></c:numRef>`;
 }
 
 /**
- * Emit a self-contained OOXML `<c:chartSpace>` XML part using literal inline caches
- * (`<c:strLit>` / `<c:numLit>`) so no external `.xlsx` workbook is required.
+ * Emit a complete OOXML `<c:chartSpace>` XML part linked to an embedded `.xlsx` workbook
+ * (`<c:strRef>`/`<c:numRef>` + cached values + `<c:externalData r:id="rId1"/>`) so PowerPoint
+ * renders immediately AND supports "Edit Data".
  */
 export function buildChartXml(
   chart: ChartElement,
@@ -111,7 +115,8 @@ export function buildChartXml(
 
   const catAxisId = 1001;
   const valAxisId = 1002;
-  const catXml = `<c:cat>${buildStrLitXml(chart.categories)}</c:cat>`;
+  const lastRow = chart.categories.length + 1;
+  const catXml = `<c:cat>${buildStrRefXml(`Sheet1!$A$2:$A$${lastRow}`, chart.categories)}</c:cat>`;
 
   let plotInnerXml = "";
   let axesXml = "";
@@ -119,6 +124,7 @@ export function buildChartXml(
   if (chart.chartType === "pie") {
     const s = chart.series[0];
     if (s) {
+      const col = excelColumnLetter(1);
       const dPts = chart.categories
         .map((_, idx) => {
           const sliceHex = palette[idx % palette.length] ?? "6D4AFF";
@@ -132,28 +138,29 @@ export function buildChartXml(
       plotInnerXml =
         `<c:pieChart><c:varyColors val="1"/>` +
         `<c:ser><c:idx val="0"/><c:order val="0"/>` +
-        `<c:tx><c:v>${escapeXml(s.name)}</c:v></c:tx>` +
+        `<c:tx>${buildStrRefXml(`Sheet1!$${col}$1`, [s.name])}</c:tx>` +
         `${dPts}` +
         `<c:dLbls>${buildTextPropsXml(fontFamily, 10, textHex, true, slideDir)}` +
         `<c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="0"/>` +
         `<c:showSerName val="0"/><c:showPercent val="1"/><c:showLeaderLines val="1"/></c:dLbls>` +
-        `${catXml}<c:val>${buildNumLitXml(s.values)}</c:val></c:ser>` +
+        `${catXml}<c:val>${buildNumRefXml(`Sheet1!$${col}$2:$${col}$${lastRow}`, s.values)}</c:val></c:ser>` +
         `<c:firstSliceAng val="0"/></c:pieChart>`;
     }
   } else if (chart.chartType === "line") {
     const seriesXml = chart.series
       .map((s, sIdx) => {
+        const col = excelColumnLetter(sIdx + 1);
         const colorHex = s.color
           ? stripHash(s.color)
           : (palette[sIdx % palette.length] ?? "6D4AFF");
         return (
           `<c:ser><c:idx val="${sIdx}"/><c:order val="${sIdx}"/>` +
-          `<c:tx><c:v>${escapeXml(s.name)}</c:v></c:tx>` +
+          `<c:tx>${buildStrRefXml(`Sheet1!$${col}$1`, [s.name])}</c:tx>` +
           `<c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:srgbClr val="${colorHex}"/></a:solidFill></a:ln></c:spPr>` +
           `<c:marker><c:symbol val="circle"/><c:size val="6"/>` +
           `<c:spPr><a:solidFill><a:srgbClr val="${colorHex}"/></a:solidFill>` +
           `<a:ln w="9525"><a:solidFill><a:srgbClr val="${bgHex}"/></a:solidFill></a:ln></c:spPr></c:marker>` +
-          `${catXml}<c:val>${buildNumLitXml(s.values)}</c:val><c:smooth val="0"/></c:ser>`
+          `${catXml}<c:val>${buildNumRefXml(`Sheet1!$${col}$2:$${col}$${lastRow}`, s.values)}</c:val><c:smooth val="0"/></c:ser>`
         );
       })
       .join("");
@@ -165,16 +172,17 @@ export function buildChartXml(
   } else {
     const seriesXml = chart.series
       .map((s, sIdx) => {
+        const col = excelColumnLetter(sIdx + 1);
         const colorHex = s.color
           ? stripHash(s.color)
           : (palette[sIdx % palette.length] ?? "6D4AFF");
         return (
           `<c:ser><c:idx val="${sIdx}"/><c:order val="${sIdx}"/>` +
-          `<c:tx><c:v>${escapeXml(s.name)}</c:v></c:tx>` +
+          `<c:tx>${buildStrRefXml(`Sheet1!$${col}$1`, [s.name])}</c:tx>` +
           `<c:spPr><a:solidFill><a:srgbClr val="${colorHex}"/></a:solidFill>` +
           `<a:ln><a:noFill/></a:ln></c:spPr>` +
           `<c:invertIfNegative val="0"/>` +
-          `${catXml}<c:val>${buildNumLitXml(s.values)}</c:val></c:ser>`
+          `${catXml}<c:val>${buildNumRefXml(`Sheet1!$${col}$2:$${col}$${lastRow}`, s.values)}</c:val></c:ser>`
         );
       })
       .join("");
@@ -227,8 +235,23 @@ export function buildChartXml(
     `<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>` +
     `<c:spPr><a:solidFill><a:srgbClr val="${bgHex}"/></a:solidFill>` +
     `<a:ln w="9525"><a:solidFill><a:srgbClr val="${gridHex}"/></a:solidFill></a:ln></c:spPr>` +
+    `<c:externalData r:id="rId1"><c:autoUpdate val="0"/></c:externalData>` +
     `</c:chartSpace>`
   );
+}
+
+export function buildChartPartEntry(
+  chartIdx: number,
+  chart: ChartElement,
+  theme: ThemeTokens,
+  slideDir: ResolvedDirection,
+): ChartPartEntry {
+  return {
+    fileName: `chart${chartIdx}.xml`,
+    xml: buildChartXml(chart, theme, slideDir),
+    xlsxFileName: `Microsoft_Excel_Worksheet${chartIdx}.xlsx`,
+    xlsxBytes: buildChartWorkbookXlsx(chart),
+  };
 }
 
 export function chartGraphicFrameXml(opts: {

@@ -948,6 +948,7 @@ function scanCitationSpan(
   hasBibliography: boolean,
   bibEntries: ReadonlyMap<string, BibEntry>,
   citationStyle: "ieee" | "apa",
+  isPersian: boolean,
   refsSlideNum: number,
   citedOrder: string[],
   citedNumbers: Map<string, number>,
@@ -997,6 +998,7 @@ function scanCitationSpan(
     }
 
     const labels: string[] = [];
+    const ieeeNums: number[] = [];
     let anyResolved = false;
     for (const key of validKeys) {
       if (!hasBibliography) {
@@ -1035,12 +1037,20 @@ function scanCitationSpan(
       }
       if (citationStyle === "apa") {
         labels.push(formatShortApaCitation(entry));
-      } else {
-        labels.push(String(num));
+      } else if (!ieeeNums.includes(num)) {
+        ieeeNums.push(num);
       }
     }
 
-    const rendered = citationStyle === "apa" ? `(${labels.join("; ")})` : `[${labels.join(", ")}]`;
+    let rendered: string;
+    if (citationStyle === "apa") {
+      rendered = `(${labels.join(isPersian ? "؛ " : "; ")})`;
+    } else {
+      // Keep multi-citations sorted numerically and separated with Persian comma `، ` in Persian decks.
+      ieeeNums.sort((a, b) => a - b);
+      const combined = [...ieeeNums.map(String), ...labels];
+      rendered = `[${combined.join(isPersian ? "، " : ", ")}]`;
+    }
     out.push({
       text: rendered,
       style: anyResolved ? { ...baseStyle, href: `#slide-${refsSlideNum}` } : { ...baseStyle },
@@ -1087,6 +1097,7 @@ function resolveCitationsInSlides(
         hasBibliography,
         bibEntries,
         citationStyle,
+        metadata.lang === "fa" && metadata.dir === "rtl",
         refsSlideNum,
         citedOrder,
         citedNumbers,
