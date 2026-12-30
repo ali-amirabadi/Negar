@@ -1,3 +1,4 @@
+import { generate as generateQr, correction as qrCorrection } from "lean-qr";
 import type {
   Code,
   Heading,
@@ -32,6 +33,8 @@ import type {
   ListItem,
   MathElement,
   Paragraph,
+  QrElement,
+  QrErrorCorrection,
   ResolvedDirection,
   SlideChrome,
   SlideElement,
@@ -1463,6 +1466,153 @@ function parseChartBlock(
   };
 }
 
+function parseQrBlock(
+  lines: readonly SourceLine[],
+  loc: SourceLocation,
+  slideDir: Direction,
+  elementId: string,
+  diagnostics: Diagnostic[],
+): QrElement | null {
+  let urlValue = "";
+  let textValue = "";
+  let label: string | undefined;
+  let ecc: QrErrorCorrection = "M";
+
+  for (const srcLine of lines) {
+    const trimmed = srcLine.text.trim();
+    if (trimmed.length === 0 || trimmed.startsWith("#")) {
+      continue;
+    }
+    const colonIdx = trimmed.indexOf(":");
+    if (colonIdx === -1) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-QR-001",
+          "error",
+          `Invalid QR directive line '${trimmed}'. Expected 'key: value'.`,
+          { line: srcLine.line, column: 1, file: srcLine.file },
+          "Use keys `url` (or `text`), optional `label`/`caption`, and optional `ecc` (`L`, `M`, `Q`, `H`).",
+        ),
+      );
+      continue;
+    }
+    const key = trimmed.slice(0, colonIdx).trim().toLowerCase();
+    const value = trimmed.slice(colonIdx + 1).trim();
+    if (key === "url") {
+      urlValue = value;
+    } else if (key === "text") {
+      textValue = value;
+    } else if (key === "label" || key === "caption") {
+      if (value.length > 0) label = value;
+    } else if (key === "ecc" || key === "level") {
+      const upper = value.toUpperCase();
+      if (upper === "L" || upper === "M" || upper === "Q" || upper === "H") {
+        ecc = upper;
+      } else {
+        diagnostics.push(
+          createDiagnostic(
+            "NEG-QR-001",
+            "error",
+            `Invalid QR error correction level '${value}'. Expected 'L', 'M', 'Q', or 'H'.`,
+            { line: srcLine.line, column: 1, file: srcLine.file },
+            "Set `ecc: M` (or `L`, `Q`, `H`).",
+          ),
+        );
+      }
+    } else {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-QR-002",
+          "warning",
+          `Unknown QR option '${key}' ignored.`,
+          { line: srcLine.line, column: 1, file: srcLine.file },
+          "Supported QR options are `url`, `text`, `label`/`caption`, and `ecc`/`level`.",
+        ),
+      );
+    }
+  }
+
+  let payload = "";
+  if (urlValue.length > 0 && textValue.length > 0) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-QR-002",
+        "warning",
+        "Both `url:` and `text:` were provided in `::: qr`; using `url:`.",
+        loc,
+        "Specify either `url:` or `text:` inside `::: qr`.",
+      ),
+    );
+  }
+  if (urlValue.length > 0) {
+    const safe = sanitizeHref(urlValue);
+    if (safe === null) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-QR-001",
+          "error",
+          `Blocked unsafe QR URL '${urlValue}'.`,
+          loc,
+          "Use an `https:`, `http:`, or `mailto:` URL, or switch to plain offline `text:`.",
+        ),
+      );
+      return null;
+    }
+    payload = safe;
+  } else if (textValue.length > 0) {
+    payload = textValue;
+  } else {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-QR-001",
+        "error",
+        "QR block requires a non-empty `url:` or `text:` value.",
+        loc,
+        "Add `url: https://example.com` or `text: ...` inside `::: qr`.",
+      ),
+    );
+    return null;
+  }
+
+  let code: ReturnType<typeof generateQr>;
+  try {
+    code = generateQr(payload, { minCorrectionLevel: qrCorrection[ecc] });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-QR-001",
+        "error",
+        `Failed to encode QR code: ${msg}`,
+        loc,
+        "Shorten the payload or lower `ecc:` (e.g., `ecc: L`).",
+      ),
+    );
+    return null;
+  }
+
+  const rows: string[] = [];
+  for (let y = 0; y < code.size; y += 1) {
+    let row = "";
+    for (let x = 0; x < code.size; x += 1) {
+      row += code.get(x, y) ? "1" : "0";
+    }
+    rows.push(row);
+  }
+
+  return {
+    id: elementId,
+    kind: "qr",
+    payload,
+    ...(label !== undefined ? { label } : {}),
+    size: code.size,
+    rows,
+    errorCorrection: ecc,
+    dir: slideDir,
+    location: loc,
+  };
+}
+
 function parseQuizBlock(
   lines: readonly SourceLine[],
   loc: SourceLocation,
@@ -2336,6 +2486,12 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
         );
         if (chartEl) {
           elements.push(chartEl);
+        }
+      } else if (seg.kind === "qr") {
+        nonHeadingNonBlockquoteCount += 1;
+        const qrEl = parseQrBlock(seg.lines, seg.location, slideDir, makeId("qr"), diagnostics);
+        if (qrEl) {
+          elements.push(qrEl);
         }
       } else if (seg.kind === "quiz") {
         directiveHint = "quiz";

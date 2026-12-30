@@ -319,6 +319,24 @@ export const ChartElementSchema = z.strictObject({
 });
 export type ChartElement = z.infer<typeof ChartElementSchema>;
 
+export const QrErrorCorrectionSchema = z.enum(["L", "M", "Q", "H"]);
+export type QrErrorCorrection = z.infer<typeof QrErrorCorrectionSchema>;
+
+export const QrElementSchema = z.strictObject({
+  id: z.string().min(1),
+  kind: z.literal("qr"),
+  payload: z.string().min(1),
+  label: z.exactOptional(z.string()),
+  size: z.number().int().min(21).max(177),
+  /** Row-major module bitstrings ('1' = dark, '0' = light), excluding quiet zone. */
+  rows: z.array(z.string().regex(/^[01]+$/)).min(21),
+  errorCorrection: QrErrorCorrectionSchema,
+  dir: DirectionSchema,
+  animation: z.exactOptional(ElementAnimationSpecSchema),
+  location: SourceLocationSchema,
+});
+export type QrElement = z.infer<typeof QrElementSchema>;
+
 export const SlideElementSchema = z.discriminatedUnion("kind", [
   HeadingElementSchema,
   TextElementSchema,
@@ -328,6 +346,7 @@ export const SlideElementSchema = z.discriminatedUnion("kind", [
   ImageElementSchema,
   TableElementSchema,
   ChartElementSchema,
+  QrElementSchema,
   ShapeElementSchema,
 ]);
 export type SlideElement =
@@ -339,6 +358,7 @@ export type SlideElement =
   | ImageElement
   | TableElement
   | ChartElement
+  | QrElement
   | ShapeElement;
 
 export const SlideLayoutTypeSchema = z.enum([

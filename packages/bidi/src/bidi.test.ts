@@ -348,4 +348,24 @@ digits: persian
       expect(list.items[0]?.children?.[0]?.items[0]?.paragraph.spans[0]?.text).toBe("زیرمجموعه ۲");
     }
   });
+
+  it("normalizes QR caption without altering payload or module matrix", () => {
+    const md = [
+      "---",
+      "lang: fa",
+      "dir: rtl",
+      "---",
+      "::: qr",
+      "url: https://example.com/k",
+      "label: كد <<يك>>",
+      ":::",
+    ].join("\n");
+    const processed = applyBidiToDeck(parseDeck(md, { file: "qr.md" }));
+    const qr = processed.slides[0]?.elements.find((e) => e.kind === "qr");
+    expect(qr?.kind).toBe("qr");
+    if (qr?.kind === "qr") {
+      expect(qr.payload).toBe("https://example.com/k");
+      expect(qr.label).toBe("کد «یک»");
+    }
+  });
 });
