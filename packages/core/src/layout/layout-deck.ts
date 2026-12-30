@@ -159,7 +159,8 @@ function stackElementsInRect(
       (element.kind === "image" ||
         element.kind === "code" ||
         element.kind === "table" ||
-        element.kind === "chart")
+        element.kind === "chart" ||
+        element.kind === "diagram")
     ) {
       boxH =
         element.kind === "image"

@@ -1,6 +1,7 @@
 import type {
   ChartElement,
   CodeElement,
+  DiagramElement,
   HeadingElement,
   ImageElement,
   ListElement,
@@ -425,6 +426,18 @@ export function createHeuristicTextMeasurer(codeAdvanceRatioOverride?: number): 
             widthIn: maxWidthIn,
             heightIn,
             lineCount: Math.max(1, chartEl.categories.length),
+          };
+        }
+        case "diagram": {
+          const diagEl = element as DiagramElement;
+          const ratio = diagEl.height / Math.max(1, diagEl.width);
+          // Diagrams auto-scale inside their layout box; report a balanced nominal height.
+          const heightIn = Math.min(4.0, Math.max(2.6, maxWidthIn * ratio));
+          const count = (diagEl.nodes?.length ?? 0) + (diagEl.participants?.length ?? 0);
+          return {
+            widthIn: maxWidthIn,
+            heightIn,
+            lineCount: Math.max(1, count),
           };
         }
         case "image": {
