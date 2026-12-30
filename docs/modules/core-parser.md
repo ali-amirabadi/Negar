@@ -96,3 +96,9 @@ pnpm check:licenses
 ```
 
 `packages/core/src/parser/parser.test.ts` covers Persian course decks, Setext traps, code fences, CRLF handling, frontmatter errors, `{attrs}` presets and edge cases, `:::`/`+++` errors, nested `@include` line mapping, traversal/drive/UNC/symlink/cycle/depth security checks, XSS URL/HTML blocking, and Python/SQL/JS inline comments.
+
+## Phase 3 Stage 2 Complete Additions (`P3-2a`, `P3-2b`, `P3-2c`)
+
+- **Mermaid (`flowchart` & `sequenceDiagram`, `ADR-0005` Accepted):** modular DOM-free `@mermaid-js/core@13.0.0`, `@mermaid-js/diagram-flowchart@13.0.0`, and `@mermaid-js/diagram-sequence@13.0.0` (peer `@mermaid-js/shared@13.0.0`; MIT, 0 third-party deps, no `mermaid-base`, `stateDiagram` deferred). Parses ```` ```mermaid ```` fences and `::: mermaid`/`::: diagram` blocks into `DiagramElement` IR; unsupported diagram types emit `NEG-DIAG-001` with `file:line`.
+- **Offline vector QR (`::: qr`):** powered by exact `lean-qr@2.7.4` (MIT, 0 deps, 0 `node:` imports) producing `QrElement` IR (`size` 21–177, `rows`, `errorCorrection`). Verified independently via exact `devDependency` `jsqr@1.4.0` (Apache-2.0, 0 deps) across short, Persian UTF-8 (`V6-H`), and 142-char long URL (`> V6`) payloads.
+- **Persian sorted multi-citations:** IEEE/APA multi-citations (`[@k2; @k1]`) sort numerically/alphabetically and use Persian separator `، ` in RTL Persian decks (`[۱، ۲]`).

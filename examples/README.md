@@ -14,6 +14,7 @@
 | [ce-cpu-pipeline-sample.md](ce-cpu-pipeline-sample.md) | Real Computer Engineering lecture sample (CPU Pipeline & Hazards: `toc`, 5-stage `timeline`, OMML speedup/CPI formulas, ASM code with Persian inline comments, `comparison`, animated table, `quote`, `full-bleed`, speaker notes) |
 | [ce-stage1-pipeline-sample.md](ce-stage1-pipeline-sample.md) | Phase 3 Stage 1 CE lecture sample (`{src=... lines=...}` loading `assets/pipeline-hazard.c`, `steps=` + Persian `callout=`, `::: quiz` click-to-reveal, `::: only slide/handout`) |
 | [ce-stage2-data-refs-sample.md](ce-stage2-data-refs-sample.md) | Phase 3 Stage 2 CE lecture sample (zero-dep `::: chart` CSV `bar`/`line`/`pie` using `assets/cache-latency.csv` + BibTeX `[@key]` citations from `assets/ce-refs.bib` linked to auto-appended `مراجع` slide) |
+| [ce-stage2-complete-sample.md](ce-stage2-complete-sample.md) | Phase 3 Stage 2 complete CE lecture sample (Mermaid `flowchart TD` + `sequenceDiagram` with glued connectors, CSV charts with embedded `.xlsx` workbooks, offline vector `::: qr`, and Persian sorted BibTeX multi-citations `[۱، ۲]`) |
 
 ## Build Any Example
 
