@@ -202,6 +202,41 @@ function processElement(
         })),
       };
     }
+    case "memory": {
+      const normMem = (s: string): string => {
+        const n = normalizePersianChars(s).text;
+        return slideDir === "rtl" ? normalizeGuillemets(n) : n;
+      };
+      return {
+        ...element,
+        ...(element.title !== undefined ? { title: normMem(element.title) } : {}),
+        heap: element.heap.map((h) => ({
+          ...h,
+          ...(h.label !== undefined ? { label: normMem(h.label) } : {}),
+        })),
+      };
+    }
+    case "algorithm": {
+      const normAlgo = (s: string): string => {
+        const n = normalizePersianChars(s).text;
+        return slideDir === "rtl" ? normalizeGuillemets(n) : n;
+      };
+      return {
+        ...element,
+        ...(element.title !== undefined ? { title: normAlgo(element.title) } : {}),
+        ...(element.mergeSortSteps
+          ? {
+              mergeSortSteps: element.mergeSortSteps.map((st) => ({
+                ...st,
+                label: normAlgo(st.label),
+              })),
+            }
+          : {}),
+        ...(element.bfsSteps
+          ? { bfsSteps: element.bfsSteps.map((st) => ({ ...st, label: normAlgo(st.label) })) }
+          : {}),
+      };
+    }
     case "shape":
     case "math":
       return element;

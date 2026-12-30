@@ -35,6 +35,7 @@ export interface ParsedAttrs {
   readonly callouts?: ParsedCodeCallout[];
   readonly src?: string;
   readonly lines?: ParsedCodeLineRange;
+  readonly morphId?: string;
   readonly chromeOverride?: Partial<SlideChrome>;
 }
 
@@ -60,6 +61,7 @@ export const KNOWN_ATTR_KEYS = new Set([
   "callout",
   "src",
   "lines",
+  "morph",
   "chrome",
   "header",
   "footer",
@@ -567,7 +569,7 @@ export function parseAttrs(
           "error",
           `Unknown transition attribute '${rawTransition}'.`,
           location,
-          "Use one of: none, fade, push, wipe, split, cut (optionally with -left/-right/-up/-down).",
+          "Use one of: none, fade, push, wipe, split, cut, morph (optionally with -left/-right/-up/-down).",
         ),
       );
     } else {
@@ -816,6 +818,25 @@ export function parseAttrs(
     }
   }
 
+  let morphId: string | undefined;
+  const rawMorph = entries["morph"];
+  if (rawMorph !== undefined) {
+    const trimmedMorph = rawMorph.trim();
+    if (!/^[A-Za-z][A-Za-z0-9_-]{0,40}$/.test(trimmedMorph)) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-PARSE-005",
+          "error",
+          `Invalid morph identifier '${rawMorph}'.`,
+          location,
+          "Use an ASCII identifier matching /^[A-Za-z][A-Za-z0-9_-]{0,40}$/, e.g. morph=hero.",
+        ),
+      );
+    } else {
+      morphId = trimmedMorph;
+    }
+  }
+
   let chromeOverride: Partial<SlideChrome> | undefined;
   const setChromeField = (key: keyof SlideChrome, value: boolean): void => {
     chromeOverride = { ...(chromeOverride ?? {}), [key]: value };
@@ -864,6 +885,7 @@ export function parseAttrs(
     ...(callouts !== undefined ? { callouts } : {}),
     ...(src !== undefined ? { src } : {}),
     ...(lines !== undefined ? { lines } : {}),
+    ...(morphId !== undefined ? { morphId } : {}),
     ...(chromeOverride !== undefined ? { chromeOverride } : {}),
   };
 

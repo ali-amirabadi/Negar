@@ -61,6 +61,16 @@ export function buildTransitionXml(transition: SlideTransition | undefined): str
         transition.direction === "left" || transition.direction === "right" ? "vert" : "horz";
       return `<p:transition spd="${spd}"><p:split orient="${orient}" dir="out"/></p:transition>`;
     }
+    case "morph": {
+      const dur = Math.max(100, Math.min(10_000, Math.round(transition.durationMs)));
+      return (
+        `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">` +
+        `<mc:Choice xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main" Requires="p159">` +
+        `<p:transition spd="${spd}" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" p14:dur="${dur}">` +
+        `<p159:morph option="byObject"/></p:transition></mc:Choice>` +
+        `<mc:Fallback><p:transition spd="${spd}"><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>`
+      );
+    }
   }
 }
 

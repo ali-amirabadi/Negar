@@ -20,6 +20,7 @@ export interface FrontmatterResult {
 }
 
 export const DEFAULT_TRANSITION_DURATION_MS = 400;
+export const DEFAULT_MORPH_DURATION_MS = 800;
 
 export function parseTransitionString(value: string): SlideTransition | null {
   const normalized = value.trim().toLowerCase();
@@ -30,7 +31,12 @@ export function parseTransitionString(value: string): SlideTransition | null {
   if (typeResult.success) {
     return {
       type: typeResult.data,
-      durationMs: typeResult.data === "none" ? 0 : DEFAULT_TRANSITION_DURATION_MS,
+      durationMs:
+        typeResult.data === "none"
+          ? 0
+          : typeResult.data === "morph"
+            ? DEFAULT_MORPH_DURATION_MS
+            : DEFAULT_TRANSITION_DURATION_MS,
     };
   }
   // Support directional shorthand like "push-left" or "wipe-right".

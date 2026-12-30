@@ -212,8 +212,8 @@ author: [a, b]
 ::: columns 60/zero
 left
 :::
-::: algorithm mergesort
-input: [1, 2]
+::: diagram
+graph TD; A --> B
 :::
 ::: unknown
 hi

@@ -26,7 +26,9 @@ import {
   type ThemeTokens,
 } from "@negar/core";
 import temml from "temml";
+import { renderAlgorithmHtml } from "./render-algorithm.ts";
 import { renderChartHtml } from "./render-chart.ts";
+import { renderMemoryHtml } from "./render-memory.ts";
 import { buildHtmlAnimationSchedule, type ScheduledClickGroup } from "./schedule.ts";
 
 export interface RenderHtmlOptions {
@@ -539,6 +541,12 @@ function renderBox(
     case "chart":
       inner = renderChartHtml(el, theme, slideDir, animatedIds);
       break;
+    case "memory":
+      inner = renderMemoryHtml(el, theme, slideDir, animatedIds);
+      break;
+    case "algorithm":
+      inner = renderAlgorithmHtml(el, theme, slideDir, animatedIds);
+      break;
     case "image":
       inner = renderImage(el, assetsById, assetsByPath, animatedIds);
       break;
@@ -547,7 +555,11 @@ function renderBox(
       break;
   }
 
-  return `<div class="negar-box" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;z-index:${box.zIndex}">${inner}</div>`;
+  const morphAttr =
+    "morphId" in el && typeof el.morphId === "string" && el.morphId.length > 0
+      ? ` data-morph-id="${escapeHtml(el.morphId)}"`
+      : "";
+  return `<div class="negar-box"${morphAttr} style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;z-index:${box.zIndex}">${inner}</div>`;
 }
 
 function buildCss(theme: ThemeTokens, codeFontCss: string, stageW: number, stageH: number): string {
@@ -595,6 +607,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#09090f;color:var(--
 .negar-slide[data-transition="push"][data-tr-dir="right"].is-entering{animation:trPushRight var(--tr-dur,400ms) ease both}
 .negar-slide[data-transition="wipe"].is-entering{animation:trWipe var(--tr-dur,400ms) ease both}
 .negar-slide[data-transition="split"].is-entering{animation:trSplit var(--tr-dur,400ms) ease both}
+.negar-slide[data-transition="morph"].is-entering{animation:trFade var(--tr-dur,800ms) ease both}
 .negar-accent-bar{position:absolute;left:0;top:0;right:0;height:9px;z-index:100}
 .negar-header{position:absolute;top:${Math.round(0.14 * PX_PER_INCH)}px;height:${Math.round(0.34 * PX_PER_INCH)}px;display:flex;align-items:center;font-size:${ptToPx(10)}px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:90}
 .negar-logo{position:absolute;top:${Math.round(0.13 * PX_PER_INCH)}px;max-width:${Math.round(1.1 * PX_PER_INCH)}px;max-height:${Math.round(0.36 * PX_PER_INCH)}px;object-fit:contain;z-index:90}
@@ -715,6 +728,7 @@ function buildRuntimeScript(): string {
   let slideIdx = 0;
   let stepIdx = 0;
   let timers = [];
+  let currentScale = 1;
 
   function clearTimers() {
     for (const t of timers) clearTimeout(t);
@@ -725,10 +739,10 @@ function buildRuntimeScript(): string {
     if (!stage) return;
     const vw = (viewport && viewport.clientWidth) || window.innerWidth;
     const vh = (viewport && viewport.clientHeight) || window.innerHeight;
-    const scale = Math.min(vw / stageW, vh / stageH);
+    currentScale = Math.max(0.05, Math.min(vw / stageW, vh / stageH));
     stage.style.width = stageW + "px";
     stage.style.height = stageH + "px";
-    stage.style.transform = "scale(" + Math.max(0.05, scale) + ")";
+    stage.style.transform = "scale(" + currentScale + ")";
   }
 
   function effectKey(eff) {
@@ -807,10 +821,57 @@ function buildRuntimeScript(): string {
     };
   }
 
+  function captureMorphRects(slide) {
+    const rects = new Map();
+    if (!slide) return rects;
+    const nodes = slide.querySelectorAll("[data-morph-id]");
+    for (const node of nodes) {
+      const id = node.getAttribute("data-morph-id");
+      if (!id) continue;
+      const r = node.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) rects.set(id, r);
+    }
+    return rects;
+  }
+
+  function playMorphFlip(prevRects, activeSlide, durMs) {
+    if (prevRects.size === 0 || !activeSlide) return;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const scale = Math.max(0.05, currentScale);
+    const nodes = activeSlide.querySelectorAll("[data-morph-id]");
+    for (const node of nodes) {
+      const id = node.getAttribute("data-morph-id");
+      if (!id || !prevRects.has(id)) continue;
+      const oldR = prevRects.get(id);
+      const newR = node.getBoundingClientRect();
+      if (newR.width <= 0 || newR.height <= 0) continue;
+      const dx = (oldR.left - newR.left) / scale;
+      const dy = (oldR.top - newR.top) / scale;
+      const sx = oldR.width / newR.width;
+      const sy = oldR.height / newR.height;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(sx - 1) < 0.01 && Math.abs(sy - 1) < 0.01) continue;
+      if (typeof node.animate === "function") {
+        node.style.transformOrigin = "top left";
+        node.animate(
+          [
+            { transform: "translate(" + dx + "px," + dy + "px) scale(" + sx + "," + sy + ")" },
+            { transform: "translate(0px,0px) scale(1,1)" },
+          ],
+          { duration: durMs, easing: "cubic-bezier(0.25, 0.46, 0.45, 0.94)" },
+        );
+      }
+    }
+  }
+
   function showSlide(targetIdx, showAllSteps) {
     if (slides.length === 0) return;
     clearTimers();
     const clamped = Math.max(0, Math.min(slides.length - 1, targetIdx));
+    const outgoing = slides[slideIdx];
+    const incoming = slides[clamped];
+    const isMorph =
+      outgoing && outgoing !== incoming && (incoming.dataset.transition || "none") === "morph";
+    const prevMorphRects = isMorph ? captureMorphRects(outgoing) : new Map();
     slides.forEach((s, i) => {
       s.classList.toggle("is-active", i === clamped);
       s.classList.remove("is-entering");
@@ -822,6 +883,11 @@ function buildRuntimeScript(): string {
     if (trType !== "none") {
       void active.offsetWidth;
       active.classList.add("is-entering");
+    }
+    if (isMorph) {
+      const durMs =
+        Number.parseInt(getComputedStyle(active).getPropertyValue("--tr-dur"), 10) || 800;
+      playMorphFlip(prevMorphRects, active, durMs);
     }
 
     if (showAllSteps) {

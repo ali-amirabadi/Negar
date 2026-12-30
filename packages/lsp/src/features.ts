@@ -84,6 +84,7 @@ const TRANSITION_VALUES = [
   "wipe-right",
   "split",
   "cut",
+  "morph",
 ];
 const ATTR_KEY_ITEMS = [
   { label: "anim", insertText: "anim=" },
@@ -93,6 +94,7 @@ const ATTR_KEY_ITEMS = [
   { label: "dir", insertText: "dir=" },
   { label: "layout", insertText: "layout=" },
   { label: "transition", insertText: "transition=" },
+  { label: "morph", insertText: "morph=" },
   { label: "highlight", insertText: 'highlight="1"' },
   { label: "steps", insertText: 'steps="1|2-3|4"' },
   { label: "callout", insertText: 'callout="1: توضیح"' },
@@ -503,6 +505,26 @@ export function getCompletions(
         kind: CompletionItemKind.Snippet,
         insertTextFormat: InsertTextFormat.Snippet,
         insertText: "::: only handout\n$1\n:::",
+      },
+      {
+        label: "::: memory",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText:
+          "::: memory\ntitle: $1\nstack:\n  - ptr = ptr:arr\nheap:\n  - id: arr\n    label: $2\n    cells: [10, 20, 30]\n:::",
+      },
+      {
+        label: "::: algorithm mergesort",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText: "::: algorithm mergesort\ntitle: $1\ninput: [38, 27, 43, 10]\n:::",
+      },
+      {
+        label: "::: algorithm bfs",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText:
+          "::: algorithm bfs\ntitle: $1\nstart: A\nedges:\n  - A -> B\n  - A -> C\n  - B -> D\n:::",
       },
       {
         label: "::: notes",

@@ -33,7 +33,15 @@ export const BidiRunSchema = z.strictObject({
 });
 export type BidiRun = z.infer<typeof BidiRunSchema>;
 
-export const SlideTransitionTypeSchema = z.enum(["none", "fade", "push", "wipe", "split", "cut"]);
+export const SlideTransitionTypeSchema = z.enum([
+  "none",
+  "fade",
+  "push",
+  "wipe",
+  "split",
+  "cut",
+  "morph",
+]);
 export type SlideTransitionType = z.infer<typeof SlideTransitionTypeSchema>;
 
 export const CardinalDirectionSchema = z.enum(["left", "right", "up", "down"]);
@@ -131,6 +139,7 @@ export const HeadingElementSchema = z.strictObject({
   color: z.exactOptional(HexColorSchema),
   anchor: z.exactOptional(TextAnchorSchema),
   animation: z.exactOptional(ElementAnimationSpecSchema),
+  morphId: z.exactOptional(z.string().min(1)),
   location: SourceLocationSchema,
 });
 export type HeadingElement = z.infer<typeof HeadingElementSchema>;
@@ -145,6 +154,7 @@ export const TextElementSchema = z.strictObject({
   italic: z.exactOptional(z.boolean()),
   anchor: z.exactOptional(TextAnchorSchema),
   animation: z.exactOptional(ElementAnimationSpecSchema),
+  morphId: z.exactOptional(z.string().min(1)),
   location: SourceLocationSchema,
 });
 export type TextElement = z.infer<typeof TextElementSchema>;
@@ -237,6 +247,7 @@ export const CodeElementSchema = z.strictObject({
   steps: z.exactOptional(z.array(z.array(z.number().int().min(1)).min(1))),
   callouts: z.exactOptional(z.array(CodeCalloutSchema)),
   animation: z.exactOptional(ElementAnimationSpecSchema),
+  morphId: z.exactOptional(z.string().min(1)),
   location: SourceLocationSchema,
 });
 export type CodeElement = z.infer<typeof CodeElementSchema>;
@@ -252,6 +263,7 @@ export const ImageElementSchema = z.strictObject({
   fit: z.exactOptional(z.enum(["contain", "cover"])),
   caption: z.exactOptional(ParagraphSchema),
   animation: z.exactOptional(ElementAnimationSpecSchema),
+  morphId: z.exactOptional(z.string().min(1)),
   location: SourceLocationSchema,
 });
 export type ImageElement = z.infer<typeof ImageElementSchema>;
@@ -283,6 +295,7 @@ export const ShapeElementSchema = z.strictObject({
   stroke: z.exactOptional(HexColorSchema),
   strokeWidthPt: z.exactOptional(z.number().finite().nonnegative()),
   animation: z.exactOptional(ElementAnimationSpecSchema),
+  morphId: z.exactOptional(z.string().min(1)),
   location: SourceLocationSchema,
 });
 export type ShapeElement = z.infer<typeof ShapeElementSchema>;
@@ -319,6 +332,79 @@ export const ChartElementSchema = z.strictObject({
 });
 export type ChartElement = z.infer<typeof ChartElementSchema>;
 
+export const MemoryStackEntrySchema = z.strictObject({
+  name: z.string().min(1),
+  value: z.string(),
+  ptrTarget: z.exactOptional(z.string().min(1)),
+});
+export type MemoryStackEntry = z.infer<typeof MemoryStackEntrySchema>;
+
+export const MemoryHeapObjectSchema = z.strictObject({
+  id: z.string().min(1),
+  label: z.exactOptional(z.string()),
+  cells: z.array(z.string()).min(1),
+  highlight: z.exactOptional(z.array(z.number().int().nonnegative())),
+});
+export type MemoryHeapObject = z.infer<typeof MemoryHeapObjectSchema>;
+
+export const MemoryElementSchema = z.strictObject({
+  id: z.string().min(1),
+  kind: z.literal("memory"),
+  title: z.exactOptional(z.string()),
+  stack: z.array(MemoryStackEntrySchema),
+  heap: z.array(MemoryHeapObjectSchema),
+  dir: DirectionSchema,
+  animation: z.exactOptional(ElementAnimationSpecSchema),
+  location: SourceLocationSchema,
+});
+export type MemoryElement = z.infer<typeof MemoryElementSchema>;
+
+export const MergeSortStepSchema = z.strictObject({
+  label: z.string(),
+  array: z.array(z.number().finite()).min(2),
+  active: z.array(z.number().int().nonnegative()),
+  merged: z.array(z.number().int().nonnegative()),
+  rangeStart: z.number().int().nonnegative(),
+  rangeEnd: z.number().int().nonnegative(),
+});
+export type MergeSortStep = z.infer<typeof MergeSortStepSchema>;
+
+export const AlgoGraphNodeSchema = z.strictObject({
+  id: z.string().min(1),
+  x: z.number().finite(),
+  y: z.number().finite(),
+});
+export type AlgoGraphNode = z.infer<typeof AlgoGraphNodeSchema>;
+
+export const AlgoGraphEdgeSchema = z.strictObject({
+  from: z.string().min(1),
+  to: z.string().min(1),
+});
+export type AlgoGraphEdge = z.infer<typeof AlgoGraphEdgeSchema>;
+
+export const BfsStepSchema = z.strictObject({
+  label: z.string(),
+  current: z.exactOptional(z.string()),
+  visited: z.array(z.string()),
+  queue: z.array(z.string()),
+});
+export type BfsStep = z.infer<typeof BfsStepSchema>;
+
+export const AlgorithmElementSchema = z.strictObject({
+  id: z.string().min(1),
+  kind: z.literal("algorithm"),
+  algorithmType: z.enum(["mergesort", "bfs"]),
+  title: z.exactOptional(z.string()),
+  mergeSortSteps: z.exactOptional(z.array(MergeSortStepSchema).min(1)),
+  bfsNodes: z.exactOptional(z.array(AlgoGraphNodeSchema).min(2)),
+  bfsEdges: z.exactOptional(z.array(AlgoGraphEdgeSchema)),
+  bfsSteps: z.exactOptional(z.array(BfsStepSchema).min(1)),
+  dir: DirectionSchema,
+  animation: z.exactOptional(ElementAnimationSpecSchema),
+  location: SourceLocationSchema,
+});
+export type AlgorithmElement = z.infer<typeof AlgorithmElementSchema>;
+
 export const SlideElementSchema = z.discriminatedUnion("kind", [
   HeadingElementSchema,
   TextElementSchema,
@@ -328,6 +414,8 @@ export const SlideElementSchema = z.discriminatedUnion("kind", [
   ImageElementSchema,
   TableElementSchema,
   ChartElementSchema,
+  MemoryElementSchema,
+  AlgorithmElementSchema,
   ShapeElementSchema,
 ]);
 export type SlideElement =
@@ -339,6 +427,8 @@ export type SlideElement =
   | ImageElement
   | TableElement
   | ChartElement
+  | MemoryElement
+  | AlgorithmElement
   | ShapeElement;
 
 export const SlideLayoutTypeSchema = z.enum([

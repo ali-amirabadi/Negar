@@ -42,6 +42,7 @@ import type {
   TextElement,
   TextSpan,
 } from "../ir.ts";
+import { parseAlgorithmBlock } from "./algorithm.ts";
 import {
   KNOWN_ATTR_FLAGS,
   KNOWN_ATTR_KEYS,
@@ -55,6 +56,7 @@ import { buildCodeLines } from "./code-lines.ts";
 import { parseCsv, parseNumericCell } from "./csv.ts";
 import { extractFrontmatter } from "./frontmatter.ts";
 import { expandIncludes } from "./include.ts";
+import { parseMemoryBlock } from "./memory.ts";
 import { type IncludeResolver, sanitizeHref, validateRelativePath } from "./security.ts";
 import {
   mapMdastLocation,
@@ -680,6 +682,7 @@ type AttrFeature =
   | "highlight"
   | "code-steps"
   | "code-src"
+  | "morph"
   | "chrome";
 type AttrContext =
   "heading" | "paragraph" | "image" | "list-item" | "code" | "math" | "table" | "slide";
@@ -693,16 +696,18 @@ const HEADING_SUPPORTED_ATTRS = new Set<AttrFeature>([
   "dir",
   "layout",
   "transition",
+  "morph",
   "chrome",
 ]);
-const PARAGRAPH_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
+const PARAGRAPH_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir", "morph"]);
 const LIST_ITEM_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
-const IMAGE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation"]);
+const IMAGE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "morph"]);
 const CODE_SUPPORTED_ATTRS = new Set<AttrFeature>([
   "animation",
   "highlight",
   "code-steps",
   "code-src",
+  "morph",
 ]);
 const MATH_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation"]);
 const TABLE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
@@ -1785,6 +1790,7 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
               },
               location: loc,
               ...(attrs?.animation ? { animation: attrs.animation } : {}),
+              ...(attrs?.morphId ? { morphId: attrs.morphId } : {}),
             };
             recordAnimation(id, attrs?.animation);
             result.push(el);
@@ -1855,6 +1861,7 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
                   alt: img.alt ?? "",
                   location: loc,
                   ...(attrs.animation ? { animation: attrs.animation } : {}),
+                  ...(attrs.morphId ? { morphId: attrs.morphId } : {}),
                 };
                 recordAnimation(id, attrs.animation);
                 result.push(imgEl);
@@ -1918,6 +1925,7 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
               paragraphs: [paragraph],
               location: loc,
               ...(attrs?.animation ? { animation: attrs.animation } : {}),
+              ...(attrs?.morphId ? { morphId: attrs.morphId } : {}),
             };
             recordAnimation(id, attrs?.animation);
             result.push(el);
@@ -2097,6 +2105,7 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
               ...(validSteps ? { steps: validSteps } : {}),
               ...(codeCallouts && codeCallouts.length > 0 ? { callouts: codeCallouts } : {}),
               ...(attrs?.animation ? { animation: attrs.animation } : {}),
+              ...(attrs?.morphId ? { morphId: attrs.morphId } : {}),
             };
             recordAnimation(id, attrs?.animation);
             if (validSteps) {
@@ -2336,6 +2345,45 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
         );
         if (chartEl) {
           elements.push(chartEl);
+        }
+      } else if (seg.kind === "memory") {
+        nonHeadingNonBlockquoteCount += 1;
+        const rawSource = seg.lines.map((l) => l.text).join("\n");
+        const memEl = parseMemoryBlock(
+          rawSource,
+          seg.location,
+          slideDir,
+          makeId("memory"),
+          diagnostics,
+        );
+        if (memEl) {
+          elements.push(memEl);
+        }
+      } else if (seg.kind === "algorithm") {
+        nonHeadingNonBlockquoteCount += 1;
+        const rawSource = seg.lines.map((l) => l.text).join("\n");
+        const algoEl = parseAlgorithmBlock(
+          seg.arg,
+          rawSource,
+          seg.location,
+          slideDir,
+          makeId("algo"),
+          diagnostics,
+        );
+        if (algoEl) {
+          elements.push(algoEl);
+          const stepCount =
+            algoEl.algorithmType === "mergesort"
+              ? (algoEl.mergeSortSteps?.length ?? 0)
+              : (algoEl.bfsSteps?.length ?? 0);
+          for (let sIdx = 1; sIdx < stepCount; sIdx += 1) {
+            recordAnimation(`${algoEl.id}:step:${sIdx}`, {
+              effect: "appear",
+              trigger: "click",
+              delayMs: 0,
+              durationMs: 0,
+            });
+          }
         }
       } else if (seg.kind === "quiz") {
         directiveHint = "quiz";

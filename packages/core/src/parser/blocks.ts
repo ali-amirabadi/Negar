@@ -47,6 +47,17 @@ export type SlideSegment =
       readonly location: SourceLocation;
     }
   | {
+      readonly kind: "memory";
+      readonly lines: SourceLine[];
+      readonly location: SourceLocation;
+    }
+  | {
+      readonly kind: "algorithm";
+      readonly arg: string;
+      readonly lines: SourceLine[];
+      readonly location: SourceLocation;
+    }
+  | {
       readonly kind: "only";
       readonly mode: "slide" | "handout";
       readonly lines: SourceLine[];
@@ -58,7 +69,7 @@ export type SlideSegment =
       readonly location: SourceLocation;
     };
 
-const FUTURE_DIRECTIVES = new Set(["algorithm", "memory", "diagram", "qr"]);
+const FUTURE_DIRECTIVES = new Set(["diagram", "qr"]);
 const DIRECTIVE_CLOSE_RE = /^ {0,3}(:{3,})[ \t]*$/;
 const COLUMN_SPLIT_RE = /^ {0,3}\+{3,}[ \t]*$/;
 
@@ -442,6 +453,10 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
       segments.push({ kind: "quiz", lines: body, location: startLoc });
     } else if (name === "chart") {
       segments.push({ kind: "chart", lines: body, location: startLoc });
+    } else if (name === "memory") {
+      segments.push({ kind: "memory", lines: body, location: startLoc });
+    } else if (name === "algorithm") {
+      segments.push({ kind: "algorithm", arg, lines: body, location: startLoc });
     } else if (name === "only") {
       const normalizedArg = arg.trim().toLowerCase();
       if (normalizedArg !== "slide" && normalizedArg !== "handout") {
@@ -520,7 +535,7 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
           "warning",
           `Unknown directive '::: ${name}'.`,
           startLoc,
-          "Supported directives are `::: columns`, `::: comparison`, `::: timeline`, `::: quiz`, `::: chart`, `::: only slide/handout`, and `::: notes`.",
+          "Supported directives are `::: columns`, `::: comparison`, `::: timeline`, `::: quiz`, `::: chart`, `::: memory`, `::: algorithm mergesort|bfs`, `::: only slide/handout`, and `::: notes`.",
         ),
       );
     }
