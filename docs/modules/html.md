@@ -59,3 +59,13 @@ pnpm test:e2e
 ```
 
 Unit tests live in `packages/html/src/html.test.ts`, and `tests/e2e/html-e2e.ts` runs headless Chromium (Playwright) over `file://` verifying zero external requests, zero console/page errors, `LRI`/`PDI` isolates, zero horizontal overflow, code+comment grouping, and exact click/`with`/`after` timing.
+
+## Phase 3 Stage 2 Complete Additions (`P3-2a`, `P3-2c`)
+
+- **Inline SVG Mermaid diagrams (`src/render-diagram.ts`):** renders `flowchart` and `sequenceDiagram` offline with RTL/LTR label fidelity and XML escaping (zero external scripts/CDNs).
+- **Inline SVG QR codes (`src/render-qr.ts`):** renders crisp offline vector QR `<path>` with quiet zone and caption.
+
+## Phase 3 Stage 3 Additions (`P3-3`, Zero New Dependencies)
+
+- **Magic Move FLIP (`src/render-html.ts`):** `data-transition="morph"` and `data-morph-id` animate matching elements across slides via Web Animations API (accounting for stage CSS `scale(...)`) while respecting `prefers-reduced-motion: reduce`.
+- **Inline SVG Memory (`src/render-memory.ts`) & Algorithm (`src/render-algorithm.ts`):** offline inline SVGs matching PPTX RTL/LTR layouts, perimeter-clipped BFS arrowheads, strict XML escaping, and `data-anim-id="${el.id}:step:${sIdx}"` parity for Space/Arrow navigation and `--pdf-steps`.

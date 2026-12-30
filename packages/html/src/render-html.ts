@@ -28,7 +28,9 @@ import {
 import temml from "temml";
 import { renderAlgorithmHtml } from "./render-algorithm.ts";
 import { renderChartHtml } from "./render-chart.ts";
+import { renderDiagramHtml } from "./render-diagram.ts";
 import { renderMemoryHtml } from "./render-memory.ts";
+import { renderQrHtml } from "./render-qr.ts";
 import { buildHtmlAnimationSchedule, type ScheduledClickGroup } from "./schedule.ts";
 
 export interface RenderHtmlOptions {
@@ -546,6 +548,12 @@ function renderBox(
       break;
     case "algorithm":
       inner = renderAlgorithmHtml(el, theme, slideDir, animatedIds);
+      break;
+    case "qr":
+      inner = renderQrHtml(el, theme, slideDir, animatedIds);
+      break;
+    case "diagram":
+      inner = renderDiagramHtml(el, theme, slideDir, animatedIds);
       break;
     case "image":
       inner = renderImage(el, assetsById, assetsByPath, animatedIds);

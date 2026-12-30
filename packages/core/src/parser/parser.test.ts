@@ -212,9 +212,6 @@ author: [a, b]
 ::: columns 60/zero
 left
 :::
-::: diagram
-graph TD; A --> B
-:::
 ::: unknown
 hi
 :::
@@ -227,13 +224,12 @@ missing close`;
       "NEG-PARSE-004",
       "NEG-PARSE-006",
       "NEG-PARSE-007",
-      "NEG-PARSE-007",
       "NEG-PARSE-004",
     ]);
     expect(deck.diagnostics[0]?.location.line).toBe(1);
     expect(deck.diagnostics[1]?.location.line).toBe(2);
     expect(deck.diagnostics[2]?.location.line).toBe(3);
-    expect(deck.diagnostics[5]?.location.line).toBe(12);
+    expect(deck.diagnostics[4]?.location.line).toBe(9);
 
     const unclosedFence = "# Hello\n```ts\nconst x = 1;\n";
     const fenceDeck = parseDeck(unclosedFence, { file: "fence.md" });

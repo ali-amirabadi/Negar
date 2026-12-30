@@ -52,8 +52,18 @@ export type SlideSegment =
       readonly location: SourceLocation;
     }
   | {
+      readonly kind: "qr";
+      readonly lines: SourceLine[];
+      readonly location: SourceLocation;
+    }
+  | {
       readonly kind: "algorithm";
       readonly arg: string;
+      readonly lines: SourceLine[];
+      readonly location: SourceLocation;
+    }
+  | {
+      readonly kind: "diagram";
       readonly lines: SourceLine[];
       readonly location: SourceLocation;
     }
@@ -69,7 +79,7 @@ export type SlideSegment =
       readonly location: SourceLocation;
     };
 
-const FUTURE_DIRECTIVES = new Set(["diagram", "qr"]);
+const FUTURE_DIRECTIVES = new Set<string>();
 const DIRECTIVE_CLOSE_RE = /^ {0,3}(:{3,})[ \t]*$/;
 const COLUMN_SPLIT_RE = /^ {0,3}\+{3,}[ \t]*$/;
 
@@ -457,6 +467,10 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
       segments.push({ kind: "memory", lines: body, location: startLoc });
     } else if (name === "algorithm") {
       segments.push({ kind: "algorithm", arg, lines: body, location: startLoc });
+    } else if (name === "qr") {
+      segments.push({ kind: "qr", lines: body, location: startLoc });
+    } else if (name === "diagram" || name === "mermaid") {
+      segments.push({ kind: "diagram", lines: body, location: startLoc });
     } else if (name === "only") {
       const normalizedArg = arg.trim().toLowerCase();
       if (normalizedArg !== "slide" && normalizedArg !== "handout") {
@@ -535,7 +549,7 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
           "warning",
           `Unknown directive '::: ${name}'.`,
           startLoc,
-          "Supported directives are `::: columns`, `::: comparison`, `::: timeline`, `::: quiz`, `::: chart`, `::: memory`, `::: algorithm mergesort|bfs`, `::: only slide/handout`, and `::: notes`.",
+          "Supported directives are `::: columns`, `::: comparison`, `::: timeline`, `::: quiz`, `::: chart`, `::: memory`, `::: algorithm mergesort|bfs`, `::: qr`, `::: mermaid` (`::: diagram`), `::: only slide/handout`, and `::: notes`.",
         ),
       );
     }

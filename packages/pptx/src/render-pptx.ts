@@ -8,6 +8,7 @@ import {
   createDiagnostic,
   type DeckIR,
   type Diagnostic,
+  type DiagramElement,
   type HeadingElement,
   hasAnyDeckChrome,
   type ImageElement,
@@ -17,6 +18,7 @@ import {
   type MathElement,
   type MemoryElement,
   type Paragraph,
+  type QrElement,
   type ResolvedAsset,
   type ResolvedDirection,
   type ShapeElement,
@@ -30,17 +32,20 @@ import {
   type ThemeTokens,
 } from "@negar/core";
 import { strToU8, zipSync } from "fflate";
+import { PACKAGE_REL_TYPE, XLSX_CONTENT_TYPE } from "./chart-xlsx.ts";
 import { relativeLuminance } from "./highlight.ts";
 import { latexToOmml } from "./math-omml.ts";
 import { renderAlgorithmShapes } from "./render-algorithm.ts";
 import {
-  buildChartXml,
+  buildChartPartEntry,
   CHART_CONTENT_TYPE,
   CHART_REL_TYPE,
   type ChartPartEntry,
   chartGraphicFrameXml,
 } from "./render-chart.ts";
+import { renderDiagramShapes } from "./render-diagram.ts";
 import { renderMemoryShapes } from "./render-memory.ts";
+import { renderQrShapes } from "./render-qr.ts";
 import { buildSlideTimingXml, buildTransitionXml, type ResolvedAnimationTarget } from "./timing.ts";
 import {
   computeCodePartWidthIn,
@@ -1416,15 +1421,14 @@ function buildChromeShapesXml(
 
 function renderChart(el: ChartElement, box: LayoutBox, ctx: SlideRenderContext): string {
   const chartIdx = ctx.chartEntries.length + 1;
-  const fileName = `chart${chartIdx}.xml`;
-  const chartXml = buildChartXml(el, ctx.theme, ctx.slideDir);
-  ctx.chartEntries.push({ fileName, xml: chartXml });
+  const entry = buildChartPartEntry(chartIdx, el, ctx.theme, ctx.slideDir);
+  ctx.chartEntries.push(entry);
   ctx.chartOverrides.push(
-    `<Override PartName="/ppt/charts/${fileName}" ContentType="${CHART_CONTENT_TYPE}"/>`,
+    `<Override PartName="/ppt/charts/${entry.fileName}" ContentType="${CHART_CONTENT_TYPE}"/>`,
   );
   const relId = ctx.allocSlideRelId();
   ctx.slideRels.push(
-    `<Relationship Id="${relId}" Type="${CHART_REL_TYPE}" Target="../charts/${fileName}"/>`,
+    `<Relationship Id="${relId}" Type="${CHART_REL_TYPE}" Target="../charts/${entry.fileName}"/>`,
   );
   const shapeId = ctx.allocShapeId();
   return chartGraphicFrameXml({
@@ -1449,6 +1453,17 @@ function renderMemory(el: MemoryElement, box: LayoutBox, ctx: SlideRenderContext
   });
 }
 
+function renderQr(el: QrElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  return renderQrShapes(el, box.rect, {
+    theme: ctx.theme,
+    slideDir: ctx.slideDir,
+    allocShapeId: () => ctx.allocShapeId(),
+    registerAnimationTarget: (elementId, spid) => {
+      ctx.animationTargets.set(elementId, { spid, kind: "sp" });
+    },
+  });
+}
+
 function renderAlgorithm(el: AlgorithmElement, box: LayoutBox, ctx: SlideRenderContext): string {
   return renderAlgorithmShapes(el, box.rect, {
     theme: ctx.theme,
@@ -1456,6 +1471,17 @@ function renderAlgorithm(el: AlgorithmElement, box: LayoutBox, ctx: SlideRenderC
     allocShapeId: () => ctx.allocShapeId(),
     registerAnimationTarget: (elementId, spid) => {
       ctx.animationTargets.set(elementId, { spid, kind: "grpSp" });
+    },
+  });
+}
+
+function renderDiagram(el: DiagramElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  return renderDiagramShapes(el, box.rect, {
+    theme: ctx.theme,
+    slideDir: ctx.slideDir,
+    allocShapeId: () => ctx.allocShapeId(),
+    registerAnimationTarget: (elementId, spid) => {
+      ctx.animationTargets.set(elementId, { spid, kind: "sp" });
     },
   });
 }
@@ -1481,6 +1507,10 @@ function renderBoxElement(box: LayoutBox, ctx: SlideRenderContext): string {
       return renderMemory(el, box, ctx);
     case "algorithm":
       return renderAlgorithm(el, box, ctx);
+    case "qr":
+      return renderQr(el, box, ctx);
+    case "diagram":
+      return renderDiagram(el, box, ctx);
     case "image":
       return renderImage(el, box, ctx);
     case "shape":
@@ -1899,6 +1929,14 @@ export function renderPptxWithDiagnostics(
   }
   for (const chart of chartEntries) {
     addXml(`ppt/charts/${chart.fileName}`, chart.xml);
+    addXml(
+      `ppt/charts/_rels/${chart.fileName}.rels`,
+      `${XML_HEADER}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+        `<Relationship Id="rId1" Type="${PACKAGE_REL_TYPE}" Target="../embeddings/${chart.xlsxFileName}"/>` +
+        `</Relationships>`,
+    );
+    files[`ppt/embeddings/${chart.xlsxFileName}`] = chart.xlsxBytes;
+    mediaDefaults.set("xlsx", XLSX_CONTENT_TYPE);
   }
 
   const basePresRid = deck.slides.length + 2;

@@ -1,6 +1,6 @@
 # ADR-0005: Mermaid Diagram Rendering Strategy
 
-- **Status:** Proposed (Stage 0 — **no dependency installed yet**)
+- **Status:** Accepted (Stage 2 — `flowchart` and `sequence` only; `state` deferred)
 - **Date:** 2026-12-28
 - **Deciders:** Repository owner (`@ali-amirabadi`)
 
@@ -42,8 +42,22 @@ No package has been installed. Metadata was read directly via `npm view`:
 - Mermaid `click` links / `javascript:` URLs and raw HTML inside node labels (`htmlLabels`) must be **stripped/disabled** (`securityLevel: "strict"`, plain-text label extraction only) to prevent XSS in offline HTML and VS Code preview.
 - No external font, icon, or stylesheet requests allowed.
 
-## Decision (Proposed — Pending Owner Approval Before Stage 2)
+## Decision (Accepted — `2026-12-30`)
 
-Adopt **Option B (Modular `@mermaid-js/*` v13: `mermaid-base` + `core` + `diagram-flowchart` + `diagram-sequence` + `diagram-state`)** emitting a unified `DiagramElement` IR rendered as native editable OOXML shapes in PPTX and matching offline SVG in HTML/PDF.
+Adopt **Option B (Modular `@mermaid-js/*` v13: `core` + `diagram-flowchart` + `diagram-sequence`, plus transitive peer `shared`)** emitting a unified `DiagramElement` IR rendered as native editable OOXML shapes/glued connectors in PPTX and matching offline SVG in HTML/PDF.
 
-**No packages are installed yet.** At the start of Stage 2, **before adding any dependency to production packages**, run an isolated **spike** (in `spikes/`) that renders a **Persian flowchart** and a **sequence diagram** into **native editable PowerPoint shapes** without launching a browser, then report the exact **installed size on disk**, **licenses**, and **transitive dependency tree** to the owner and wait for explicit approval. If the owner prefers zero dependencies, fall back to Option D (custom subset parser for `flowchart`, `sequence`, and `state`).
+### Scope & Measured Footprint
+- **Included (exact versions pinned):**
+  - `@mermaid-js/core@13.0.0` (MIT, `2,185,268 B`, 0 runtime deps)
+  - `@mermaid-js/shared@13.0.0` (MIT, `736,426 B`, peer dep, 0 runtime deps)
+  - `@mermaid-js/diagram-flowchart@13.0.0` (MIT, `223,479 B`, 0 third-party deps)
+  - `@mermaid-js/diagram-sequence@13.0.0` (MIT, `359,970 B`, 0 third-party deps)
+  - Total unpacked: **`3,505,143 B` (~3.51 MB)**, **0 third-party runtime deps**, **0 `node:` imports** (browser-safe).
+  - `@mermaid-js/mermaid-base` (`308,649 B`) is **omitted** because direct plugin calls (`flowchart` and `sequence`) do not need it.
+- **Deferred:** `stateDiagram` / `@mermaid-js/diagram-state` is deferred for a later release. Unsupported diagram types emit `NEG-MERMAID-001` with exact `file:line:column`.
+- **PPTX invariants (verified in Windows PowerPoint `16.0` COM spike, PR #58):**
+  - Emit nodes **before** connectors so arrowheads remain unclipped.
+  - Flowchart edges use glued `<p:cxnSp>` (`straightConnector1` / `bentConnector3` with `<a:stCxn>`/`<a:endCxn>`). Vertical-first `bentConnector3` (`rot="5400000"`) uses exact local-axis flips (`flipH = y2 < y1; flipV = x2 > x1`).
+  - `ellipse` nodes map 8-site connection indices (`top=0, left=2, bottom=4, right=6`); 4-site shapes (`rect`, `roundRect`, `diamond`) use `0,1,2,3`.
+  - `diamond` nodes zero internal text insets (`lIns=rIns=tIns=bIns=0`) and give Persian text generous measurement headroom so words never break mid-word and arrows attach flush to diamond vertices.
+- **Security:** `securityLevel: "strict"`, `htmlLabels: false`, `click` lines stripped before parse (preserving line numbers), and HTML tags stripped linearly when extracting plain-text labels.

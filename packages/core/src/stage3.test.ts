@@ -308,5 +308,43 @@ edges:
       expect(err, tc.name).toBeDefined();
       expect(err?.message, tc.name).toContain(tc.expected);
     }
+
+    // Missing algorithm name, invalid BFS YAML, English BFS with cycles, and MAX_STEPS cap.
+    const missingArg = parseDeck("::: algorithm\ninput: [1, 2]\n:::", { file: "missing-arg.md" });
+    expect(missingArg.diagnostics.some((d) => d.code === "NEG-ALGO-001")).toBe(true);
+    const badBfsYaml = parseDeck("::: algorithm bfs\nedges: [unterminated\n:::", {
+      file: "bad-bfs-yaml.md",
+    });
+    expect(badBfsYaml.diagnostics.some((d) => d.code === "NEG-ALGO-001")).toBe(true);
+    const enBfs = parseDeck(
+      "---\nlang: en\n---\n::: algorithm bfs\nstart: A\nedges:\n  - A -> B, B\n  - B -> A, C\n:::\n",
+      { file: "en-bfs.md" },
+    );
+    expect(enBfs.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const enAlgo = enBfs.slides[0]?.elements[0];
+    expect(enAlgo?.kind === "algorithm" && enAlgo.bfsSteps?.[0]?.label).toContain("Start at A");
+    expect(enAlgo?.kind === "algorithm" && enAlgo.bfsSteps?.[1]?.label).toContain(
+      "Visit A; enqueue: B",
+    );
+    expect(enAlgo?.kind === "algorithm" && enAlgo.bfsSteps?.[2]?.label).toContain(
+      "Visit B; enqueue: C",
+    );
+
+    const largeSort = parseDeck(
+      "::: algorithm mergesort\ninput: [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]\n:::",
+      { file: "large-ms.md" },
+    );
+    const largeAlgo = largeSort.slides[0]?.elements[0];
+    expect(
+      largeAlgo?.kind === "algorithm" && (largeAlgo.mergeSortSteps?.length ?? 0),
+    ).toBeLessThanOrEqual(24);
+    expect(largeAlgo?.kind === "algorithm" && largeAlgo.mergeSortSteps?.at(-1)?.array).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+    ]);
+
+    const heapOnlyMem = parseDeck("::: memory\nheap:\n  - id: h1\n    cells: [1, 2]\n:::", {
+      file: "heap-only.md",
+    });
+    expect(heapOnlyMem.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   });
 });
