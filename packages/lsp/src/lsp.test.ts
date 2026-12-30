@@ -243,4 +243,15 @@ $$
     const joinFix = actions.find((a) => a.title === "Remove stray space");
     expect(joinFix?.edit?.changes?.[uri]?.[0]?.newText).toBe("");
   });
+
+  it("completes morph transition, morph attribute, and Stage 3 directive snippets", () => {
+    expect(
+      getCompletions("x {transition=", { line: 0, character: 14 }).map((i) => i.label),
+    ).toContain("morph");
+    expect(getCompletions("x {", { line: 0, character: 3 }).map((i) => i.label)).toContain("morph");
+    const directives = getCompletions(":::", { line: 0, character: 3 }).map((i) => i.label);
+    expect(directives).toContain("::: memory");
+    expect(directives).toContain("::: algorithm mergesort");
+    expect(directives).toContain("::: algorithm bfs");
+  });
 });

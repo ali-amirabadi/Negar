@@ -1,4 +1,5 @@
 import type {
+  AlgorithmElement,
   ChartElement,
   CodeElement,
   DiagramElement,
@@ -7,6 +8,7 @@ import type {
   ListElement,
   ListItem,
   MathElement,
+  MemoryElement,
   Paragraph,
   QrElement,
   SlideElement,
@@ -428,6 +430,17 @@ export function createHeuristicTextMeasurer(codeAdvanceRatioOverride?: number): 
             heightIn,
             lineCount: Math.max(1, chartEl.categories.length),
           };
+        }
+        case "memory": {
+          const memEl = element as MemoryElement;
+          const rows = Math.max(memEl.stack.length, memEl.heap.length, 2);
+          const heightIn = Math.min(4.6, Math.max(2.8, 0.9 + rows * 0.72));
+          return { widthIn: maxWidthIn, heightIn, lineCount: rows };
+        }
+        case "algorithm": {
+          const algoEl = element as AlgorithmElement;
+          const heightIn = algoEl.algorithmType === "mergesort" ? 3.5 : 4.2;
+          return { widthIn: maxWidthIn, heightIn, lineCount: 1 };
         }
         case "qr": {
           const qrEl = element as QrElement;

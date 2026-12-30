@@ -349,6 +349,43 @@ digits: persian
     }
   });
 
+  it("normalizes Arabic Yeh/Kaf in memory and algorithm titles and labels", () => {
+    const md = `---
+lang: fa
+---
+
+::: memory
+title: كلاس حافظه يادگيرى
+stack:
+  - p = ptr:h1
+heap:
+  - id: h1
+    label: آرايه كوچك
+    cells: [1, 2]
+:::
+
+::: algorithm mergesort
+title: مرتب‌سازى كوچك
+input: [4, 2, 1]
+:::
+
+::: algorithm bfs
+title: پيمايش گراف يادگيرى
+start: A
+edges:
+  - A -> B, C
+:::
+`;
+    const processed = applyBidiToDeck(parseDeck(md, { file: "stage3-bidi.md" }));
+    const mem = processed.slides[0]?.elements[0];
+    const ms = processed.slides[0]?.elements[1];
+    const bfs = processed.slides[0]?.elements[2];
+    expect(mem?.kind === "memory" && mem.title).toBe("کلاس حافظه یادگیری");
+    expect(mem?.kind === "memory" && mem.heap[0]?.label).toBe("آرایه کوچک");
+    expect(ms?.kind === "algorithm" && ms.title).toBe("مرتب‌سازی کوچک");
+    expect(bfs?.kind === "algorithm" && bfs.title).toBe("پیمایش گراف یادگیری");
+  });
+
   it("normalizes QR caption without altering payload or module matrix", () => {
     const md = [
       "---",

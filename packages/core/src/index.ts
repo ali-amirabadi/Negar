@@ -10,6 +10,12 @@ export {
   SourceLocationSchema,
 } from "./diagnostics.ts";
 export {
+  type AlgoGraphEdge,
+  AlgoGraphEdgeSchema,
+  type AlgoGraphNode,
+  AlgoGraphNodeSchema,
+  type AlgorithmElement,
+  AlgorithmElementSchema,
   type AnimationEffect,
   AnimationEffectSchema,
   type AnimationOrigin,
@@ -18,6 +24,8 @@ export {
   AnimationStepSchema,
   type AnimationTrigger,
   AnimationTriggerSchema,
+  type BfsStep,
+  BfsStepSchema,
   type BidiLang,
   BidiLangSchema,
   type BidiRun,
@@ -88,6 +96,14 @@ export {
   ListItemSchema,
   type MathElement,
   MathElementSchema,
+  type MemoryElement,
+  MemoryElementSchema,
+  type MemoryHeapObject,
+  MemoryHeapObjectSchema,
+  type MemoryStackEntry,
+  MemoryStackEntrySchema,
+  type MergeSortStep,
+  MergeSortStepSchema,
   type OverflowInfo,
   OverflowInfoSchema,
   type Paragraph,
@@ -144,6 +160,7 @@ export {
   type TextMeasurement,
   type TextMeasurer,
 } from "./layout/measure.ts";
+export { parseAlgorithmBlock } from "./parser/algorithm.ts";
 export {
   type ParsedAttrs,
   parseAttrs,
@@ -183,6 +200,7 @@ export {
   type ExpandIncludesResult,
   expandIncludes,
 } from "./parser/include.ts";
+export { parseMemoryBlock } from "./parser/memory.ts";
 export {
   detectUnsupportedDiagramType,
   parseMermaidBlock,

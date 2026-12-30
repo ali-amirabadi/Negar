@@ -1,5 +1,6 @@
 import { expandTemplateVars, segmentBidiRuns, stripIsolates } from "@negar/bidi";
 import {
+  type AlgorithmElement,
   type BidiRun,
   CHROME_PROGRESS_HEIGHT_IN,
   type ChartElement,
@@ -15,6 +16,7 @@ import {
   type ListElement,
   type ListItem,
   type MathElement,
+  type MemoryElement,
   type Paragraph,
   type QrElement,
   type ResolvedAsset,
@@ -33,6 +35,7 @@ import { strToU8, zipSync } from "fflate";
 import { PACKAGE_REL_TYPE, XLSX_CONTENT_TYPE } from "./chart-xlsx.ts";
 import { relativeLuminance } from "./highlight.ts";
 import { latexToOmml } from "./math-omml.ts";
+import { renderAlgorithmShapes } from "./render-algorithm.ts";
 import {
   buildChartPartEntry,
   CHART_CONTENT_TYPE,
@@ -41,6 +44,7 @@ import {
   chartGraphicFrameXml,
 } from "./render-chart.ts";
 import { renderDiagramShapes } from "./render-diagram.ts";
+import { renderMemoryShapes } from "./render-memory.ts";
 import { renderQrShapes } from "./render-qr.ts";
 import { buildSlideTimingXml, buildTransitionXml, type ResolvedAnimationTarget } from "./timing.ts";
 import {
@@ -362,6 +366,10 @@ function rectShapeXml(opts: {
   );
 }
 
+function shapeNameWithMorph(el: { readonly morphId?: string }, fallback: string): string {
+  return el.morphId ? `!!${el.morphId}` : fallback;
+}
+
 function renderHeading(el: HeadingElement, box: LayoutBox, ctx: SlideRenderContext): string {
   const id = ctx.allocShapeId();
   ctx.animationTargets.set(el.id, { spid: id, kind: "sp" });
@@ -391,7 +399,7 @@ function renderHeading(el: HeadingElement, box: LayoutBox, ctx: SlideRenderConte
 
   const choiceXml = rectShapeXml({
     id,
-    name: `Heading_${el.id}`,
+    name: shapeNameWithMorph(el, `Heading_${el.id}`),
     xIn: box.rect.x,
     yIn: box.rect.y,
     wIn: box.rect.w,
@@ -449,7 +457,7 @@ function renderText(el: TextElement, box: LayoutBox, ctx: SlideRenderContext): s
 
   const choiceXml = rectShapeXml({
     id,
-    name: `Text_${el.id}`,
+    name: shapeNameWithMorph(el, `Text_${el.id}`),
     xIn: box.rect.x,
     yIn: box.rect.y,
     wIn: box.rect.w,
@@ -667,7 +675,10 @@ function renderCode(el: CodeElement, box: LayoutBox, ctx: SlideRenderContext): s
   parts.push(
     rectShapeXml({
       id: cardId,
-      name: `CodeCard_${el.id}`,
+      name:
+        outerGroupId !== undefined
+          ? `CodeCard_${el.id}`
+          : shapeNameWithMorph(el, `CodeCard_${el.id}`),
       xIn: box.rect.x,
       yIn: box.rect.y,
       wIn: box.rect.w,
@@ -923,7 +934,7 @@ function renderCode(el: CodeElement, box: LayoutBox, ctx: SlideRenderContext): s
     const gh = inToEmu(Math.max(0.1, box.rect.h));
     return (
       `<p:grpSp>` +
-      `<p:nvGrpSpPr><p:cNvPr id="${outerGroupId}" name="${escapeXml(`CodeBlockGroup_${el.id}`)}"/>` +
+      `<p:nvGrpSpPr><p:cNvPr id="${outerGroupId}" name="${escapeXml(shapeNameWithMorph(el, `CodeBlockGroup_${el.id}`))}"/>` +
       `<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
       `<p:grpSpPr><a:xfrm><a:off x="${gx}" y="${gy}"/><a:ext cx="${gw}" cy="${gh}"/>` +
       `<a:chOff x="${gx}" y="${gy}"/><a:chExt cx="${gw}" cy="${gh}"/></a:xfrm></p:grpSpPr>` +
@@ -1169,7 +1180,7 @@ function renderImage(el: ImageElement, box: LayoutBox, ctx: SlideRenderContext):
   ctx.animationTargets.set(el.id, { spid: id, kind: "pic" });
   return (
     `<p:pic><p:nvPicPr>` +
-    `<p:cNvPr id="${id}" name="${escapeXml(`Image_${el.id}`)}" descr="${escapeXml(el.alt)}"/>` +
+    `<p:cNvPr id="${id}" name="${escapeXml(shapeNameWithMorph(el, `Image_${el.id}`))}" descr="${escapeXml(el.alt)}"/>` +
     `<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>` +
     `<p:blipFill><a:blip r:embed="${rId}"/>${srcRectXml}<a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
     `<p:spPr><a:xfrm><a:off x="${inToEmu(offsetX)}" y="${inToEmu(offsetY)}"/>` +
@@ -1184,7 +1195,7 @@ function renderShape(el: ShapeElement, box: LayoutBox, ctx: SlideRenderContext):
   if (el.shape === "divider" || el.shape === "line") {
     return rectShapeXml({
       id,
-      name: `Divider_${el.id}`,
+      name: shapeNameWithMorph(el, `Divider_${el.id}`),
       xIn: box.rect.x,
       yIn: box.rect.y + box.rect.h / 2 - 0.015,
       wIn: box.rect.w,
@@ -1198,7 +1209,7 @@ function renderShape(el: ShapeElement, box: LayoutBox, ctx: SlideRenderContext):
     el.shape === "ellipse" ? "ellipse" : el.shape === "rounded-rect" ? "roundRect" : "rect";
   return rectShapeXml({
     id,
-    name: `Shape_${el.id}`,
+    name: shapeNameWithMorph(el, `Shape_${el.id}`),
     xIn: box.rect.x,
     yIn: box.rect.y,
     wIn: box.rect.w,
@@ -1431,6 +1442,17 @@ function renderChart(el: ChartElement, box: LayoutBox, ctx: SlideRenderContext):
   });
 }
 
+function renderMemory(el: MemoryElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  return renderMemoryShapes(el, box.rect, {
+    theme: ctx.theme,
+    slideDir: ctx.slideDir,
+    allocShapeId: () => ctx.allocShapeId(),
+    registerAnimationTarget: (elementId, spid) => {
+      ctx.animationTargets.set(elementId, { spid, kind: "sp" });
+    },
+  });
+}
+
 function renderQr(el: QrElement, box: LayoutBox, ctx: SlideRenderContext): string {
   return renderQrShapes(el, box.rect, {
     theme: ctx.theme,
@@ -1438,6 +1460,17 @@ function renderQr(el: QrElement, box: LayoutBox, ctx: SlideRenderContext): strin
     allocShapeId: () => ctx.allocShapeId(),
     registerAnimationTarget: (elementId, spid) => {
       ctx.animationTargets.set(elementId, { spid, kind: "sp" });
+    },
+  });
+}
+
+function renderAlgorithm(el: AlgorithmElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  return renderAlgorithmShapes(el, box.rect, {
+    theme: ctx.theme,
+    slideDir: ctx.slideDir,
+    allocShapeId: () => ctx.allocShapeId(),
+    registerAnimationTarget: (elementId, spid) => {
+      ctx.animationTargets.set(elementId, { spid, kind: "grpSp" });
     },
   });
 }
@@ -1470,6 +1503,10 @@ function renderBoxElement(box: LayoutBox, ctx: SlideRenderContext): string {
       return renderTable(el, box, ctx);
     case "chart":
       return renderChart(el, box, ctx);
+    case "memory":
+      return renderMemory(el, box, ctx);
+    case "algorithm":
+      return renderAlgorithm(el, box, ctx);
     case "qr":
       return renderQr(el, box, ctx);
     case "diagram":
