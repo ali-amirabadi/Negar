@@ -59,3 +59,8 @@ pnpm test:e2e
 ```
 
 Unit tests live in `packages/html/src/html.test.ts`, and `tests/e2e/html-e2e.ts` runs headless Chromium (Playwright) over `file://` verifying zero external requests, zero console/page errors, `LRI`/`PDI` isolates, zero horizontal overflow, code+comment grouping, and exact click/`with`/`after` timing.
+
+## Phase 3 Stage 2 Complete Additions (`P3-2a`, `P3-2c`)
+
+- **Inline SVG Mermaid diagrams (`src/render-diagram.ts`):** renders `flowchart` and `sequenceDiagram` offline with RTL/LTR label fidelity and XML escaping (zero external scripts/CDNs).
+- **Inline SVG QR codes (`src/render-qr.ts`):** renders crisp offline vector QR `<path>` with quiet zone and caption.

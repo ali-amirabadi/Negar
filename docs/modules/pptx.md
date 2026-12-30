@@ -71,3 +71,9 @@ pnpm test:coverage
 ```
 
 `packages/pptx/src/pptx.test.ts` tests tab expansion, Persian-in-string offsets, full `.md → PPTX → validateOoxmlBuffer` with PNG media/table/notes/RTL bullets/Shiki/`<p:grpSp>`, determinism, XML snapshot, missing-asset fallback, and negative validator rules.
+
+## Phase 3 Stage 2 Complete Additions (`P3-2a`, `P3-2b`, `P3-2c`)
+
+- **Embedded chart `.xlsx` workbooks (`src/chart-xlsx.ts`):** zero-dep OOXML SpreadsheetML generator attached to every `bar`, `line`, and `pie` chart (`<c:externalData r:id="..."/>`), enabling PowerPoint **Edit Data** in Excel. Verified via PowerPoint `16.0` COM on all 3 chart types.
+- **Native Mermaid diagrams (`src/render-diagram.ts`):** `flowchart` and `sequenceDiagram` render as editable OOXML shapes with glued `<p:cxnSp>` connectors (`<a:stCxn>`/`<a:endCxn>`), proportional `fontScale`, diamond word-wrap guards, and diamond perimeter anchors. Verified 11/11 glued connectors moving with dragged nodes in PowerPoint `16.0` COM.
+- **Vector QR shapes (`src/render-qr.ts`):** single merged `<a:custGeom>` dark-module path with `<a:ln w="3175" cap="flat">` eliminating PowerPoint subpixel row seams.
