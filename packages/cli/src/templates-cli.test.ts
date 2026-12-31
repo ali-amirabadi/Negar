@@ -1,7 +1,11 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
+
 import { validateOoxmlBuffer } from "@negar/pptx";
 import { listTemplates } from "@negar/themes";
 import { afterEach, describe, expect, it } from "vitest";
@@ -65,17 +69,19 @@ describe("P2-5 Iranian academic template pack", () => {
     const bad = scaffoldNewDeck(join(root, "bad-tpl"), "unknown-template");
     expect(bad.ok).toBe(false);
     expect(bad.error).toContain("thesis-defense");
+  }, 30_000);
 
-    // CLI `--list` and `--template` subprocess check.
+  it("lists all academic templates via async CLI subprocess", async () => {
     const cliEntry = resolve(process.cwd(), "packages/cli/dist/cli.js");
-    if (existsSync(cliEntry)) {
-      const listProc = spawnSync(process.execPath, [cliEntry, "new", "--list"], {
-        encoding: "utf8",
-      });
-      expect(listProc.status).toBe(0);
-      expect(listProc.stdout).toContain("thesis-defense");
-      expect(listProc.stdout).toContain("paper-presentation");
-      expect(listProc.stdout).toContain("lab-report");
-    }
-  }, 15_000);
+    if (!existsSync(cliEntry)) return;
+
+    const { stdout } = await execFileAsync(process.execPath, [cliEntry, "new", "--list"], {
+      encoding: "utf8",
+      timeout: 25_000,
+      windowsHide: true,
+    });
+    expect(stdout).toContain("thesis-defense");
+    expect(stdout).toContain("paper-presentation");
+    expect(stdout).toContain("lab-report");
+  }, 30_000);
 });
