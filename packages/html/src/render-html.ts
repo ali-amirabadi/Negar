@@ -987,10 +987,22 @@ function buildRuntimeScript(): string {
   });
 
   window.__negarGoToSlide = (idx) => showSlide(Number(idx) || 0, false);
+  window.__negarSetStep = (slideIndex, targetStep) => {
+    showSlide(Number(slideIndex) || 0, false);
+    const active = slides[slideIdx];
+    const groups = schedules[slideIdx] || [];
+    const clampedStep = Math.max(0, Math.min(groups.length, Number(targetStep) || 0));
+    clearTimers();
+    stepIdx = clampedStep;
+    if (active) resetSlideAnims(active, stepIdx);
+    updateHud();
+  };
   window.addEventListener("message", (e) => {
     const data = e.data;
     if (data && data.type === "gotoSlide" && typeof data.index === "number") {
       showSlide(data.index, false);
+    } else if (data && data.type === "setStep" && typeof data.step === "number") {
+      window.__negarSetStep(typeof data.index === "number" ? data.index : slideIdx, data.step);
     }
   });
   window.addEventListener("resize", resize);

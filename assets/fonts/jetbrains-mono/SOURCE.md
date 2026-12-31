@@ -15,7 +15,13 @@
 | `JetBrainsMono-Bold.ttf` | 277828 | `5590990c82e097397517f275f430af4546e1c45cff408bde4255dad142479dcb` | `JetBrains Mono` / `Bold` | `0` (Installable) | Yes / Yes |
 | `JetBrainsMono-Italic.ttf` | 276840 | `9d0a1f7a708e6af183f1193b7e81d40da294f5c67682c085d8401c60aac8ded4` | `JetBrains Mono` / `Italic` | `0` (Installable) | Yes / Yes |
 
+## Included WOFF2 Webfonts (`@fontsource/jetbrains-mono@5.1.1`, Latin subset)
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `jetbrains-mono-latin-400-normal.woff2` | 21168 | `14425ba9c695763c1547f48a206b7aa60350a33ae23de09f0407877f3fcd89eb` |
+| `jetbrains-mono-latin-600-normal.woff2` | 21860 | `400c6bfda18d5d14acad1c15d6dcb9f8e13c015e7286317e0b9a482539bef147` |
+
 ## Notes
-- Needed for the Phase 0 LTR syntax-highlighted code block spike.
-- `Sora` is not downloaded yet because it is not needed until UI/logotype work.
+- Needed for the Phase 0 LTR syntax-highlighted code block spike and Phase 3 Stage 4 offline landing/docs site.
 - `OFL.txt` and `AUTHORS.txt` are redistributed alongside the font files per SIL OFL 1.1.
