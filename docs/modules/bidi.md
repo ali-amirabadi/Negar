@@ -53,4 +53,4 @@ pnpm build
 pnpm test:coverage
 ```
 
-`packages/bidi/src/bidi.test.ts` runs 15 exact unit/edge cases, 1,500 `fast-check` property runs (round-trip, zero hidden control chars, alternating non-empty runs, determinism), deep/long stress inputs, isolate/digit/normalization tests, and `applyBidiToDeck` integration tests.
+`packages/bidi/src/bidi.test.ts` runs exact unit/edge cases (including attached Latin prefixes like `--plugin`, `-v`, `-O2`, relative/absolute/home paths, Windows paths, and normal Persian hyphen preservation), 1,500 `fast-check` property runs (round-trip, zero hidden control chars, alternating non-empty runs, determinism), deep/long stress inputs, isolate/digit/normalization tests, and `applyBidiToDeck` integration tests.
