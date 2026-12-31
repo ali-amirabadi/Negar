@@ -37,12 +37,56 @@ export type SlideSegment =
       readonly location: SourceLocation;
     }
   | {
+      readonly kind: "quiz";
+      readonly lines: SourceLine[];
+      readonly location: SourceLocation;
+    }
+  | {
+      readonly kind: "chart";
+      readonly lines: SourceLine[];
+      readonly location: SourceLocation;
+    }
+  | {
+      readonly kind: "memory";
+      readonly lines: SourceLine[];
+      readonly location: SourceLocation;
+    }
+  | {
+      readonly kind: "qr";
+      readonly lines: SourceLine[];
+      readonly location: SourceLocation;
+    }
+  | {
+      readonly kind: "algorithm";
+      readonly arg: string;
+      readonly lines: SourceLine[];
+      readonly location: SourceLocation;
+    }
+  | {
+      readonly kind: "diagram";
+      readonly lines: SourceLine[];
+      readonly location: SourceLocation;
+    }
+  | {
+      readonly kind: "only";
+      readonly mode: "slide" | "handout";
+      readonly lines: SourceLine[];
+      readonly location: SourceLocation;
+    }
+  | {
       readonly kind: "notes";
+      readonly lines: SourceLine[];
+      readonly location: SourceLocation;
+    }
+  | {
+      readonly kind: "custom";
+      readonly name: string;
+      readonly arg: string;
       readonly lines: SourceLine[];
       readonly location: SourceLocation;
     };
 
-const FUTURE_DIRECTIVES = new Set(["algorithm", "memory", "diagram", "chart", "qr", "only"]);
+const FUTURE_DIRECTIVES = new Set<string>();
 const DIRECTIVE_CLOSE_RE = /^ {0,3}(:{3,})[ \t]*$/;
 const COLUMN_SPLIT_RE = /^ {0,3}\+{3,}[ \t]*$/;
 
@@ -278,7 +322,10 @@ function parseColumnRatios(
  * Custom block parser for `:::` directives and `+++` column separators
  * (incompatible with remark-directive). Preserves original line numbers.
  */
-export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
+export function parseDirectiveBlocks(
+  lines: readonly SourceLine[],
+  customDirectives?: ReadonlySet<string>,
+): {
   segments: SlideSegment[];
   diagnostics: Diagnostic[];
 } {
@@ -422,6 +469,33 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
       segments.push({ kind: "notes", lines: body, location: startLoc });
     } else if (name === "timeline") {
       segments.push({ kind: "timeline", lines: body, location: startLoc });
+    } else if (name === "quiz") {
+      segments.push({ kind: "quiz", lines: body, location: startLoc });
+    } else if (name === "chart") {
+      segments.push({ kind: "chart", lines: body, location: startLoc });
+    } else if (name === "memory") {
+      segments.push({ kind: "memory", lines: body, location: startLoc });
+    } else if (name === "algorithm") {
+      segments.push({ kind: "algorithm", arg, lines: body, location: startLoc });
+    } else if (name === "qr") {
+      segments.push({ kind: "qr", lines: body, location: startLoc });
+    } else if (name === "diagram" || name === "mermaid") {
+      segments.push({ kind: "diagram", lines: body, location: startLoc });
+    } else if (name === "only") {
+      const normalizedArg = arg.trim().toLowerCase();
+      if (normalizedArg !== "slide" && normalizedArg !== "handout") {
+        diagnostics.push(
+          createDiagnostic(
+            "NEG-PARSE-006",
+            "error",
+            `Invalid '::: only' target '${arg.trim()}'. Expected 'slide' or 'handout'.`,
+            startLoc,
+            "Use `::: only slide` or `::: only handout`.",
+          ),
+        );
+      } else {
+        segments.push({ kind: "only", mode: normalizedArg, lines: body, location: startLoc });
+      }
     } else if (name === "columns" || name === "comparison") {
       const columns: SourceLine[][] = [];
       let colBuffer: SourceLine[] = [];
@@ -468,6 +542,8 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
         columns,
         location: startLoc,
       });
+    } else if (customDirectives?.has(name)) {
+      segments.push({ kind: "custom", name, arg, lines: body, location: startLoc });
     } else if (FUTURE_DIRECTIVES.has(name)) {
       diagnostics.push(
         createDiagnostic(
@@ -485,7 +561,7 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
           "warning",
           `Unknown directive '::: ${name}'.`,
           startLoc,
-          "Supported directives are `::: columns`, `::: comparison`, `::: timeline`, and `::: notes`.",
+          "Supported directives are `::: columns`, `::: comparison`, `::: timeline`, `::: quiz`, `::: chart`, `::: memory`, `::: algorithm mergesort|bfs`, `::: qr`, `::: mermaid` (`::: diagram`), `::: only slide/handout`, and `::: notes`.",
         ),
       );
     }

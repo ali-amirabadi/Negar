@@ -1,8 +1,10 @@
+export { type DoctorOptions, type DoctorResult, runDoctor } from "./doctor.ts";
 export {
   collectLocalImageAssets,
   collectLogoAsset,
   createOsIncludeResolver,
   isPathInsideRoot,
+  resolveDeckTheme,
 } from "./fs-sandbox.ts";
 export {
   fixArabicCharsOutsideProtected,
@@ -30,3 +32,25 @@ export {
   type ScaffoldResult,
   scaffoldNewDeck,
 } from "./pipeline.ts";
+export {
+  createSandboxedDeckFileReader,
+  type LoadedPluginsResult,
+  loadPluginsFromPaths,
+} from "./plugins.ts";
+export {
+  buildPowerPointVerifyScript,
+  DEFAULT_VERIFY_TIMEOUT_MS,
+  DEFAULT_VERIFY_WIDTH_PX,
+  encodePowerShellCommand,
+  type PowerPointComReport,
+  parseVerifyScriptOutput,
+  VERIFY_JSON_PREFIX,
+  type VerifyCheckStatus,
+  type VerifyComRunner,
+  type VerifyComRunOutput,
+  type VerifyComRunRequest,
+  type VerifyPptxOptions,
+  type VerifyPptxResult,
+  type VerifySlideExport,
+  verifyPptx,
+} from "./verify.ts";

@@ -1,17 +1,29 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { applyBidiToDeck } from "@negar/bidi";
-import { createDiagnostic, type Diagnostic, hasErrors, layoutDeck, parseDeck } from "@negar/core";
+import {
+  createDiagnostic,
+  createPluginRegistry,
+  type Diagnostic,
+  hasErrors,
+  layoutDeck,
+  type NegarPlugin,
+  type OutputMode,
+  parseDeck,
+  runPluginTransforms,
+} from "@negar/core";
 import { renderHtml } from "@negar/html";
 import { highlightDeckCode, renderPptxWithDiagnostics } from "@negar/pptx";
-import { DEFAULT_THEME_ID, getTemplate, getTheme, listTemplates, listThemes } from "@negar/themes";
+import { DEFAULT_THEME_ID, getTemplate, getTheme, listTemplates, themes } from "@negar/themes";
 import {
   collectLocalImageAssets,
   collectLogoAsset,
   createOsIncludeResolver,
+  resolveDeckTheme,
 } from "./fs-sandbox.ts";
 import { fixArabicCharsOutsideProtected, lintZwnjOutsideProtected } from "./lint-fix.ts";
 import { exportPdfFromHtml, type PdfExporter } from "./pdf.ts";
+import { createSandboxedDeckFileReader, loadPluginsFromPaths } from "./plugins.ts";
 
 export type OutputFormat = "pptx" | "html" | "pdf";
 
@@ -21,6 +33,9 @@ export interface BuildOptions {
   readonly themeId?: string;
   readonly noHighlight?: boolean;
   readonly pdfSteps?: boolean;
+  readonly mode?: OutputMode;
+  readonly plugins?: readonly NegarPlugin[];
+  readonly pluginPaths?: readonly string[];
   readonly pdfExporter?: PdfExporter;
 }
 
@@ -105,27 +120,34 @@ export async function buildDeck(
   const entryFile = basename(absInput);
   const markdown = readFileSync(absInput, "utf8");
   const formats = options.formats ?? ["pptx", "html"];
+  const diagnostics: Diagnostic[] = [];
+  const activePlugins: NegarPlugin[] = [...(options.plugins ?? [])];
+  if (options.pluginPaths && options.pluginPaths.length > 0) {
+    const loaded = await loadPluginsFromPaths(options.pluginPaths, process.cwd());
+    diagnostics.push(...loaded.diagnostics);
+    activePlugins.push(...loaded.plugins);
+  }
 
   const parsed = parseDeck(markdown, {
     file: entryFile,
     includeResolver: createOsIncludeResolver(rootDir),
+    ...(options.mode !== undefined ? { mode: options.mode } : {}),
+    ...(activePlugins.length > 0
+      ? {
+          plugins: activePlugins,
+          readDeckFile: createSandboxedDeckFileReader(rootDir),
+        }
+      : {}),
   });
-  const diagnostics: Diagnostic[] = [...parsed.diagnostics];
+  diagnostics.push(...parsed.diagnostics);
 
   const requestedThemeId = options.themeId ?? parsed.metadata.theme ?? DEFAULT_THEME_ID;
-  const theme = getTheme(requestedThemeId);
+  const theme = resolveDeckTheme(requestedThemeId, themes, {
+    rootDir,
+    entryFile,
+    diagnostics,
+  });
   if (!theme) {
-    diagnostics.push(
-      createDiagnostic(
-        "NEG-THEME-002",
-        "error",
-        `Unknown theme '${requestedThemeId}'.`,
-        { file: entryFile, line: 1, column: 1 },
-        `Available themes: ${listThemes()
-          .map((t) => t.id)
-          .join(", ")}.`,
-      ),
-    );
     return {
       outputs: [],
       diagnostics: sortDiagnostics(diagnostics),
@@ -175,6 +197,13 @@ export async function buildDeck(
   const bidiDeck = applyBidiToDeck(parsed);
   let ir = layoutDeck(bidiDeck, { theme, assets });
 
+  if (activePlugins.length > 0) {
+    const registry = createPluginRegistry(activePlugins);
+    const transformed = runPluginTransforms(registry, ir);
+    ir = transformed.deck;
+    diagnostics.push(...transformed.diagnostics);
+  }
+
   if (!options.noHighlight) {
     ir = await highlightDeckCode(ir);
   }
@@ -202,7 +231,8 @@ export async function buildDeck(
 
   const outDir = resolve(options.outDir ?? rootDir);
   mkdirSync(outDir, { recursive: true });
-  const stem = stemName(absInput);
+  const baseStem = stemName(absInput);
+  const stem = options.mode === "handout" ? `${baseStem}-handout` : baseStem;
   const outputs: BuiltOutput[] = [];
 
   const pptxDiagnostics: Diagnostic[] = [];

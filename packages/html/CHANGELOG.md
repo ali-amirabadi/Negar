@@ -1,5 +1,46 @@
 # @negar/html
 
+## 1.0.0-rc.1
+
+### Major Changes
+
+- Negar `1.0` release candidate (Phase 3 complete: code steps/callouts, code-from-file, `::: quiz`, `::: only slide/handout`, native Mermaid `flowchart`/`sequenceDiagram`, CSV charts with embedded `.xlsx`, offline vector QR codes, BibTeX citations, Morph/Memory/Algorithm visualizers, custom data-only themes, `negar doctor`, opt-in Plugin API, Agent Skill, and offline landing/docs site).
+
+### Minor Changes
+
+- 0199ace: Add code block `steps="1|2-3|4"` and Persian `callout="1: ...|4: ..."` annotations (`P3-1a`) with native editable PPTX step highlight groups/callout pills, matching HTML/PDF `--pdf-steps` click scheduling, `NEG-CODE-001` range validation, and LSP completions.
+- 5dbbdf7: Accept ADR-0005 and add modular DOM-free Mermaid v13 (`flowchart` and `sequenceDiagram` only; `stateDiagram` deferred) via `::: mermaid`, `::: diagram`, and fenced ` ```mermaid ` blocks. PPTX exports native editable shapes with glued `<p:cxnSp>` connectors (`<a:stCxn>`/`<a:endCxn>`), exact 90-degree bent-connector flip mapping, 8-site ellipse anchoring, and word-wrap-safe diamond text sizing; HTML/PDF exports matching offline inline SVG. Unsupported diagram types and syntax errors emit `NEG-MERMAID-001` with `file:line:column`.
+- 10466c2: Add zero-dependency `::: chart` CSV charts (`bar`, `line`, `pie`) with sandboxed file loading, native OOXML `<c:chartSpace>` parts for PPTX, offline inline SVG for HTML/PDF/Preview, and LSP snippet support.
+- b031267: Add offline vector QR codes (`::: qr`) powered by `lean-qr@2.7.4` (MIT, 0 deps, browser-safe). PPTX emits a white quiet-zone card with a single merged `<a:custGeom>` dark-module vector shape plus editable BiDi caption; HTML/PDF emits a matching crisp inline `<svg>` with a 4-module quiet zone. Unsafe URL schemes (`javascript:`, `data:`, etc.) are blocked with `NEG-QR-001`.
+- 7a21963: Add Phase 3 Stage 3 features with zero new dependencies:
+  
+  - **Magic Move (`transition: morph` + `morph=<id>`):** OOXML `p159:morph` inside `<mc:AlternateContent>` (verified opening cleanly in PowerPoint 16.0 with `EntryEffect=3954`) with `!!<morphId>` shape matching, offline HTML Web Animations API FLIP morph respecting `prefers-reduced-motion`, and LSP completions.
+  - **`::: memory`:** Native editable Stack/Heap memory diagram with indexed array cells, RTL mirroring, and glued `<p:cxnSp>` pointer connectors in PPTX plus matching offline inline SVG in HTML.
+  - **`::: algorithm mergesort` and `::: algorithm bfs`:** Deterministic step-by-step interactive click groups in PPTX (`<p:grpSp>` + `<p:timing>`) and layered inline SVGs in HTML (`data-anim-id` compatible with Space/Arrow and `--pdf-steps`).
+
+### Patch Changes
+
+- 4718258: Fix code syntax-highlighting contrast (`highlightDeckCode` now selects `github-dark`/`github-light` from actual `codeBackground` luminance and enforces WCAG >= 4.5:1 token fallback across PPTX, HTML, PDF, and VS Code preview), increase display-math fraction box breathing room, and use high-contrast `#C4B5FD` inline code on dark and `full-bleed` slides.
+- e0af2d1: Add `window.__negarSetStep` (`setStep` postMessage) to `@negar/html` and build the static offline landing and docs site (`P3-4.5`, `scripts/build-site.mjs`, `tests/e2e/site-e2e.ts`) with bundled SIL OFL webfonts (`Vazirmatn`, `Sora`, `JetBrains Mono`).
+- Updated dependencies [ee8790b]
+- Updated dependencies [648e9a3]
+- Updated dependencies [4718258]
+- Updated dependencies [0199ace]
+- Updated dependencies [34f8b29]
+- Updated dependencies [64ee7e2]
+- Updated dependencies [dfe3662]
+- Updated dependencies [5dbbdf7]
+- Updated dependencies [10466c2]
+- Updated dependencies [b031267]
+- Updated dependencies [f448c1e]
+- Updated dependencies [7a21963]
+- Updated dependencies [0a98136]
+- Updated dependencies [4d71c25]
+- Updated dependencies [6de583f]
+- Updated dependencies
+  - @negar/bidi@1.0.0-rc.1
+  - @negar/core@1.0.0-rc.1
+
 ## 0.2.0
 
 ### Minor Changes

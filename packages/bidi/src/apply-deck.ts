@@ -160,7 +160,8 @@ function processElement(
           }
         : element;
     case "code":
-      // Never normalize or alter code text/digits; only attach BiDi runs on Persian comment bodies.
+      // Never normalize or alter code text/digits; only attach BiDi runs on Persian comment bodies
+      // and normalize prose inside callout annotations.
       return {
         ...element,
         lines: element.lines.map((line) =>
@@ -174,7 +175,123 @@ function processElement(
               }
             : line,
         ),
+        ...(element.callouts && element.callouts.length > 0
+          ? {
+              callouts: element.callouts.map((c) => {
+                const norm = normalizePersianChars(c.text).text;
+                return {
+                  ...c,
+                  text: slideDir === "rtl" ? normalizeGuillemets(norm) : norm,
+                };
+              }),
+            }
+          : {}),
       };
+    case "chart": {
+      const normChartLabel = (s: string): string => {
+        const n = normalizePersianChars(s).text;
+        return slideDir === "rtl" ? normalizeGuillemets(n) : n;
+      };
+      return {
+        ...element,
+        ...(element.title !== undefined ? { title: normChartLabel(element.title) } : {}),
+        categories: element.categories.map(normChartLabel),
+        series: element.series.map((s) => ({
+          ...s,
+          name: normChartLabel(s.name),
+        })),
+      };
+    }
+    case "memory": {
+      const normMem = (s: string): string => {
+        const n = normalizePersianChars(s).text;
+        return slideDir === "rtl" ? normalizeGuillemets(n) : n;
+      };
+      return {
+        ...element,
+        ...(element.title !== undefined ? { title: normMem(element.title) } : {}),
+        heap: element.heap.map((h) => ({
+          ...h,
+          ...(h.label !== undefined ? { label: normMem(h.label) } : {}),
+        })),
+      };
+    }
+    case "algorithm": {
+      const normAlgo = (s: string): string => {
+        const n = normalizePersianChars(s).text;
+        return slideDir === "rtl" ? normalizeGuillemets(n) : n;
+      };
+      return {
+        ...element,
+        ...(element.title !== undefined ? { title: normAlgo(element.title) } : {}),
+        ...(element.mergeSortSteps
+          ? {
+              mergeSortSteps: element.mergeSortSteps.map((st) => ({
+                ...st,
+                label: normAlgo(st.label),
+              })),
+            }
+          : {}),
+        ...(element.bfsSteps
+          ? { bfsSteps: element.bfsSteps.map((st) => ({ ...st, label: normAlgo(st.label) })) }
+          : {}),
+      };
+    }
+    case "qr": {
+      if (element.label === undefined) return element;
+      const n = normalizePersianChars(element.label).text;
+      return {
+        ...element,
+        label: slideDir === "rtl" ? normalizeGuillemets(n) : n,
+      };
+    }
+    case "diagram": {
+      const normDiagLabel = (s: string): string => {
+        const n = normalizePersianChars(s).text;
+        return slideDir === "rtl" ? normalizeGuillemets(n) : n;
+      };
+      return {
+        ...element,
+        ...(element.groups
+          ? { groups: element.groups.map((g) => ({ ...g, label: normDiagLabel(g.label) })) }
+          : {}),
+        ...(element.nodes
+          ? { nodes: element.nodes.map((n) => ({ ...n, label: normDiagLabel(n.label) })) }
+          : {}),
+        ...(element.edges
+          ? {
+              edges: element.edges.map((e) => ({
+                ...e,
+                ...(e.label !== undefined ? { label: normDiagLabel(e.label) } : {}),
+              })),
+            }
+          : {}),
+        ...(element.participants
+          ? {
+              participants: element.participants.map((p) => ({
+                ...p,
+                label: normDiagLabel(p.label),
+              })),
+            }
+          : {}),
+        ...(element.messages
+          ? {
+              messages: element.messages.map((m) => ({
+                ...m,
+                ...(m.label !== undefined ? { label: normDiagLabel(m.label) } : {}),
+              })),
+            }
+          : {}),
+        ...(element.notes
+          ? {
+              notes: element.notes.map((n) => ({
+                ...n,
+                lines: n.lines.map(normDiagLabel),
+              })),
+            }
+          : {}),
+      };
+    }
     case "shape":
     case "math":
       return element;
@@ -234,10 +351,26 @@ export function applyBidiToDeck(deck: ParsedDeck, options: ApplyBidiOptions = {}
       const processedColumns = slide.columnElements?.map((col) =>
         col.map((el) => processElement(el, slide.dir, digitsMode, vars)),
       );
+      const normQuizText = (s: string): string => {
+        const n = normalizePersianChars(s).text;
+        return slide.dir === "rtl" ? normalizeGuillemets(n) : n;
+      };
+      const processedQuiz = slide.quiz
+        ? {
+            ...slide.quiz,
+            question: normQuizText(slide.quiz.question),
+            options: slide.quiz.options.map(normQuizText),
+            answerLabel: normQuizText(slide.quiz.answerLabel),
+            ...(slide.quiz.explanation !== undefined
+              ? { explanation: normQuizText(slide.quiz.explanation) }
+              : {}),
+          }
+        : undefined;
       return {
         ...slide,
         elements: processedElements,
         ...(processedColumns ? { columnElements: processedColumns } : {}),
+        ...(processedQuiz ? { quiz: processedQuiz } : {}),
       };
     }),
   };

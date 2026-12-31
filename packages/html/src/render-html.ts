@@ -26,6 +26,11 @@ import {
   type ThemeTokens,
 } from "@negar/core";
 import temml from "temml";
+import { renderAlgorithmHtml } from "./render-algorithm.ts";
+import { renderChartHtml } from "./render-chart.ts";
+import { renderDiagramHtml } from "./render-diagram.ts";
+import { renderMemoryHtml } from "./render-memory.ts";
+import { renderQrHtml } from "./render-qr.ts";
 import { buildHtmlAnimationSchedule, type ScheduledClickGroup } from "./schedule.ts";
 
 export interface RenderHtmlOptions {
@@ -362,10 +367,55 @@ function renderCode(
     })
     .join("");
 
-  return (
-    `<div class="negar-code-card" dir="ltr" style="font-size:${sizePx.toFixed(2)}px"${animAttrs(el.id, animatedIds)}>` +
-    `<pre class="negar-code-pre" dir="ltr"><code>${rows}</code></pre></div>`
-  );
+  const stepBands =
+    el.steps && el.steps.length > 0
+      ? el.steps
+          .map((stepLines, sIdx) => {
+            const inner = stepLines
+              .map((ln) => {
+                const topPx = (
+                  (theme.spacing.boxPaddingIn +
+                    (ln - 1) *
+                      (((el.fontSizePt ?? theme.typography.codeSizePt) / 72) *
+                        theme.typography.codeLineHeight)) *
+                  PX_PER_INCH
+                ).toFixed(2);
+                const hPx = (
+                  ((el.fontSizePt ?? theme.typography.codeSizePt) / 72) *
+                  theme.typography.codeLineHeight *
+                  PX_PER_INCH
+                ).toFixed(2);
+                return `<div class="negar-code-step-band" style="top:${topPx}px;height:${hPx}px"></div>`;
+              })
+              .join("");
+            return `<div class="negar-code-step-group"${animAttrs(`${el.id}:step:${sIdx}`, animatedIds)}>${inner}</div>`;
+          })
+          .join("")
+      : "";
+
+  const calloutsHtml =
+    el.callouts && el.callouts.length > 0
+      ? `<div class="negar-code-callouts">${el.callouts
+          .map((c) => {
+            const runs = segmentBidiRuns(c.text, "fa-IR");
+            const body = escapeHtml(wrapHtmlIsolates(runs, "fa-IR"));
+            return (
+              `<div class="negar-code-callout" dir="rtl"${animAttrs(c.id, animatedIds)}>` +
+              `<span class="negar-code-callout-line">خط ${c.line}</span>` +
+              `<span>${body}</span></div>`
+            );
+          })
+          .join("")}</div>`
+      : "";
+
+  const cardHtml =
+    `<div class="negar-code-card" dir="ltr" style="font-size:${sizePx.toFixed(2)}px"${el.callouts && el.callouts.length > 0 ? "" : animAttrs(el.id, animatedIds)}>` +
+    `${stepBands}<pre class="negar-code-pre" dir="ltr"><code>${rows}</code></pre></div>`;
+
+  if (el.callouts && el.callouts.length > 0) {
+    return `<div class="negar-code-wrap"${animAttrs(el.id, animatedIds)}>${cardHtml}${calloutsHtml}</div>`;
+  }
+  return cardHtml;
 }
 
 function mapTableAlign(align: "start" | "center" | "end" | "justify" | undefined): string {
@@ -490,6 +540,21 @@ function renderBox(
     case "table":
       inner = renderTable(el, slideDir, animatedIds);
       break;
+    case "chart":
+      inner = renderChartHtml(el, theme, slideDir, animatedIds);
+      break;
+    case "memory":
+      inner = renderMemoryHtml(el, theme, slideDir, animatedIds);
+      break;
+    case "algorithm":
+      inner = renderAlgorithmHtml(el, theme, slideDir, animatedIds);
+      break;
+    case "qr":
+      inner = renderQrHtml(el, theme, slideDir, animatedIds);
+      break;
+    case "diagram":
+      inner = renderDiagramHtml(el, theme, slideDir, animatedIds);
+      break;
     case "image":
       inner = renderImage(el, assetsById, assetsByPath, animatedIds);
       break;
@@ -498,7 +563,11 @@ function renderBox(
       break;
   }
 
-  return `<div class="negar-box" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;z-index:${box.zIndex}">${inner}</div>`;
+  const morphAttr =
+    "morphId" in el && typeof el.morphId === "string" && el.morphId.length > 0
+      ? ` data-morph-id="${escapeHtml(el.morphId)}"`
+      : "";
+  return `<div class="negar-box"${morphAttr} style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;z-index:${box.zIndex}">${inner}</div>`;
 }
 
 function buildCss(theme: ThemeTokens, codeFontCss: string, stageW: number, stageH: number): string {
@@ -508,6 +577,10 @@ function buildCss(theme: ThemeTokens, codeFontCss: string, stageW: number, stage
   const radiusPx = (theme.spacing.cornerRadiusIn * PX_PER_INCH).toFixed(1);
   const ptToPx = (pt: number): string => ((pt * PX_PER_INCH) / 72).toFixed(2);
 
+  const isDarkTheme = theme.mode === "dark";
+  const inlineCodeColor = isDarkTheme ? "#C4B5FD" : c.primary;
+  const inlineCodeBg = isDarkTheme ? "rgba(196,181,253,0.14)" : c.surfaceAlt;
+
   return `
 :root{
   --bg:${c.background};
@@ -516,6 +589,8 @@ function buildCss(theme: ThemeTokens, codeFontCss: string, stageW: number, stage
   --ink:${c.ink};
   --ink-muted:${c.inkMuted};
   --primary:${c.primary};
+  --inline-code-color:${inlineCodeColor};
+  --inline-code-bg:${inlineCodeBg};
   --secondary:${c.secondary};
   --accent:${c.accent};
   --border:${c.border};
@@ -540,6 +615,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#09090f;color:var(--
 .negar-slide[data-transition="push"][data-tr-dir="right"].is-entering{animation:trPushRight var(--tr-dur,400ms) ease both}
 .negar-slide[data-transition="wipe"].is-entering{animation:trWipe var(--tr-dur,400ms) ease both}
 .negar-slide[data-transition="split"].is-entering{animation:trSplit var(--tr-dur,400ms) ease both}
+.negar-slide[data-transition="morph"].is-entering{animation:trFade var(--tr-dur,800ms) ease both}
 .negar-accent-bar{position:absolute;left:0;top:0;right:0;height:9px;z-index:100}
 .negar-header{position:absolute;top:${Math.round(0.14 * PX_PER_INCH)}px;height:${Math.round(0.34 * PX_PER_INCH)}px;display:flex;align-items:center;font-size:${ptToPx(10)}px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:90}
 .negar-logo{position:absolute;top:${Math.round(0.13 * PX_PER_INCH)}px;max-width:${Math.round(1.1 * PX_PER_INCH)}px;max-height:${Math.round(0.36 * PX_PER_INCH)}px;object-fit:contain;z-index:90}
@@ -553,15 +629,23 @@ html,body{width:100%;height:100%;overflow:hidden;background:#09090f;color:var(--
 .negar-h3{font-size:${ptToPx(t.subtitleSizePt)}px}
 .negar-h4,.negar-h5,.negar-h6{font-size:${ptToPx(t.bodySizePt)}px}
 .negar-para{font-size:${ptToPx(t.bodySizePt)}px;line-height:${t.lineHeight};color:var(--ink)}
-.negar-inline-code{font-family:var(--font-code);font-size:.9em;color:var(--primary);padding:0 4px;border-radius:4px;background:var(--surface-alt);direction:ltr;unicode-bidi:isolate}
+.negar-inline-code{font-family:var(--font-code);font-size:.9em;color:var(--inline-code-color);padding:0 4px;border-radius:4px;background:var(--inline-code-bg);direction:ltr;unicode-bidi:isolate}
+.negar-slide[data-layout="full-bleed"] .negar-inline-code{color:#C4B5FD;background:rgba(196,181,253,0.16)}
 .negar-math-inline{display:inline-block;direction:ltr;unicode-bidi:isolate;vertical-align:middle;padding:0 2px}
 .negar-math-display{width:100%;height:100%;display:flex;align-items:center;justify-content:center;direction:ltr;font-size:${ptToPx(t.bodySizePt + 2)}px;color:var(--ink)}
 .negar-math-error{color:#DC2626;font-family:var(--font-code);font-size:.9em}
 .negar-list{list-style-position:outside;padding-inline-start:1.5em;font-size:${ptToPx(t.bodySizePt)}px;line-height:${t.lineHeight}}
 .negar-li{margin-bottom:0.35em;color:var(--ink)}
 .negar-li::marker{color:var(--primary)}
-.negar-code-card{width:100%;height:100%;background:var(--code-bg);border:1.5px solid var(--code-border);border-radius:${radiusPx}px;padding:${padPx}px;overflow:hidden;font-family:var(--font-code);line-height:${t.codeLineHeight};color:var(--code-ink)}
-.negar-code-pre{margin:0;white-space:pre;font-family:var(--font-code)}
+.negar-code-wrap{width:100%;height:100%;display:flex;flex-direction:column;gap:8px}
+.negar-code-card{position:relative;width:100%;height:100%;background:var(--code-bg);border:1.5px solid var(--code-border);border-radius:${radiusPx}px;padding:${padPx}px;overflow:hidden;font-family:var(--font-code);line-height:${t.codeLineHeight};color:var(--code-ink)}
+.negar-code-wrap .negar-code-card{height:auto;flex:0 0 auto}
+.negar-code-pre{position:relative;z-index:2;margin:0;white-space:pre;font-family:var(--font-code)}
+.negar-code-step-group{position:absolute;inset:0;pointer-events:none;z-index:1}
+.negar-code-step-band{position:absolute;left:4px;right:4px;background:rgba(109,74,255,.28);border-left:4px solid #A78BFA;border-radius:3px}
+.negar-code-callouts{display:flex;flex-direction:column;gap:6px}
+.negar-code-callout{display:flex;align-items:center;gap:10px;padding:6px 12px;border-radius:8px;background:var(--surface);border:1px solid var(--primary);color:var(--ink);font-family:var(--font-fa);font-size:${ptToPx(13)}px;line-height:1.35}
+.negar-code-callout-line{flex:0 0 auto;background:var(--primary);color:#fff;border-radius:5px;padding:1px 8px;font-size:${ptToPx(11)}px;font-weight:700}
 .negar-code-line{display:flex;align-items:baseline;white-space:pre;padding:0 6px;border-radius:4px}
 .negar-code-line-hl{background:rgba(109,74,255,.22)}
 .negar-comment{font-family:var(--font-fa);font-style:italic;unicode-bidi:isolate;margin-inline-start:0.25em}
@@ -652,6 +736,7 @@ function buildRuntimeScript(): string {
   let slideIdx = 0;
   let stepIdx = 0;
   let timers = [];
+  let currentScale = 1;
 
   function clearTimers() {
     for (const t of timers) clearTimeout(t);
@@ -662,10 +747,10 @@ function buildRuntimeScript(): string {
     if (!stage) return;
     const vw = (viewport && viewport.clientWidth) || window.innerWidth;
     const vh = (viewport && viewport.clientHeight) || window.innerHeight;
-    const scale = Math.min(vw / stageW, vh / stageH);
+    currentScale = Math.max(0.05, Math.min(vw / stageW, vh / stageH));
     stage.style.width = stageW + "px";
     stage.style.height = stageH + "px";
-    stage.style.transform = "scale(" + Math.max(0.05, scale) + ")";
+    stage.style.transform = "scale(" + currentScale + ")";
   }
 
   function effectKey(eff) {
@@ -744,10 +829,57 @@ function buildRuntimeScript(): string {
     };
   }
 
+  function captureMorphRects(slide) {
+    const rects = new Map();
+    if (!slide) return rects;
+    const nodes = slide.querySelectorAll("[data-morph-id]");
+    for (const node of nodes) {
+      const id = node.getAttribute("data-morph-id");
+      if (!id) continue;
+      const r = node.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) rects.set(id, r);
+    }
+    return rects;
+  }
+
+  function playMorphFlip(prevRects, activeSlide, durMs) {
+    if (prevRects.size === 0 || !activeSlide) return;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const scale = Math.max(0.05, currentScale);
+    const nodes = activeSlide.querySelectorAll("[data-morph-id]");
+    for (const node of nodes) {
+      const id = node.getAttribute("data-morph-id");
+      if (!id || !prevRects.has(id)) continue;
+      const oldR = prevRects.get(id);
+      const newR = node.getBoundingClientRect();
+      if (newR.width <= 0 || newR.height <= 0) continue;
+      const dx = (oldR.left - newR.left) / scale;
+      const dy = (oldR.top - newR.top) / scale;
+      const sx = oldR.width / newR.width;
+      const sy = oldR.height / newR.height;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(sx - 1) < 0.01 && Math.abs(sy - 1) < 0.01) continue;
+      if (typeof node.animate === "function") {
+        node.style.transformOrigin = "top left";
+        node.animate(
+          [
+            { transform: "translate(" + dx + "px," + dy + "px) scale(" + sx + "," + sy + ")" },
+            { transform: "translate(0px,0px) scale(1,1)" },
+          ],
+          { duration: durMs, easing: "cubic-bezier(0.25, 0.46, 0.45, 0.94)" },
+        );
+      }
+    }
+  }
+
   function showSlide(targetIdx, showAllSteps) {
     if (slides.length === 0) return;
     clearTimers();
     const clamped = Math.max(0, Math.min(slides.length - 1, targetIdx));
+    const outgoing = slides[slideIdx];
+    const incoming = slides[clamped];
+    const isMorph =
+      outgoing && outgoing !== incoming && (incoming.dataset.transition || "none") === "morph";
+    const prevMorphRects = isMorph ? captureMorphRects(outgoing) : new Map();
     slides.forEach((s, i) => {
       s.classList.toggle("is-active", i === clamped);
       s.classList.remove("is-entering");
@@ -759,6 +891,11 @@ function buildRuntimeScript(): string {
     if (trType !== "none") {
       void active.offsetWidth;
       active.classList.add("is-entering");
+    }
+    if (isMorph) {
+      const durMs =
+        Number.parseInt(getComputedStyle(active).getPropertyValue("--tr-dur"), 10) || 800;
+      playMorphFlip(prevMorphRects, active, durMs);
     }
 
     if (showAllSteps) {
@@ -850,10 +987,22 @@ function buildRuntimeScript(): string {
   });
 
   window.__negarGoToSlide = (idx) => showSlide(Number(idx) || 0, false);
+  window.__negarSetStep = (slideIndex, targetStep) => {
+    showSlide(Number(slideIndex) || 0, false);
+    const active = slides[slideIdx];
+    const groups = schedules[slideIdx] || [];
+    const clampedStep = Math.max(0, Math.min(groups.length, Number(targetStep) || 0));
+    clearTimers();
+    stepIdx = clampedStep;
+    if (active) resetSlideAnims(active, stepIdx);
+    updateHud();
+  };
   window.addEventListener("message", (e) => {
     const data = e.data;
     if (data && data.type === "gotoSlide" && typeof data.index === "number") {
       showSlide(data.index, false);
+    } else if (data && data.type === "setStep" && typeof data.step === "number") {
+      window.__negarSetStep(typeof data.index === "number" ? data.index : slideIdx, data.step);
     }
   });
   window.addEventListener("resize", resize);

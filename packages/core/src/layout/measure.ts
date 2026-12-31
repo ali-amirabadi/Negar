@@ -1,11 +1,16 @@
 import type {
+  AlgorithmElement,
+  ChartElement,
   CodeElement,
+  DiagramElement,
   HeadingElement,
   ImageElement,
   ListElement,
   ListItem,
   MathElement,
+  MemoryElement,
   Paragraph,
+  QrElement,
   SlideElement,
   TableElement,
   TextElement,
@@ -153,7 +158,7 @@ function measureMathDimensionsIn(
   if (isMatrixOrCases) {
     heightIn = lineCount * emIn * 1.55 + (hasFrac ? emIn * 0.9 : emIn * 0.5);
   } else {
-    if (hasFrac) heightIn += emIn * 1.25;
+    if (hasFrac) heightIn += emIn * (display ? 1.85 : 1.25);
     if (hasBigOp) heightIn += emIn * 0.95;
     if (hasSqrt) heightIn += emIn * 0.3;
   }
@@ -168,9 +173,11 @@ function paragraphMetrics(
   let text = "";
   let extraHeightIn = 0;
   const emIn = fontSizePt / PT_PER_INCH;
+  const nonEmptySpans = paragraph.spans.filter((s) => s.text.length > 0);
+  const isStandaloneMath = nonEmptySpans.length === 1 && nonEmptySpans[0]?.style?.math === true;
   for (const span of paragraph.spans) {
     if (span.style?.math) {
-      const m = measureMathDimensionsIn(span.text, fontSizePt, false);
+      const m = measureMathDimensionsIn(span.text, fontSizePt, isStandaloneMath);
       // Approximate horizontal math span footprint using 'a' width (~0.54 em) characters.
       const approxChars = Math.max(1, Math.round(m.widthIn / Math.max(0.01, emIn * 0.58)));
       text += "a".repeat(approxChars);
@@ -373,9 +380,13 @@ export function createHeuristicTextMeasurer(codeAdvanceRatioOverride?: number): 
             const w = measureLineWidthIn(line.raw, sizePt, "code", codeAdvanceRatio);
             widest = Math.max(widest, w);
           }
+          const calloutReserveIn =
+            codeEl.callouts && codeEl.callouts.length > 0
+              ? 0.12 + codeEl.callouts.length * 0.48
+              : 0;
           return {
             widthIn: widest + theme.spacing.boxPaddingIn * 2,
-            heightIn: lineCount * lineH + theme.spacing.boxPaddingIn * 2,
+            heightIn: lineCount * lineH + theme.spacing.boxPaddingIn * 2 + calloutReserveIn,
             lineCount,
           };
         }
@@ -410,6 +421,48 @@ export function createHeuristicTextMeasurer(codeAdvanceRatioOverride?: number): 
             heightIn += Math.max(rowBaseH, maxLines * (sizePt / PT_PER_INCH) * 1.45 + 0.12);
           }
           return { widthIn: maxWidthIn, heightIn, lineCount: rowCount };
+        }
+        case "chart": {
+          const chartEl = element as ChartElement;
+          const heightIn = chartEl.title ? 3.85 : 3.45;
+          return {
+            widthIn: maxWidthIn,
+            heightIn,
+            lineCount: Math.max(1, chartEl.categories.length),
+          };
+        }
+        case "memory": {
+          const memEl = element as MemoryElement;
+          const rows = Math.max(memEl.stack.length, memEl.heap.length, 2);
+          const heightIn = Math.min(4.6, Math.max(2.8, 0.9 + rows * 0.72));
+          return { widthIn: maxWidthIn, heightIn, lineCount: rows };
+        }
+        case "algorithm": {
+          const algoEl = element as AlgorithmElement;
+          const heightIn = algoEl.algorithmType === "mergesort" ? 3.5 : 4.2;
+          return { widthIn: maxWidthIn, heightIn, lineCount: 1 };
+        }
+        case "qr": {
+          const qrEl = element as QrElement;
+          const sideIn = Math.min(maxWidthIn, 3.1);
+          const heightIn = sideIn + (qrEl.label ? 0.55 : 0.15);
+          return {
+            widthIn: sideIn,
+            heightIn,
+            lineCount: 1,
+          };
+        }
+        case "diagram": {
+          const diagEl = element as DiagramElement;
+          const ratio = diagEl.height / Math.max(1, diagEl.width);
+          // Diagrams auto-scale inside their layout box; report a balanced nominal height.
+          const heightIn = Math.min(4.0, Math.max(2.6, maxWidthIn * ratio));
+          const count = (diagEl.nodes?.length ?? 0) + (diagEl.participants?.length ?? 0);
+          return {
+            widthIn: maxWidthIn,
+            heightIn,
+            lineCount: Math.max(1, count),
+          };
         }
         case "image": {
           const imgEl = element as ImageElement;

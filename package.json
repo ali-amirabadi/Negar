@@ -15,7 +15,8 @@
     "format": "biome format --write .",
     "test": "vitest run --passWithNoTests",
     "test:coverage": "vitest run --coverage --passWithNoTests",
-    "test:e2e": "node tests/e2e/html-e2e.ts && node tests/e2e/pdf-e2e.ts",
+    "test:e2e": "node tests/e2e/html-e2e.ts && node tests/e2e/pdf-e2e.ts && node tests/e2e/site-e2e.ts",
+    "site:build": "node scripts/build-site.mjs",
     "check:licenses": "node scripts/check-licenses.ts",
     "changeset": "changeset",
     "version-packages": "changeset version"

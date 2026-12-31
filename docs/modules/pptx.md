@@ -54,6 +54,7 @@ const check = validateOoxmlBuffer(pptxBytes, "deck.pptx");
 
 ## Limitations
 
+- **Native OOXML Charts (`P3-2b`, `src/render-chart.ts`):** emits true native `<c:chartSpace>` parts (`ppt/charts/chartN.xml`) for `bar`, `line`, and `pie` charts with inline literal caches (`<c:strLit>` / `<c:numLit>`), theme palette colors, Persian RTL title/axes/legend, and zero external `.xlsx` workbook. Verified in Windows PowerPoint `16.0` COM via `negar verify` with zero Repair errors. *Limitation:* PowerPoint displays and styles them natively, while editing underlying values requires updating the CSV and recompiling.
 - **Static progress bar (`P2-3`):** unlike `{{slide}}` (which uses a native `<a:fld type="slidenum">` field and updates dynamically when slides are moved), `ProgressBarFill` is a **static `<p:sp>` rectangle** baked per slide at compile time with width `(i + 1) / totalSlides`. OOXML has no native dynamic progress-bar field without VBA macros (intentionally avoided for security), so manually reordering, inserting, or deleting slides inside PowerPoint does **not** update the progress bar — rebuild from Markdown to recalculate it.
 - Font embedding (`p:embeddedFontLst` + `.fntdata`) remains disabled pending clean-machine verification of `spike-font-embed.pptx`.
 - Joined Arabic/Persian shaping inside `Courier New` can differ slightly from isolated `0.6001` glyph advance widths; `stop2-sample.pptx` was confirmed correct by the owner in Windows PowerPoint.
@@ -70,3 +71,15 @@ pnpm test:coverage
 ```
 
 `packages/pptx/src/pptx.test.ts` tests tab expansion, Persian-in-string offsets, full `.md → PPTX → validateOoxmlBuffer` with PNG media/table/notes/RTL bullets/Shiki/`<p:grpSp>`, determinism, XML snapshot, missing-asset fallback, and negative validator rules.
+
+## Phase 3 Stage 2 Complete Additions (`P3-2a`, `P3-2b`, `P3-2c`)
+
+- **Embedded chart `.xlsx` workbooks (`src/chart-xlsx.ts`):** zero-dep OOXML SpreadsheetML generator attached to every `bar`, `line`, and `pie` chart (`<c:externalData r:id="..."/>`), enabling PowerPoint **Edit Data** in Excel. Verified via PowerPoint `16.0` COM on all 3 chart types.
+- **Native Mermaid diagrams (`src/render-diagram.ts`):** `flowchart` and `sequenceDiagram` render as editable OOXML shapes with glued `<p:cxnSp>` connectors (`<a:stCxn>`/`<a:endCxn>`), proportional `fontScale`, diamond word-wrap guards, and diamond perimeter anchors. Verified 11/11 glued connectors moving with dragged nodes in PowerPoint `16.0` COM.
+- **Vector QR shapes (`src/render-qr.ts`):** single merged `<a:custGeom>` dark-module path with `<a:ln w="3175" cap="flat">` eliminating PowerPoint subpixel row seams.
+
+## Phase 3 Stage 3 Additions (`P3-3`, Zero New Dependencies)
+
+- **Magic Move (`src/timing.ts`, `src/render-pptx.ts`):** emits `<mc:AlternateContent><mc:Choice Requires="p159"><p:transition ... p14:dur="..."><p159:morph option="byObject"/></p:transition></mc:Choice><mc:Fallback><p:transition ...><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>` and names matched shapes `!!<morphId>`. Verified opening cleanly in PowerPoint `16.0` with `EntryEffect=3954` (`ppEffectMorphByObject`), `Dur=0.8`.
+- **Memory diagrams (`src/render-memory.ts`):** native editable Stack/Heap panels, indexed array cells, RTL mirroring (Stack right, Heap left), and glued `<p:cxnSp>` pointer connectors (`<a:stCxn>`/`<a:endCxn>`, COM-verified `BeginConnected=-1`, `EndConnected=-1`).
+- **Algorithm step groups (`src/render-algorithm.ts`):** stacked opaque editable `<p:grpSp>` layers for `mergesort` and `bfs` wired to `<p:timing>` click triggers, with BFS edges clipped to circle perimeters so arrowheads remain visible.

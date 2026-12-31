@@ -1,4 +1,9 @@
 export {
+  buildDesignTokensCss,
+  NEGAR_UI_TOKENS,
+  type NegarUiTokens,
+} from "./design-tokens.ts";
+export {
   DEFAULT_TEMPLATE_ID,
   type DeckTemplate,
   getTemplate,

@@ -43,6 +43,7 @@ const html = renderHtml(ir);
 
 ## Limitations
 
+- **Inline SVG Charts (`P3-2b`, `src/render-chart.ts`):** renders `bar`, `line`, and `pie` charts directly from `ChartElement` IR as offline, theme-matched inline `<svg>` with strict XML escaping, RTL-aware axis/legend direction, and zero external requests.
 - **Static progress bar (`P2-3`):** `negar-progress-fill` widths are baked at compile time as `(i + 1) / totalSlides * 100%` (rebuilding updates them if slides change order).
 - Webfont files (`Vazirmatn`, `Sora`, `JetBrains Mono`) are not yet base64-embedded in Phase 1; the CSS falls back cleanly to locally installed system fonts while keeping zero network requests.
 - Phase 1 HTML renders Shiki token colors populated by `highlightDeckCode`; without calling `highlightDeckCode`, code lines fall back to the theme's foreground/comment colors.
@@ -58,3 +59,13 @@ pnpm test:e2e
 ```
 
 Unit tests live in `packages/html/src/html.test.ts`, and `tests/e2e/html-e2e.ts` runs headless Chromium (Playwright) over `file://` verifying zero external requests, zero console/page errors, `LRI`/`PDI` isolates, zero horizontal overflow, code+comment grouping, and exact click/`with`/`after` timing.
+
+## Phase 3 Stage 2 Complete Additions (`P3-2a`, `P3-2c`)
+
+- **Inline SVG Mermaid diagrams (`src/render-diagram.ts`):** renders `flowchart` and `sequenceDiagram` offline with RTL/LTR label fidelity and XML escaping (zero external scripts/CDNs).
+- **Inline SVG QR codes (`src/render-qr.ts`):** renders crisp offline vector QR `<path>` with quiet zone and caption.
+
+## Phase 3 Stage 3 Additions (`P3-3`, Zero New Dependencies)
+
+- **Magic Move FLIP (`src/render-html.ts`):** `data-transition="morph"` and `data-morph-id` animate matching elements across slides via Web Animations API (accounting for stage CSS `scale(...)`) while respecting `prefers-reduced-motion: reduce`.
+- **Inline SVG Memory (`src/render-memory.ts`) & Algorithm (`src/render-algorithm.ts`):** offline inline SVGs matching PPTX RTL/LTR layouts, perimeter-clipped BFS arrowheads, strict XML escaping, and `data-anim-id="${el.id}:step:${sIdx}"` parity for Space/Arrow navigation and `--pdf-steps`.

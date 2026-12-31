@@ -1,11 +1,14 @@
 import { expandTemplateVars, segmentBidiRuns, stripIsolates } from "@negar/bidi";
 import {
+  type AlgorithmElement,
   type BidiRun,
   CHROME_PROGRESS_HEIGHT_IN,
+  type ChartElement,
   type CodeElement,
   createDiagnostic,
   type DeckIR,
   type Diagnostic,
+  type DiagramElement,
   type HeadingElement,
   hasAnyDeckChrome,
   type ImageElement,
@@ -13,7 +16,9 @@ import {
   type ListElement,
   type ListItem,
   type MathElement,
+  type MemoryElement,
   type Paragraph,
+  type QrElement,
   type ResolvedAsset,
   type ResolvedDirection,
   type ShapeElement,
@@ -27,7 +32,20 @@ import {
   type ThemeTokens,
 } from "@negar/core";
 import { strToU8, zipSync } from "fflate";
+import { PACKAGE_REL_TYPE, XLSX_CONTENT_TYPE } from "./chart-xlsx.ts";
+import { relativeLuminance } from "./highlight.ts";
 import { latexToOmml } from "./math-omml.ts";
+import { renderAlgorithmShapes } from "./render-algorithm.ts";
+import {
+  buildChartPartEntry,
+  CHART_CONTENT_TYPE,
+  CHART_REL_TYPE,
+  type ChartPartEntry,
+  chartGraphicFrameXml,
+} from "./render-chart.ts";
+import { renderDiagramShapes } from "./render-diagram.ts";
+import { renderMemoryShapes } from "./render-memory.ts";
+import { renderQrShapes } from "./render-qr.ts";
 import { buildSlideTimingXml, buildTransitionXml, type ResolvedAnimationTarget } from "./timing.ts";
 import {
   computeCodePartWidthIn,
@@ -80,6 +98,8 @@ interface SlideRenderContext {
   readonly assetsById: Map<string, ResolvedAsset>;
   readonly assetsByPath: Map<string, ResolvedAsset>;
   readonly mediaEntries: MediaEntry[];
+  readonly chartEntries: ChartPartEntry[];
+  readonly chartOverrides: string[];
   readonly slideRels: string[];
   readonly slideLinkRelIds: Map<number, string>;
   readonly animatedTargets: Set<string>;
@@ -277,7 +297,9 @@ function buildParagraphRunsXml(
     const runs = spanToRuns(span, dir);
     const isInlineCode = span.style?.code === true;
     const hlinkRelId = ensureInternalSlideLinkRel(span.style?.href, ctx);
-    const color = span.style?.color ?? (isInlineCode ? ctx.theme.colors.primary : opts.color);
+    const inlineCodeColor =
+      relativeLuminance(opts.color) > 0.45 ? "#C4B5FD" : ctx.theme.colors.primary;
+    const color = span.style?.color ?? (isInlineCode ? inlineCodeColor : opts.color);
     for (const run of runs) {
       const latin = isInlineCode ? ctx.codeFont : run.lang === "fa-IR" ? persianFont : latinFont;
       const cs = isInlineCode ? ctx.codeFont : persianFont;
@@ -344,6 +366,10 @@ function rectShapeXml(opts: {
   );
 }
 
+function shapeNameWithMorph(el: { readonly morphId?: string }, fallback: string): string {
+  return el.morphId ? `!!${el.morphId}` : fallback;
+}
+
 function renderHeading(el: HeadingElement, box: LayoutBox, ctx: SlideRenderContext): string {
   const id = ctx.allocShapeId();
   ctx.animationTargets.set(el.id, { spid: id, kind: "sp" });
@@ -373,7 +399,7 @@ function renderHeading(el: HeadingElement, box: LayoutBox, ctx: SlideRenderConte
 
   const choiceXml = rectShapeXml({
     id,
-    name: `Heading_${el.id}`,
+    name: shapeNameWithMorph(el, `Heading_${el.id}`),
     xIn: box.rect.x,
     yIn: box.rect.y,
     wIn: box.rect.w,
@@ -431,7 +457,7 @@ function renderText(el: TextElement, box: LayoutBox, ctx: SlideRenderContext): s
 
   const choiceXml = rectShapeXml({
     id,
-    name: `Text_${el.id}`,
+    name: shapeNameWithMorph(el, `Text_${el.id}`),
     xIn: box.rect.x,
     yIn: box.rect.y,
     wIn: box.rect.w,
@@ -640,17 +666,23 @@ function renderCode(el: CodeElement, box: LayoutBox, ctx: SlideRenderContext): s
   const padIn = ctx.theme.spacing.boxPaddingIn;
   const highlightSet = new Set(el.highlightLines ?? []);
 
+  const hasCallouts = Boolean(el.callouts && el.callouts.length > 0);
+  const naturalCardH = Math.max(0.4, el.lines.length * lineHIn + padIn * 2);
+  const cardH = hasCallouts ? Math.min(box.rect.h, naturalCardH) : box.rect.h;
   const parts: string[] = [];
 
   // Code card background rectangle
   parts.push(
     rectShapeXml({
       id: cardId,
-      name: `CodeCard_${el.id}`,
+      name:
+        outerGroupId !== undefined
+          ? `CodeCard_${el.id}`
+          : shapeNameWithMorph(el, `CodeCard_${el.id}`),
       xIn: box.rect.x,
       yIn: box.rect.y,
       wIn: box.rect.w,
-      hIn: box.rect.h,
+      hIn: cardH,
       fill: ctx.theme.colors.codeBackground,
       borderColor: ctx.theme.colors.codeBorder,
       borderWidthPt: 1.25,
@@ -662,6 +694,57 @@ function renderCode(el: CodeElement, box: LayoutBox, ctx: SlideRenderContext): s
   const innerX = box.rect.x + padIn;
   const innerW = Math.max(0.5, box.rect.w - padIn * 2);
   const innerY = box.rect.y + padIn;
+
+  // P3-1a: click-revealed step highlight bands (grouped per step, native editable shapes).
+  if (el.steps && el.steps.length > 0) {
+    for (let sIdx = 0; sIdx < el.steps.length; sIdx += 1) {
+      const stepLines = el.steps[sIdx];
+      if (!stepLines || stepLines.length === 0) continue;
+      const stepGrpId = ctx.allocShapeId();
+      const bandShapes: string[] = [];
+      for (const ln of stepLines) {
+        const ly = innerY + (ln - 1) * lineHIn;
+        bandShapes.push(
+          rectShapeXml({
+            id: ctx.allocShapeId(),
+            name: `CodeStepBand_${el.id}_${sIdx}_${ln}`,
+            xIn: box.rect.x + 0.04,
+            yIn: ly,
+            wIn: Math.max(0.1, box.rect.w - 0.08),
+            hIn: lineHIn,
+            fill: "#6D4AFF",
+            fillOpacity: 0.28,
+            paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
+          }),
+        );
+        bandShapes.push(
+          rectShapeXml({
+            id: ctx.allocShapeId(),
+            name: `CodeStepBar_${el.id}_${sIdx}_${ln}`,
+            xIn: box.rect.x + 0.04,
+            yIn: ly,
+            wIn: 0.05,
+            hIn: lineHIn,
+            fill: "#A78BFA",
+            paragraphsXml: "<a:p><a:endParaRPr/></a:p>",
+          }),
+        );
+      }
+      ctx.animationTargets.set(`${el.id}:step:${sIdx}`, { spid: stepGrpId, kind: "grpSp" });
+      const gx = inToEmu(box.rect.x + 0.04);
+      const gy = inToEmu(innerY);
+      const gw = inToEmu(Math.max(0.1, box.rect.w - 0.08));
+      const gh = inToEmu(Math.max(0.1, el.lines.length * lineHIn));
+      parts.push(
+        `<p:grpSp>` +
+          `<p:nvGrpSpPr><p:cNvPr id="${stepGrpId}" name="${escapeXml(`CodeStepGroup_${el.id}_${sIdx}`)}"/>` +
+          `<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
+          `<p:grpSpPr><a:xfrm><a:off x="${gx}" y="${gy}"/><a:ext cx="${gw}" cy="${gh}"/>` +
+          `<a:chOff x="${gx}" y="${gy}"/><a:chExt cx="${gw}" cy="${gh}"/></a:xfrm></p:grpSpPr>` +
+          `${bandShapes.join("")}</p:grpSp>`,
+      );
+    }
+  }
 
   for (let idx = 0; idx < el.lines.length; idx += 1) {
     const line = el.lines[idx];
@@ -797,6 +880,53 @@ function renderCode(el: CodeElement, box: LayoutBox, ctx: SlideRenderContext): s
     );
   }
 
+  // P3-1a: native editable RTL Persian callout pills directly below the code card.
+  if (el.callouts && el.callouts.length > 0) {
+    let calloutY = box.rect.y + cardH + 0.12;
+    const calloutH = 0.4;
+    const calloutGap = 0.08;
+    for (let cIdx = 0; cIdx < el.callouts.length; cIdx += 1) {
+      const c = el.callouts[cIdx];
+      if (!c) continue;
+      const calloutSpId = ctx.allocShapeId();
+      ctx.animationTargets.set(c.id, { spid: calloutSpId, kind: "sp" });
+      const labelRuns = segmentBidiRuns(`خط ${c.line}: ${c.text}`, "fa-IR");
+      const runsXml = labelRuns
+        .map((r) =>
+          buildTextRunXml(r.text, {
+            sizePt: 13,
+            color: ctx.theme.colors.ink,
+            lang: r.lang,
+            latinFont:
+              r.lang === "fa-IR"
+                ? ctx.theme.typography.persianFont
+                : ctx.theme.typography.latinFont,
+            csFont: ctx.theme.typography.persianFont,
+          }),
+        )
+        .join("");
+      parts.push(
+        rectShapeXml({
+          id: calloutSpId,
+          name: `CodeCallout_${el.id}_${cIdx + 1}`,
+          xIn: box.rect.x,
+          yIn: calloutY,
+          wIn: box.rect.w,
+          hIn: calloutH,
+          fill: ctx.theme.colors.surface,
+          borderColor: ctx.theme.colors.primary,
+          borderWidthPt: 1,
+          rounded: true,
+          anchor: "ctr",
+          paragraphsXml:
+            `<a:p><a:pPr algn="r" rtl="1"/>` +
+            `${runsXml}<a:endParaRPr lang="fa-IR" sz="1300"/></a:p>`,
+        }),
+      );
+      calloutY += calloutH + calloutGap;
+    }
+  }
+
   if (outerGroupId !== undefined) {
     const gx = inToEmu(box.rect.x);
     const gy = inToEmu(box.rect.y);
@@ -804,7 +934,7 @@ function renderCode(el: CodeElement, box: LayoutBox, ctx: SlideRenderContext): s
     const gh = inToEmu(Math.max(0.1, box.rect.h));
     return (
       `<p:grpSp>` +
-      `<p:nvGrpSpPr><p:cNvPr id="${outerGroupId}" name="${escapeXml(`CodeBlockGroup_${el.id}`)}"/>` +
+      `<p:nvGrpSpPr><p:cNvPr id="${outerGroupId}" name="${escapeXml(shapeNameWithMorph(el, `CodeBlockGroup_${el.id}`))}"/>` +
       `<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
       `<p:grpSpPr><a:xfrm><a:off x="${gx}" y="${gy}"/><a:ext cx="${gw}" cy="${gh}"/>` +
       `<a:chOff x="${gx}" y="${gy}"/><a:chExt cx="${gw}" cy="${gh}"/></a:xfrm></p:grpSpPr>` +
@@ -1050,7 +1180,7 @@ function renderImage(el: ImageElement, box: LayoutBox, ctx: SlideRenderContext):
   ctx.animationTargets.set(el.id, { spid: id, kind: "pic" });
   return (
     `<p:pic><p:nvPicPr>` +
-    `<p:cNvPr id="${id}" name="${escapeXml(`Image_${el.id}`)}" descr="${escapeXml(el.alt)}"/>` +
+    `<p:cNvPr id="${id}" name="${escapeXml(shapeNameWithMorph(el, `Image_${el.id}`))}" descr="${escapeXml(el.alt)}"/>` +
     `<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>` +
     `<p:blipFill><a:blip r:embed="${rId}"/>${srcRectXml}<a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
     `<p:spPr><a:xfrm><a:off x="${inToEmu(offsetX)}" y="${inToEmu(offsetY)}"/>` +
@@ -1065,7 +1195,7 @@ function renderShape(el: ShapeElement, box: LayoutBox, ctx: SlideRenderContext):
   if (el.shape === "divider" || el.shape === "line") {
     return rectShapeXml({
       id,
-      name: `Divider_${el.id}`,
+      name: shapeNameWithMorph(el, `Divider_${el.id}`),
       xIn: box.rect.x,
       yIn: box.rect.y + box.rect.h / 2 - 0.015,
       wIn: box.rect.w,
@@ -1079,7 +1209,7 @@ function renderShape(el: ShapeElement, box: LayoutBox, ctx: SlideRenderContext):
     el.shape === "ellipse" ? "ellipse" : el.shape === "rounded-rect" ? "roundRect" : "rect";
   return rectShapeXml({
     id,
-    name: `Shape_${el.id}`,
+    name: shapeNameWithMorph(el, `Shape_${el.id}`),
     xIn: box.rect.x,
     yIn: box.rect.y,
     wIn: box.rect.w,
@@ -1289,6 +1419,73 @@ function buildChromeShapesXml(
   return shapes;
 }
 
+function renderChart(el: ChartElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  const chartIdx = ctx.chartEntries.length + 1;
+  const entry = buildChartPartEntry(chartIdx, el, ctx.theme, ctx.slideDir);
+  ctx.chartEntries.push(entry);
+  ctx.chartOverrides.push(
+    `<Override PartName="/ppt/charts/${entry.fileName}" ContentType="${CHART_CONTENT_TYPE}"/>`,
+  );
+  const relId = ctx.allocSlideRelId();
+  ctx.slideRels.push(
+    `<Relationship Id="${relId}" Type="${CHART_REL_TYPE}" Target="../charts/${entry.fileName}"/>`,
+  );
+  const shapeId = ctx.allocShapeId();
+  return chartGraphicFrameXml({
+    shapeId,
+    name: `Chart_${chartIdx}`,
+    relId,
+    xIn: box.rect.x,
+    yIn: box.rect.y,
+    wIn: box.rect.w,
+    hIn: box.rect.h,
+  });
+}
+
+function renderMemory(el: MemoryElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  return renderMemoryShapes(el, box.rect, {
+    theme: ctx.theme,
+    slideDir: ctx.slideDir,
+    allocShapeId: () => ctx.allocShapeId(),
+    registerAnimationTarget: (elementId, spid) => {
+      ctx.animationTargets.set(elementId, { spid, kind: "sp" });
+    },
+  });
+}
+
+function renderQr(el: QrElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  return renderQrShapes(el, box.rect, {
+    theme: ctx.theme,
+    slideDir: ctx.slideDir,
+    allocShapeId: () => ctx.allocShapeId(),
+    registerAnimationTarget: (elementId, spid) => {
+      ctx.animationTargets.set(elementId, { spid, kind: "sp" });
+    },
+  });
+}
+
+function renderAlgorithm(el: AlgorithmElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  return renderAlgorithmShapes(el, box.rect, {
+    theme: ctx.theme,
+    slideDir: ctx.slideDir,
+    allocShapeId: () => ctx.allocShapeId(),
+    registerAnimationTarget: (elementId, spid) => {
+      ctx.animationTargets.set(elementId, { spid, kind: "grpSp" });
+    },
+  });
+}
+
+function renderDiagram(el: DiagramElement, box: LayoutBox, ctx: SlideRenderContext): string {
+  return renderDiagramShapes(el, box.rect, {
+    theme: ctx.theme,
+    slideDir: ctx.slideDir,
+    allocShapeId: () => ctx.allocShapeId(),
+    registerAnimationTarget: (elementId, spid) => {
+      ctx.animationTargets.set(elementId, { spid, kind: "sp" });
+    },
+  });
+}
+
 function renderBoxElement(box: LayoutBox, ctx: SlideRenderContext): string {
   const el = box.element;
   switch (el.kind) {
@@ -1304,6 +1501,16 @@ function renderBoxElement(box: LayoutBox, ctx: SlideRenderContext): string {
       return renderMathBlock(el, box, ctx);
     case "table":
       return renderTable(el, box, ctx);
+    case "chart":
+      return renderChart(el, box, ctx);
+    case "memory":
+      return renderMemory(el, box, ctx);
+    case "algorithm":
+      return renderAlgorithm(el, box, ctx);
+    case "qr":
+      return renderQr(el, box, ctx);
+    case "diagram":
+      return renderDiagram(el, box, ctx);
     case "image":
       return renderImage(el, box, ctx);
     case "shape":
@@ -1466,6 +1673,8 @@ export function renderPptxWithDiagnostics(
   };
 
   const mediaEntries: MediaEntry[] = [];
+  const chartEntries: ChartPartEntry[] = [];
+  const chartOverrides: string[] = [];
   const slideOverrides: string[] = [];
   const notesOverrides: string[] = [];
   const presRels: string[] = [
@@ -1548,6 +1757,8 @@ export function renderPptxWithDiagnostics(
       assetsById,
       assetsByPath,
       mediaEntries,
+      chartEntries,
+      chartOverrides,
       slideRels: [
         `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="${layoutTarget}"/>`,
       ],
@@ -1716,6 +1927,17 @@ export function renderPptxWithDiagnostics(
     files[`ppt/media/${media.fileName}`] = media.bytes;
     mediaDefaults.set(media.ext, media.mimeType);
   }
+  for (const chart of chartEntries) {
+    addXml(`ppt/charts/${chart.fileName}`, chart.xml);
+    addXml(
+      `ppt/charts/_rels/${chart.fileName}.rels`,
+      `${XML_HEADER}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+        `<Relationship Id="rId1" Type="${PACKAGE_REL_TYPE}" Target="../embeddings/${chart.xlsxFileName}"/>` +
+        `</Relationships>`,
+    );
+    files[`ppt/embeddings/${chart.xlsxFileName}`] = chart.xlsxBytes;
+    mediaDefaults.set("xlsx", XLSX_CONTENT_TYPE);
+  }
 
   const basePresRid = deck.slides.length + 2;
   presRels.push(
@@ -1746,7 +1968,7 @@ export function renderPptxWithDiagnostics(
       `<Override PartName="/ppt/presProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presProps+xml"/>` +
       `<Override PartName="/ppt/viewProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.viewProps+xml"/>` +
       `<Override PartName="/ppt/tableStyles.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml"/>` +
-      `${slideOverrides.join("")}${notesOverrides.join("")}</Types>`,
+      `${slideOverrides.join("")}${notesOverrides.join("")}${chartOverrides.join("")}</Types>`,
   );
 
   addXml(

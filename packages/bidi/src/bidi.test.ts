@@ -115,6 +115,61 @@ describe("segmentBidiRuns (migrated & hardened from Phase 0 spike)", () => {
       input: "زبان C++ با دقت 42% خوب است.",
       expected: [fa("زبان "), en("C++"), fa(" با دقت "), en("42%"), fa(" خوب است.")],
     },
+    {
+      name: "CLI flags --plugin, -v, -O2 without backticks",
+      input: "افزونه‌ها فقط با پرچم صریح --plugin و -v و -O2 اجرا می‌شوند",
+      expected: [
+        fa("افزونه‌ها فقط با پرچم صریح "),
+        en("--plugin"),
+        fa(" و "),
+        en("-v"),
+        fa(" و "),
+        en("-O2"),
+        fa(" اجرا می‌شوند"),
+      ],
+    },
+    {
+      name: "CLI flag inside Persian guillemets and parens",
+      input: "با گزینه «--plugin» یا (فقط -v) اجرا کن",
+      expected: [fa("با گزینه «"), en("--plugin"), fa("» یا (فقط "), en("-v"), fa(") اجرا کن")],
+    },
+    {
+      name: "file paths without backticks",
+      input: "فایل ./src/index.ts و ../config.yaml و /usr/bin/node و ~/negar و .env را ببین",
+      expected: [
+        fa("فایل "),
+        en("./src/index.ts"),
+        fa(" و "),
+        en("../config.yaml"),
+        fa(" و "),
+        en("/usr/bin/node"),
+        fa(" و "),
+        en("~/negar"),
+        fa(" و "),
+        en(".env"),
+        fa(" را ببین"),
+      ],
+    },
+    {
+      name: "Windows file path without backticks",
+      input: "مسیر C:\\Users\\Ali\\deck.md باز است",
+      expected: [fa("مسیر "), en("C:\\Users\\Ali\\deck.md"), fa(" باز است")],
+    },
+    {
+      name: "preserves normal Persian hyphens and spaced dashes",
+      input: "کتاب-مقاله و این - آن و - شروع و کلمه-v و سلام - plugin",
+      expected: [
+        fa("کتاب-مقاله و این - آن و - شروع و کلمه-"),
+        en("v"),
+        fa(" و سلام - "),
+        en("plugin"),
+      ],
+    },
+    {
+      name: "preserves C++20 and ADR-0002",
+      input: "استاندارد C++20 مطابق ADR-0002 است.",
+      expected: [fa("استاندارد "), en("C++20"), fa(" مطابق "), en("ADR-0002"), fa(" است.")],
+    },
   ];
 
   for (const tc of exactCases) {
@@ -346,6 +401,106 @@ digits: persian
     if (list?.kind === "list") {
       expect(list.items[0]?.paragraph.spans[0]?.text).toBe("کلاس اول");
       expect(list.items[0]?.children?.[0]?.items[0]?.paragraph.spans[0]?.text).toBe("زیرمجموعه ۲");
+    }
+  });
+
+  it("normalizes Arabic Yeh/Kaf in memory and algorithm titles and labels", () => {
+    const md = `---
+lang: fa
+---
+
+::: memory
+title: كلاس حافظه يادگيرى
+stack:
+  - p = ptr:h1
+heap:
+  - id: h1
+    label: آرايه كوچك
+    cells: [1, 2]
+:::
+
+::: algorithm mergesort
+title: مرتب‌سازى كوچك
+input: [4, 2, 1]
+:::
+
+::: algorithm bfs
+title: پيمايش گراف يادگيرى
+start: A
+edges:
+  - A -> B, C
+:::
+`;
+    const processed = applyBidiToDeck(parseDeck(md, { file: "stage3-bidi.md" }));
+    const mem = processed.slides[0]?.elements[0];
+    const ms = processed.slides[0]?.elements[1];
+    const bfs = processed.slides[0]?.elements[2];
+    expect(mem?.kind === "memory" && mem.title).toBe("کلاس حافظه یادگیری");
+    expect(mem?.kind === "memory" && mem.heap[0]?.label).toBe("آرایه کوچک");
+    expect(ms?.kind === "algorithm" && ms.title).toBe("مرتب‌سازی کوچک");
+    expect(bfs?.kind === "algorithm" && bfs.title).toBe("پیمایش گراف یادگیری");
+  });
+
+  it("normalizes QR caption without altering payload or module matrix", () => {
+    const md = [
+      "---",
+      "lang: fa",
+      "dir: rtl",
+      "---",
+      "::: qr",
+      "url: https://example.com/k",
+      "label: كد <<يك>>",
+      ":::",
+    ].join("\n");
+    const processed = applyBidiToDeck(parseDeck(md, { file: "qr.md" }));
+    const qr = processed.slides[0]?.elements.find((e) => e.kind === "qr");
+    expect(qr?.kind).toBe("qr");
+    if (qr?.kind === "qr") {
+      expect(qr.payload).toBe("https://example.com/k");
+      expect(qr.label).toBe("کد «یک»");
+    }
+  });
+
+  it("normalizes Arabic Yeh/Kaf and guillemets in flowchart and sequence diagram labels", () => {
+    const fcMd = [
+      "---",
+      "lang: fa",
+      "dir: rtl",
+      "---",
+      "",
+      "```mermaid",
+      "flowchart TD",
+      '    subgraph G["گروه <<يك>>"]',
+      '        A["كلاس اول"] -->|"تاييد"| B["پايان"]',
+      "    end",
+      "```",
+      "",
+      "---",
+      "",
+      "```mermaid",
+      "sequenceDiagram",
+      "    participant C as كلاينت",
+      "    participant S as سرور",
+      "    C->>S: درخواست <<ورود>>",
+      "    Note over C,S: بررسي",
+      "    S-->>C: تاييد",
+      "```",
+    ].join("\n");
+
+    const processed = applyBidiToDeck(parseDeck(fcMd, { file: "diag.md" }));
+    const fc = processed.slides[0]?.elements.find((e) => e.kind === "diagram");
+    expect(fc?.kind).toBe("diagram");
+    if (fc?.kind === "diagram") {
+      expect(fc.groups?.[0]?.label).toBe("گروه «یک»");
+      expect(fc.nodes?.some((n) => n.label === "کلاس اول")).toBe(true);
+      expect(fc.edges?.[0]?.label).toBe("تایید");
+    }
+    const seq = processed.slides[1]?.elements.find((e) => e.kind === "diagram");
+    expect(seq?.kind).toBe("diagram");
+    if (seq?.kind === "diagram") {
+      expect(seq.participants?.[0]?.label).toBe("کلاینت");
+      expect(seq.messages?.[0]?.label).toBe("درخواست «ورود»");
+      expect(seq.notes?.[0]?.lines[0]).toBe("بررسی");
     }
   });
 });

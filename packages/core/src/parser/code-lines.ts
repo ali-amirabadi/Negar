@@ -109,6 +109,7 @@ const LANGUAGE_SYNTAX_MAP = new Map<string, LanguageCommentSyntax>([
   ["mts", JS_LIKE_SYNTAX],
   ["cts", JS_LIKE_SYNTAX],
   ["go", JS_LIKE_SYNTAX],
+  ["asm", C_LIKE_SYNTAX],
   ["css", CSS_SYNTAX],
   ["scss", JS_LIKE_SYNTAX],
   ["py", PYTHON_SYNTAX],

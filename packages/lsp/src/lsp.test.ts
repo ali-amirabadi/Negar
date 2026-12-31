@@ -243,4 +243,30 @@ $$
     const joinFix = actions.find((a) => a.title === "Remove stray space");
     expect(joinFix?.edit?.changes?.[uri]?.[0]?.newText).toBe("");
   });
+
+  it("completes morph transition, morph attribute, and Stage 3 directive snippets", () => {
+    expect(
+      getCompletions("x {transition=", { line: 0, character: 14 }).map((i) => i.label),
+    ).toContain("morph");
+    expect(getCompletions("x {", { line: 0, character: 3 }).map((i) => i.label)).toContain("morph");
+    const directives = getCompletions(":::", { line: 0, character: 3 }).map((i) => i.label);
+    expect(directives).toContain("::: memory");
+    expect(directives).toContain("::: algorithm mergesort");
+    expect(directives).toContain("::: algorithm bfs");
+  });
+
+  it("reports NEG-THEME-001 for invalid custom themes inside deck root", () => {
+    const root = mkdtempSync(join(tmpdir(), "negar-lsp-theme-"));
+    try {
+      writeFileSync(join(root, "bad.yaml"), "extends: negar-light\nid: BAD\n", "utf8");
+      const diags = diagnoseDocument(
+        "---\ntheme: ./bad.yaml\n---\n# Hi\n",
+        `file:///${root.replaceAll("\\", "/")}/deck.md`,
+        { rootDir: root },
+      );
+      expect(diags.some((d) => d.code === "NEG-THEME-001")).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

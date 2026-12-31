@@ -351,8 +351,8 @@ To add outputs (PPTX, HTML, PDF, video) without duplicating logic, `Deck IR` is 
 ### Theme System (Design Tokens)
 Each theme is a JSON/YAML file of standard tokens (background, foreground, code palette, Persian/Latin fonts, heading sizes, margins, and RTL mirroring rules). Both HTML and PPTX renderers read the exact same tokens so visual output stays aligned.
 
-### Plugin API (Phase 3)
-Specialized blocks (`::: algorithm`, `::: memory`, `::: qr`, etc.) are independent plugins. Each plugin transforms textual input into standard `Deck IR` elements (shapes, text runs, animation tracks), so plugins automatically work across both HTML and PPTX.
+### Plugin API (Phase 3 — see [ADR-0004](adr/0004-plugin-api-strategy.md))
+Specialized blocks (`::: algorithm`, `::: memory`, `::: qr`, etc.) and user-authored extensions transform textual block input into standard `Deck IR` elements (shapes, text runs, animation tracks), so plugins automatically work across PPTX, HTML, PDF, LSP, and VS Code preview. **Security invariant:** external plugins require **explicit user activation** via CLI flag, user config, or VS Code allowlist setting — they are **never** discovered or executed from inside `.md` slide frontmatter or body.
 
 ### Key Decisions and Security
 - All clients share the single `core` engine.
@@ -413,12 +413,19 @@ Estimates are approximate and assume ~10 human hours/week. See [IMPLEMENTATION.m
 - [ ] Marketplace package publishing (held pending final npm/marketplace name and explicit owner approval)
 - **Gate:** 10 real users — **not yet completed** (pending real-user testing).
 
-### Phase 3: Technical Content — `v1.0`
-- [ ] Plugin API, code steps & callouts, Magic Move/Code Diff
-- [ ] Mermaid, CSV charts, QR code, BibTeX
-- [ ] Two algorithm visualizers and basic `::: memory`
-- [ ] Custom themes, `only slide/handout` mode, docs site, Agent Skill
-- **Gate:** A newcomer creates their first presentation in 15 minutes.
+- **Code from file (`{src=... lines=10-30}`):** include a line range from a local source file inside the deck root (sandboxed with `validateRelativePath` + `realpathSync`; clear error diagnostic on missing file, traversal, or invalid line range).
+- **Interactive quiz slide (`::: quiz`):** question, options, and click-to-reveal answer (+ optional explanation) across PPTX (`p:timing` click reveal), HTML (interactive click reveal), PDF (`--pdf-steps` reveals answer on the second page), LSP, and VS Code preview.
+- **Local `verify` tool (`negar verify`):** Windows PowerPoint COM verifier that copies the target PPTX to a temp directory, checks OOXML structure first, opens read-only without touching the user's open PowerPoint files or window, enforces a hard timeout (killing only a `POWERPNT` PID spawned by the run), exports slides as PNGs for visual inspection, and marks live animation playback and manual editability as `unverified` unless actually measured.
+- **`negar doctor`:** deck quality & accessibility audit covering overflow/slide crowding, WCAG contrast ratios, missing `alt` text, reading order, and estimated presentation duration.
+- **Plugin API security rule:** plugins are **explicit user opt-in only** (CLI flag / user config / VS Code allowlist setting) — **never** loaded or executed automatically from inside slide `.md` frontmatter or body (see [ADR-0004](adr/0004-plugin-api-strategy.md)).
+
+### Phase 3: Technical Content — `v1.0` (Stages 0–4; see [PHASE-3-PLAN.md](PHASE-3-PLAN.md))
+- [ ] **Stage 0:** Local `verify` tool (PowerPoint COM + timeout + open-file safety), full Phase 3 plan, `ADR-0004` (Plugin API), `ADR-0005` (Mermaid)
+- [ ] **Stage 1:** Code steps & Persian callouts, code from file (`{src=... lines=10-30}`), `::: quiz` click-to-reveal, `::: only slide/handout`
+- [ ] **Stage 2:** Mermaid (native editable shapes per ADR-0005), CSV charts, QR code, BibTeX (`[@key]` + auto references slide)
+- [ ] **Stage 3:** Magic Move / Code Diff, `::: memory` (Stack/Heap/array pointers), two algorithm visualizers (`mergesort` & `bfs`)
+- [ ] **Stage 4:** Custom themes, `negar doctor`, Plugin API (explicit opt-in only), Agent Skill (`skills/negar-slides/`), docs site (no deploy without owner approval)
+- **User gates (non-blocking):** Phase 2 "10 real users" gate and Phase 3 "newcomer creates first presentation in 15 minutes" gate are **not yet completed** (no test users available yet; development proceeds without blocking).
 
 ### Phase 4: Web and AI — `v1.5`
 - [ ] Web app / PWA

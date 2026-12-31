@@ -1,6 +1,6 @@
 {
   "name": "@negar/core",
-  "version": "0.2.0",
+  "version": "1.0.0-rc.1",
   "private": true,
   "type": "module",
   "description": "Browser-safe core compiler engine for Negar: Deck IR, theme schema, parser, resolver, and layout.",
@@ -19,6 +19,10 @@
     "clean": "node -e \"import('node:fs').then(f=>f.rmSync('dist',{recursive:true,force:true}))\""
   },
   "dependencies": {
+    "@mermaid-js/core": "13.0.0",
+    "@mermaid-js/diagram-flowchart": "13.0.0",
+    "@mermaid-js/diagram-sequence": "13.0.0",
+    "lean-qr": "2.7.4",
     "remark-gfm": "4.0.1",
     "remark-math": "6.0.0",
     "remark-parse": "11.0.0",
@@ -27,6 +31,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/mdast": "4.0.4"
+    "@types/mdast": "4.0.4",
+    "jsqr": "1.4.0"
   }
 }

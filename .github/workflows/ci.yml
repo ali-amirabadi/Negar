@@ -40,9 +40,9 @@ jobs:
           "$PYTHON_BIN" .github/scripts/check_hygiene.py
 
   hygiene-macos:
-    name: Hygiene (macos-15-intel)
+    name: Hygiene (macos-latest)
     if: github.event_name != 'pull_request' || github.base_ref == 'main' || startsWith(github.head_ref, 'release/')
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     timeout-minutes: 5
 
     steps:
@@ -99,9 +99,9 @@ jobs:
         run: pnpm check:licenses
 
   checks-macos:
-    name: Checks (macos-15-intel)
+    name: Checks (macos-latest)
     if: github.event_name != 'pull_request' || github.base_ref == 'main' || startsWith(github.head_ref, 'release/')
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     timeout-minutes: 15
 
     steps:
@@ -168,7 +168,10 @@ jobs:
       - name: Install Chromium for Playwright
         run: pnpm exec playwright install --with-deps chromium
 
-      - name: Run HTML offline & animation E2E tests
+      - name: Build static offline site and compile all examples
+        run: node scripts/build-site.mjs --verify-examples
+
+      - name: Run HTML offline, PDF & docs site E2E tests
         run: pnpm test:e2e
 
 # OOXML validation runs in CI via packages/pptx/src/pptx.test.ts (validateOoxmlBuffer).

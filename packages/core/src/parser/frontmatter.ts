@@ -3,6 +3,7 @@ import { createDiagnostic, type Diagnostic } from "../diagnostics.ts";
 import {
   type CardinalDirection,
   CardinalDirectionSchema,
+  CitationStyleSchema,
   type DeckMetadata,
   DigitsModeSchema,
   DirectionSchema,
@@ -19,6 +20,7 @@ export interface FrontmatterResult {
 }
 
 export const DEFAULT_TRANSITION_DURATION_MS = 400;
+export const DEFAULT_MORPH_DURATION_MS = 800;
 
 export function parseTransitionString(value: string): SlideTransition | null {
   const normalized = value.trim().toLowerCase();
@@ -29,7 +31,12 @@ export function parseTransitionString(value: string): SlideTransition | null {
   if (typeResult.success) {
     return {
       type: typeResult.data,
-      durationMs: typeResult.data === "none" ? 0 : DEFAULT_TRANSITION_DURATION_MS,
+      durationMs:
+        typeResult.data === "none"
+          ? 0
+          : typeResult.data === "morph"
+            ? DEFAULT_MORPH_DURATION_MS
+            : DEFAULT_TRANSITION_DURATION_MS,
     };
   }
   // Support directional shorthand like "push-left" or "wipe-right".
@@ -150,6 +157,19 @@ export function extractFrontmatter(lines: readonly SourceLine[]): FrontmatterRes
     return found ?? first;
   };
 
+  // Security boundary (ADR-0004): Markdown frontmatter must never load or execute plugins.
+  if (record["plugins"] !== undefined) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-PLUGIN-001",
+        "warning",
+        "Frontmatter field 'plugins' is ignored for security. Markdown decks cannot load or execute plugins.",
+        lineLocation(fieldLine("plugins")),
+        "Pass trusted plugins explicitly via CLI '--plugin <path>' or VS Code setting 'negar.trustedPlugins'.",
+      ),
+    );
+  }
+
   for (const key of [
     "title",
     "subtitle",
@@ -159,6 +179,7 @@ export function extractFrontmatter(lines: readonly SourceLine[]): FrontmatterRes
     "header",
     "footer",
     "logo",
+    "bibliography",
   ] as const) {
     const value = record[key];
     if (value === undefined || value === null) {
@@ -189,6 +210,27 @@ export function extractFrontmatter(lines: readonly SourceLine[]): FrontmatterRes
           `Set '${key}' to a plain string value.`,
         ),
       );
+    }
+  }
+
+  if (record["citationStyle"] !== undefined) {
+    const parsedStyle = CitationStyleSchema.safeParse(
+      typeof record["citationStyle"] === "string"
+        ? record["citationStyle"].trim().toLowerCase()
+        : record["citationStyle"],
+    );
+    if (!parsedStyle.success) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-PARSE-002",
+          "error",
+          `Invalid citationStyle '${String(record["citationStyle"])}'.`,
+          lineLocation(fieldLine("citationStyle")),
+          "Use 'ieee' or 'apa' for frontmatter 'citationStyle'.",
+        ),
+      );
+    } else {
+      metadata.citationStyle = parsedStyle.data;
     }
   }
 

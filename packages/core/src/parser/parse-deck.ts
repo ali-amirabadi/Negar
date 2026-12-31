@@ -1,3 +1,4 @@
+import { generate as generateQr, correction as qrCorrection } from "lean-qr";
 import type {
   Code,
   Heading,
@@ -18,6 +19,9 @@ import { unified } from "unified";
 import { createDiagnostic, type Diagnostic, type SourceLocation } from "../diagnostics.ts";
 import type {
   AnimationStep,
+  ChartElement,
+  ChartSeries,
+  ChartType,
   CodeElement,
   DeckMetadata,
   Direction,
@@ -29,6 +33,8 @@ import type {
   ListItem,
   MathElement,
   Paragraph,
+  QrElement,
+  QrErrorCorrection,
   ResolvedDirection,
   SlideChrome,
   SlideElement,
@@ -39,6 +45,8 @@ import type {
   TextElement,
   TextSpan,
 } from "../ir.ts";
+import { createPluginRegistry, executePluginDirective, type NegarPlugin } from "../plugin.ts";
+import { parseAlgorithmBlock } from "./algorithm.ts";
 import {
   KNOWN_ATTR_FLAGS,
   KNOWN_ATTR_KEYS,
@@ -46,10 +54,14 @@ import {
   parseAttrs,
   stripTrailingAttrs,
 } from "./attrs.ts";
+import { type BibEntry, formatBibEntry, formatShortApaCitation, parseBibtex } from "./bibtex.ts";
 import { parseDirectiveBlocks, splitSlides } from "./blocks.ts";
 import { buildCodeLines } from "./code-lines.ts";
+import { parseCsv, parseNumericCell } from "./csv.ts";
 import { extractFrontmatter } from "./frontmatter.ts";
 import { expandIncludes } from "./include.ts";
+import { parseMemoryBlock } from "./memory.ts";
+import { parseMermaidBlock } from "./mermaid.ts";
 import { type IncludeResolver, sanitizeHref, validateRelativePath } from "./security.ts";
 import {
   mapMdastLocation,
@@ -58,10 +70,50 @@ import {
   toSourceLines,
 } from "./source-lines.ts";
 
+export type OutputMode = "slide" | "handout";
+
 export interface ParseDeckOptions {
   readonly file?: string;
   readonly includeResolver?: IncludeResolver;
   readonly maxIncludeDepth?: number;
+  readonly mode?: OutputMode;
+  readonly plugins?: readonly NegarPlugin[];
+  readonly readDeckFile?: (relPath: string) => Uint8Array | string | null;
+}
+
+function parsePluginDirectiveArg(rawArg: string): {
+  arg: string;
+  attrs: Record<string, string>;
+} {
+  const attrs: Record<string, string> = {};
+  const trimmed = rawArg.trim();
+  const openIdx = trimmed.indexOf("{");
+  const closeIdx = trimmed.lastIndexOf("}");
+  if (openIdx === -1 || closeIdx <= openIdx) {
+    return { arg: trimmed, attrs };
+  }
+  const attrStr = trimmed.slice(openIdx + 1, closeIdx).trim();
+  const arg = `${trimmed.slice(0, openIdx)} ${trimmed.slice(closeIdx + 1)}`.trim();
+  const tokenRe = /([A-Za-z_][A-Za-z0-9_-]*)=("([^"]*)"|'([^']*)'|([^\s}]+))/g;
+  let match: RegExpExecArray | null = tokenRe.exec(attrStr);
+  while (match !== null) {
+    const key = match[1];
+    const value = match[3] ?? match[4] ?? match[5] ?? "";
+    if (key) {
+      attrs[key] = value;
+    }
+    match = tokenRe.exec(attrStr);
+  }
+  return { arg, attrs };
+}
+
+export interface QuizSpec {
+  readonly question: string;
+  readonly options: readonly string[];
+  readonly answerIndex: number;
+  readonly answerLabel: string;
+  readonly explanation?: string;
+  readonly location: SourceLocation;
 }
 
 export interface ParsedSlide {
@@ -73,6 +125,7 @@ export interface ParsedSlide {
   readonly notes?: string;
   readonly columnRatios?: number[];
   readonly chrome?: Partial<SlideChrome>;
+  readonly quiz?: QuizSpec;
   readonly elements: SlideElement[];
   readonly columnElements?: SlideElement[][];
   readonly animations: AnimationStep[];
@@ -654,7 +707,16 @@ function convertPhrasing(
   return mergeAdjacentPlainSpans(spans);
 }
 
-type AttrFeature = "animation" | "dir" | "layout" | "transition" | "highlight" | "chrome";
+type AttrFeature =
+  | "animation"
+  | "dir"
+  | "layout"
+  | "transition"
+  | "highlight"
+  | "code-steps"
+  | "code-src"
+  | "morph"
+  | "chrome";
 type AttrContext =
   "heading" | "paragraph" | "image" | "list-item" | "code" | "math" | "table" | "slide";
 
@@ -667,12 +729,19 @@ const HEADING_SUPPORTED_ATTRS = new Set<AttrFeature>([
   "dir",
   "layout",
   "transition",
+  "morph",
   "chrome",
 ]);
-const PARAGRAPH_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
+const PARAGRAPH_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir", "morph"]);
 const LIST_ITEM_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
-const IMAGE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation"]);
-const CODE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "highlight"]);
+const IMAGE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "morph"]);
+const CODE_SUPPORTED_ATTRS = new Set<AttrFeature>([
+  "animation",
+  "highlight",
+  "code-steps",
+  "code-src",
+  "morph",
+]);
 const MATH_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation"]);
 const TABLE_SUPPORTED_ATTRS = new Set<AttrFeature>(["animation", "dir"]);
 const SLIDE_SUPPORTED_ATTRS = new Set<AttrFeature>(["dir", "layout", "transition", "chrome"]);
@@ -777,6 +846,24 @@ function warnUnsupportedAttrs(
     pushWarn(
       `Attribute 'transition' is not supported on ${context}.`,
       "Move 'transition=' to the slide heading or a standalone slide attribute line.",
+    );
+  }
+  if (
+    (attrs.entries["steps"] !== undefined || attrs.entries["callout"] !== undefined) &&
+    !supported.has("code-steps")
+  ) {
+    pushWarn(
+      `Attributes 'steps' and 'callout' are only supported on fenced code blocks (not ${context}).`,
+      "Move steps=/callout= to a fenced code block header.",
+    );
+  }
+  if (
+    (attrs.entries["src"] !== undefined || attrs.entries["lines"] !== undefined) &&
+    !supported.has("code-src")
+  ) {
+    pushWarn(
+      `Attributes 'src' and 'lines' are only supported on fenced code blocks (not ${context}).`,
+      "Move src=/lines= to a fenced code block header.",
     );
   }
   if (attrs.entries["highlight"] !== undefined && !supported.has("highlight")) {
@@ -894,16 +981,808 @@ function parseTableAlign(
   }
 }
 
+function scanCitationSpan(
+  text: string,
+  hasBibliography: boolean,
+  bibEntries: ReadonlyMap<string, BibEntry>,
+  citationStyle: "ieee" | "apa",
+  isPersian: boolean,
+  refsSlideNum: number,
+  citedOrder: string[],
+  citedNumbers: Map<string, number>,
+  location: SourceLocation,
+  diagnostics: Diagnostic[],
+  baseStyle: InlineStyle | undefined,
+): TextSpan[] | null {
+  if (!text.includes("[@")) return null;
+
+  const out: TextSpan[] = [];
+  let cursor = 0;
+  let changed = false;
+
+  while (cursor < text.length) {
+    const start = text.indexOf("[@", cursor);
+    if (start === -1) break;
+    const end = text.indexOf("]", start + 2);
+    if (end === -1) break;
+
+    const rawInside = text.slice(start + 1, end);
+    const parts = rawInside.split(";").map((p) => p.trim());
+    const validKeys: string[] = [];
+    let isCitationList = parts.length > 0;
+    for (const part of parts) {
+      if (!part.startsWith("@") || part.length < 2 || /\s/.test(part)) {
+        isCitationList = false;
+        break;
+      }
+      validKeys.push(part.slice(1));
+    }
+
+    if (!isCitationList) {
+      out.push({
+        text: text.slice(cursor, start + 2),
+        ...(baseStyle ? { style: baseStyle } : {}),
+      });
+      cursor = start + 2;
+      continue;
+    }
+
+    changed = true;
+    if (start > cursor) {
+      out.push({
+        text: text.slice(cursor, start),
+        ...(baseStyle ? { style: baseStyle } : {}),
+      });
+    }
+
+    const labels: string[] = [];
+    const ieeeNums: number[] = [];
+    let anyResolved = false;
+    for (const key of validKeys) {
+      if (!hasBibliography) {
+        diagnostics.push(
+          createDiagnostic(
+            "NEG-BIB-001",
+            "error",
+            `Citation '[@${key}]' used without a 'bibliography' file in frontmatter.`,
+            location,
+            "Add `bibliography: ./refs.bib` to the YAML frontmatter.",
+          ),
+        );
+        labels.push(`?${key}`);
+        continue;
+      }
+      const entry = bibEntries.get(key);
+      if (!entry) {
+        diagnostics.push(
+          createDiagnostic(
+            "NEG-BIB-001",
+            "error",
+            `Citation key '${key}' was not found in the bibliography file.`,
+            location,
+            `Add '@article{${key}, ...}' to your .bib file or fix the key name.`,
+          ),
+        );
+        labels.push(`?${key}`);
+        continue;
+      }
+      anyResolved = true;
+      let num = citedNumbers.get(key);
+      if (num === undefined) {
+        num = citedOrder.length + 1;
+        citedOrder.push(key);
+        citedNumbers.set(key, num);
+      }
+      if (citationStyle === "apa") {
+        labels.push(formatShortApaCitation(entry));
+      } else if (!ieeeNums.includes(num)) {
+        ieeeNums.push(num);
+      }
+    }
+
+    let rendered: string;
+    if (citationStyle === "apa") {
+      rendered = `(${labels.join(isPersian ? "؛ " : "; ")})`;
+    } else {
+      // Keep multi-citations sorted numerically and separated with Persian comma `، ` in Persian decks.
+      ieeeNums.sort((a, b) => a - b);
+      const combined = [...ieeeNums.map(String), ...labels];
+      rendered = `[${combined.join(isPersian ? "، " : ", ")}]`;
+    }
+    out.push({
+      text: rendered,
+      style: anyResolved ? { ...baseStyle, href: `#slide-${refsSlideNum}` } : { ...baseStyle },
+    });
+    cursor = end + 1;
+  }
+
+  if (!changed) return null;
+  if (cursor < text.length) {
+    out.push({
+      text: text.slice(cursor),
+      ...(baseStyle ? { style: baseStyle } : {}),
+    });
+  }
+  return out;
+}
+
+function resolveCitationsInSlides(
+  slides: ParsedSlide[],
+  hasBibliography: boolean,
+  bibEntries: ReadonlyMap<string, BibEntry>,
+  metadata: DeckMetadata,
+  entryFile: string,
+  diagnostics: Diagnostic[],
+): void {
+  const citationStyle = metadata.citationStyle ?? "ieee";
+  const refsSlideNum = slides.length + 1;
+  const citedOrder: string[] = [];
+  const citedNumbers = new Map<string, number>();
+  const visitedParagraphs = new WeakSet<Paragraph>();
+
+  const visitParagraph = (paragraph: Paragraph, loc: SourceLocation): void => {
+    if (visitedParagraphs.has(paragraph)) return;
+    visitedParagraphs.add(paragraph);
+    const nextSpans: TextSpan[] = [];
+    let replaced = false;
+    for (const span of paragraph.spans) {
+      if (span.style?.code || span.style?.math || span.style?.href) {
+        nextSpans.push(span);
+        continue;
+      }
+      const split = scanCitationSpan(
+        span.text,
+        hasBibliography,
+        bibEntries,
+        citationStyle,
+        metadata.lang === "fa" && metadata.dir === "rtl",
+        refsSlideNum,
+        citedOrder,
+        citedNumbers,
+        loc,
+        diagnostics,
+        span.style,
+      );
+      if (split) {
+        replaced = true;
+        nextSpans.push(...split);
+      } else {
+        nextSpans.push(span);
+      }
+    }
+    if (replaced) {
+      paragraph.spans = nextSpans;
+    }
+  };
+
+  const visitList = (list: ListElement): void => {
+    for (const item of list.items) {
+      visitParagraph(item.paragraph, item.location);
+      if (item.children) {
+        for (const child of item.children) visitList(child);
+      }
+    }
+  };
+
+  const visitElement = (el: SlideElement): void => {
+    switch (el.kind) {
+      case "heading":
+        visitParagraph(el.paragraph, el.location);
+        break;
+      case "text":
+        for (const p of el.paragraphs) visitParagraph(p, el.location);
+        break;
+      case "list":
+        visitList(el);
+        break;
+      case "table":
+        for (const cell of [...el.headers, ...el.rows.flat()]) {
+          for (const p of cell.paragraphs) visitParagraph(p, el.location);
+        }
+        break;
+      case "image":
+        if (el.caption) visitParagraph(el.caption, el.location);
+        break;
+      default:
+        break;
+    }
+  };
+
+  for (const slide of slides) {
+    for (const el of slide.elements) visitElement(el);
+    if (slide.columnElements) {
+      for (const col of slide.columnElements) {
+        for (const el of col) visitElement(el);
+      }
+    }
+  }
+
+  if (citedOrder.length === 0) return;
+
+  const refSlideId = `slide-${refsSlideNum}`;
+  const refHeadingText = metadata.lang === "fa" ? "مراجع" : "References";
+  const refLoc: SourceLocation = { line: 1, column: 1, file: entryFile };
+  const refItems: ListItem[] = citedOrder.map((key, idx) => {
+    const entry = bibEntries.get(key);
+    const formatted = entry ? formatBibEntry(entry, citationStyle, idx + 1) : key;
+    return {
+      id: `${refSlideId}-ref-${idx + 1}`,
+      paragraph: {
+        id: `${refSlideId}-ref-p-${idx + 1}`,
+        dir: metadata.dir,
+        spans: [{ text: formatted }],
+      },
+      location: refLoc,
+    };
+  });
+
+  slides.push({
+    id: refSlideId,
+    index: slides.length,
+    layout: "content",
+    dir: metadata.dir,
+    ...(metadata.transition ? { transition: metadata.transition } : {}),
+    elements: [
+      {
+        id: `${refSlideId}-heading`,
+        kind: "heading",
+        level: 2,
+        paragraph: {
+          id: `${refSlideId}-heading-p`,
+          dir: metadata.dir,
+          spans: [{ text: refHeadingText }],
+        },
+        location: refLoc,
+      },
+      {
+        id: `${refSlideId}-list`,
+        kind: "list",
+        ordered: false,
+        dir: "ltr",
+        items: refItems.map((it) => ({
+          ...it,
+          paragraph: {
+            ...it.paragraph,
+            dir: citationStyle === "ieee" ? "auto" : metadata.dir,
+          },
+        })),
+        location: refLoc,
+      },
+    ],
+    animations: [],
+    location: refLoc,
+  });
+}
+
+function parseChartBlock(
+  lines: readonly SourceLine[],
+  loc: SourceLocation,
+  entryFile: string,
+  slideDir: Direction,
+  elementId: string,
+  options: ParseDeckOptions,
+  diagnostics: Diagnostic[],
+): ChartElement | null {
+  let chartType: ChartType = "bar";
+  let title: string | undefined;
+  let dataPath = "";
+  let xCol = "";
+  let yColsRaw = "";
+
+  for (const srcLine of lines) {
+    const trimmed = srcLine.text.trim();
+    if (trimmed.length === 0 || trimmed.startsWith("#")) {
+      continue;
+    }
+    const colonIdx = trimmed.indexOf(":");
+    if (colonIdx === -1) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-CHART-001",
+          "error",
+          `Invalid chart directive line '${trimmed}'. Expected 'key: value'.`,
+          { line: srcLine.line, column: 1, file: srcLine.file },
+          "Use keys `type`, `title`, `data`, `x`, and `y`.",
+        ),
+      );
+      continue;
+    }
+    const key = trimmed.slice(0, colonIdx).trim().toLowerCase();
+    const value = trimmed.slice(colonIdx + 1).trim();
+    if (key === "type") {
+      const normalized = value.toLowerCase();
+      if (normalized === "bar" || normalized === "line" || normalized === "pie") {
+        chartType = normalized;
+      } else {
+        diagnostics.push(
+          createDiagnostic(
+            "NEG-CHART-001",
+            "error",
+            `Unsupported chart type '${value}'. Expected 'bar', 'line', or 'pie'.`,
+            { line: srcLine.line, column: 1, file: srcLine.file },
+            "Set `type: bar`, `type: line`, or `type: pie`.",
+          ),
+        );
+      }
+    } else if (key === "title") {
+      if (value.length > 0) {
+        title = value;
+      }
+    } else if (key === "data") {
+      dataPath = value;
+    } else if (key === "x") {
+      xCol = value;
+    } else if (key === "y") {
+      yColsRaw = value;
+    } else {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-CHART-002",
+          "warning",
+          `Unknown chart option '${key}' ignored.`,
+          { line: srcLine.line, column: 1, file: srcLine.file },
+          "Supported chart options are `type`, `title`, `data`, `x`, and `y`.",
+        ),
+      );
+    }
+  }
+
+  if (dataPath.length === 0) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-CHART-001",
+        "error",
+        "Chart block requires a `data:` CSV file path.",
+        loc,
+        "Add `data: ./benchmarks.csv` inside the `::: chart` block.",
+      ),
+    );
+    return null;
+  }
+
+  const relCheck = validateRelativePath(dataPath, entryFile);
+  if (!relCheck.ok) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-ASSET-001",
+        "error",
+        `Blocked unsafe chart data path '${dataPath}': ${relCheck.reason}.`,
+        loc,
+        "Use a relative CSV file path inside the deck root directory.",
+      ),
+    );
+    return null;
+  }
+
+  if (!options.includeResolver) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-CHART-001",
+        "error",
+        `Cannot load chart CSV '${dataPath}' without a sandboxed file resolver.`,
+        loc,
+        "Build via CLI, LSP, or VS Code preview inside a deck directory.",
+      ),
+    );
+    return null;
+  }
+
+  const canonical = options.includeResolver.resolveCanonical(dataPath, entryFile);
+  if (!canonical) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-ASSET-001",
+        "error",
+        `Chart data file '${dataPath}' escapes the deck root (symlink or unsafe path blocked).`,
+        loc,
+        "Move the CSV file inside the deck root directory.",
+      ),
+    );
+    return null;
+  }
+
+  const csvText = options.includeResolver.readText(canonical);
+  if (csvText === null) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-CHART-001",
+        "error",
+        `Chart CSV file not found: '${dataPath}'.`,
+        loc,
+        "Check the relative path to the CSV file inside the deck root.",
+      ),
+    );
+    return null;
+  }
+
+  const parsedCsv = parseCsv(csvText, loc, "NEG-CHART-001");
+  diagnostics.push(...parsedCsv.diagnostics);
+  if (!parsedCsv.data) {
+    return null;
+  }
+
+  const { headers, rows } = parsedCsv.data;
+  const xIndex = xCol.length > 0 ? headers.indexOf(xCol) : 0;
+  if (xIndex === -1) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-CHART-001",
+        "error",
+        `Chart x-axis column '${xCol}' not found in CSV headers (${headers.join(", ")}).`,
+        loc,
+        `Use one of the CSV header names: ${headers.join(", ")}.`,
+      ),
+    );
+    return null;
+  }
+
+  const requestedYCols =
+    yColsRaw.length > 0
+      ? yColsRaw
+          .split(",")
+          .map((c) => c.trim())
+          .filter((c) => c.length > 0)
+      : headers.filter((_, idx) => idx !== xIndex);
+
+  if (requestedYCols.length === 0) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-CHART-001",
+        "error",
+        "Chart requires at least one numeric `y` series column.",
+        loc,
+        "Specify `y: <column>` matching a numeric column in the CSV.",
+      ),
+    );
+    return null;
+  }
+
+  let effectiveYCols = requestedYCols;
+  if (chartType === "pie" && requestedYCols.length > 1) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-CHART-002",
+        "warning",
+        `Pie charts display a single series; using '${requestedYCols[0]}' and ignoring extra columns.`,
+        loc,
+        "Pass only one column to `y:` for pie charts, or switch `type:` to `bar` or `line`.",
+      ),
+    );
+    effectiveYCols = [requestedYCols[0]!];
+  }
+
+  const categories = rows.map((r) => (r[xIndex] ?? "").trim());
+  const series: ChartSeries[] = [];
+  for (const colName of effectiveYCols) {
+    const colIdx = headers.indexOf(colName);
+    if (colIdx === -1) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-CHART-001",
+          "error",
+          `Chart y-axis column '${colName}' not found in CSV headers (${headers.join(", ")}).`,
+          loc,
+          `Use one of the CSV header names: ${headers.join(", ")}.`,
+        ),
+      );
+      return null;
+    }
+    const values: number[] = [];
+    for (let rIdx = 0; rIdx < rows.length; rIdx += 1) {
+      const rawCell = rows[rIdx]?.[colIdx] ?? "";
+      const num = parseNumericCell(rawCell);
+      if (num === null) {
+        diagnostics.push(
+          createDiagnostic(
+            "NEG-CHART-001",
+            "error",
+            `Non-numeric value '${rawCell}' in chart column '${colName}' (CSV row ${rIdx + 2}).`,
+            loc,
+            "Ensure all values in `y:` columns are finite numbers.",
+          ),
+        );
+        return null;
+      }
+      if (chartType === "pie" && num < 0) {
+        diagnostics.push(
+          createDiagnostic(
+            "NEG-CHART-001",
+            "error",
+            `Pie chart value '${rawCell}' in column '${colName}' (CSV row ${rIdx + 2}) cannot be negative.`,
+            loc,
+            "Use non-negative values for pie charts, or switch `type:` to `bar` or `line`.",
+          ),
+        );
+        return null;
+      }
+      values.push(num);
+    }
+    series.push({ name: colName, values });
+  }
+
+  return {
+    id: elementId,
+    kind: "chart",
+    chartType,
+    ...(title !== undefined ? { title } : {}),
+    categories,
+    series,
+    dir: slideDir,
+    location: loc,
+  };
+}
+
+function parseQrBlock(
+  lines: readonly SourceLine[],
+  loc: SourceLocation,
+  slideDir: Direction,
+  elementId: string,
+  diagnostics: Diagnostic[],
+): QrElement | null {
+  let urlValue = "";
+  let textValue = "";
+  let label: string | undefined;
+  let ecc: QrErrorCorrection = "M";
+
+  for (const srcLine of lines) {
+    const trimmed = srcLine.text.trim();
+    if (trimmed.length === 0 || trimmed.startsWith("#")) {
+      continue;
+    }
+    const colonIdx = trimmed.indexOf(":");
+    if (colonIdx === -1) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-QR-001",
+          "error",
+          `Invalid QR directive line '${trimmed}'. Expected 'key: value'.`,
+          { line: srcLine.line, column: 1, file: srcLine.file },
+          "Use keys `url` (or `text`), optional `label`/`caption`, and optional `ecc` (`L`, `M`, `Q`, `H`).",
+        ),
+      );
+      continue;
+    }
+    const key = trimmed.slice(0, colonIdx).trim().toLowerCase();
+    const value = trimmed.slice(colonIdx + 1).trim();
+    if (key === "url") {
+      urlValue = value;
+    } else if (key === "text") {
+      textValue = value;
+    } else if (key === "label" || key === "caption") {
+      if (value.length > 0) label = value;
+    } else if (key === "ecc" || key === "level") {
+      const upper = value.toUpperCase();
+      if (upper === "L" || upper === "M" || upper === "Q" || upper === "H") {
+        ecc = upper;
+      } else {
+        diagnostics.push(
+          createDiagnostic(
+            "NEG-QR-001",
+            "error",
+            `Invalid QR error correction level '${value}'. Expected 'L', 'M', 'Q', or 'H'.`,
+            { line: srcLine.line, column: 1, file: srcLine.file },
+            "Set `ecc: M` (or `L`, `Q`, `H`).",
+          ),
+        );
+      }
+    } else {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-QR-002",
+          "warning",
+          `Unknown QR option '${key}' ignored.`,
+          { line: srcLine.line, column: 1, file: srcLine.file },
+          "Supported QR options are `url`, `text`, `label`/`caption`, and `ecc`/`level`.",
+        ),
+      );
+    }
+  }
+
+  let payload = "";
+  if (urlValue.length > 0 && textValue.length > 0) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-QR-002",
+        "warning",
+        "Both `url:` and `text:` were provided in `::: qr`; using `url:`.",
+        loc,
+        "Specify either `url:` or `text:` inside `::: qr`.",
+      ),
+    );
+  }
+  if (urlValue.length > 0) {
+    const safe = sanitizeHref(urlValue);
+    if (safe === null) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-QR-001",
+          "error",
+          `Blocked unsafe QR URL '${urlValue}'.`,
+          loc,
+          "Use an `https:`, `http:`, or `mailto:` URL, or switch to plain offline `text:`.",
+        ),
+      );
+      return null;
+    }
+    payload = safe;
+  } else if (textValue.length > 0) {
+    payload = textValue;
+  } else {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-QR-001",
+        "error",
+        "QR block requires a non-empty `url:` or `text:` value.",
+        loc,
+        "Add `url: https://example.com` or `text: ...` inside `::: qr`.",
+      ),
+    );
+    return null;
+  }
+
+  let code: ReturnType<typeof generateQr>;
+  try {
+    code = generateQr(payload, { minCorrectionLevel: qrCorrection[ecc] });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-QR-001",
+        "error",
+        `Failed to encode QR code: ${msg}`,
+        loc,
+        "Shorten the payload or lower `ecc:` (e.g., `ecc: L`).",
+      ),
+    );
+    return null;
+  }
+
+  const rows: string[] = [];
+  for (let y = 0; y < code.size; y += 1) {
+    let row = "";
+    for (let x = 0; x < code.size; x += 1) {
+      row += code.get(x, y) ? "1" : "0";
+    }
+    rows.push(row);
+  }
+
+  return {
+    id: elementId,
+    kind: "qr",
+    payload,
+    ...(label !== undefined ? { label } : {}),
+    size: code.size,
+    rows,
+    errorCorrection: ecc,
+    dir: slideDir,
+    location: loc,
+  };
+}
+
+function parseQuizBlock(
+  lines: readonly SourceLine[],
+  loc: SourceLocation,
+  diagnostics: Diagnostic[],
+): QuizSpec | undefined {
+  let question = "";
+  const options: string[] = [];
+  let rawAnswer = "";
+  let explanation = "";
+  const persianMap: Readonly<Record<string, string>> = {
+    "۰": "0",
+    "۱": "1",
+    "۲": "2",
+    "۳": "3",
+    "۴": "4",
+    "۵": "5",
+    "۶": "6",
+    "۷": "7",
+    "۸": "8",
+    "۹": "9",
+  };
+
+  for (const srcLine of lines) {
+    const trimmed = srcLine.text.trim();
+    if (trimmed.length === 0) continue;
+    if (/^(question|سؤال|سوال)\s*:/i.test(trimmed)) {
+      question = trimmed.replace(/^(question|سؤال|سوال)\s*:\s*/i, "").trim();
+    } else if (/^(answer|پاسخ|جواب)\s*:/i.test(trimmed)) {
+      rawAnswer = trimmed.replace(/^(answer|پاسخ|جواب)\s*:\s*/i, "").trim();
+    } else if (/^(explanation|توضیح)\s*:/i.test(trimmed)) {
+      explanation = trimmed.replace(/^(explanation|توضیح)\s*:\s*/i, "").trim();
+    } else if (/^[-*]\s+/.test(trimmed)) {
+      options.push(trimmed.replace(/^[-*]\s+/, "").trim());
+    }
+  }
+
+  if (question.length === 0) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-QUIZ-001",
+        "error",
+        "A '::: quiz' block must include a non-empty 'question:' line.",
+        loc,
+        "Add `question: ...` inside the `::: quiz` block.",
+      ),
+    );
+    return undefined;
+  }
+  if (options.length < 2) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-QUIZ-001",
+        "error",
+        `A '::: quiz' block must include at least 2 option bullets (found ${options.length}).`,
+        loc,
+        "Add at least two `- ...` option lines inside `::: quiz`.",
+      ),
+    );
+    return undefined;
+  }
+  if (rawAnswer.length === 0) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-QUIZ-001",
+        "error",
+        "A '::: quiz' block must specify an 'answer:' matching one of the options.",
+        loc,
+        "Add `answer: <option label or 1-based index>` inside `::: quiz`.",
+      ),
+    );
+    return undefined;
+  }
+
+  const asciiAns = rawAnswer.replace(/[۰-۹]/g, (ch) => persianMap[ch] ?? ch);
+  let answerIndex = -1;
+  if (/^[1-9]\d*$/.test(asciiAns)) {
+    const idx = Number.parseInt(asciiAns, 10) - 1;
+    if (idx >= 0 && idx < options.length) answerIndex = idx;
+  }
+  if (answerIndex < 0) {
+    const normAns = rawAnswer.toLowerCase();
+    answerIndex = options.findIndex((opt) => {
+      const lower = opt.toLowerCase();
+      if (lower === normAns) return true;
+      const prefixMatch = /^([^\s).:،]+)\s*[).:]/.exec(opt);
+      return prefixMatch?.[1]?.toLowerCase() === normAns;
+    });
+  }
+  if (answerIndex < 0) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-QUIZ-001",
+        "error",
+        `Quiz answer '${rawAnswer}' does not match any option.`,
+        loc,
+        `Use a 1-based index (1-${options.length}) or an option prefix such as the letter before ')'.`,
+      ),
+    );
+    return undefined;
+  }
+
+  return {
+    question,
+    options,
+    answerIndex,
+    answerLabel: options[answerIndex] ?? rawAnswer,
+    ...(explanation.length > 0 ? { explanation } : {}),
+    location: loc,
+  };
+}
+
 function inferLayout(
   elements: readonly SlideElement[],
   hasColumns: boolean,
   explicitLayout: SlideLayoutType | undefined,
   slideIndex: number,
-  directiveHint?: "comparison" | "timeline",
+  directiveHint?: "comparison" | "timeline" | "quiz",
   isPureBlockquote = false,
 ): SlideLayoutType {
   if (explicitLayout) {
     return explicitLayout;
+  }
+  if (directiveHint === "quiz") {
+    return "quiz";
   }
   if (directiveHint === "comparison") {
     return "comparison";
@@ -954,6 +1833,12 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
   const frontmatter = extractFrontmatter(sourceLines);
   diagnostics.push(...frontmatter.diagnostics);
 
+  const pluginRegistry =
+    options.plugins && options.plugins.length > 0 ? createPluginRegistry(options.plugins) : null;
+  if (pluginRegistry) {
+    diagnostics.push(...pluginRegistry.diagnostics);
+  }
+
   const expanded = expandIncludes(frontmatter.bodyLines, entryFile, {
     ...(options.includeResolver ? { resolver: options.includeResolver } : {}),
     ...(options.maxIncludeDepth !== undefined ? { maxDepth: options.maxIncludeDepth } : {}),
@@ -980,7 +1865,8 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
     let explicitLayout: SlideLayoutType | undefined;
     let columnRatios: number[] | undefined;
     let slideChrome: Partial<SlideChrome> | undefined;
-    let directiveHint: "comparison" | "timeline" | undefined;
+    let directiveHint: "comparison" | "timeline" | "quiz" | undefined;
+    let quizSpec: QuizSpec | undefined;
     let blockquoteCount = 0;
     let nonHeadingNonBlockquoteCount = 0;
 
@@ -1101,6 +1987,7 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
               },
               location: loc,
               ...(attrs?.animation ? { animation: attrs.animation } : {}),
+              ...(attrs?.morphId ? { morphId: attrs.morphId } : {}),
             };
             recordAnimation(id, attrs?.animation);
             result.push(el);
@@ -1171,6 +2058,7 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
                   alt: img.alt ?? "",
                   location: loc,
                   ...(attrs.animation ? { animation: attrs.animation } : {}),
+                  ...(attrs.morphId ? { morphId: attrs.morphId } : {}),
                 };
                 recordAnimation(id, attrs.animation);
                 result.push(imgEl);
@@ -1234,6 +2122,7 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
               paragraphs: [paragraph],
               location: loc,
               ...(attrs?.animation ? { animation: attrs.animation } : {}),
+              ...(attrs?.morphId ? { morphId: attrs.morphId } : {}),
             };
             recordAnimation(id, attrs?.animation);
             result.push(el);
@@ -1246,6 +2135,34 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
           case "code": {
             const cNode = node as Code;
             const loc = mapMdastLocation(chunk, cNode.position, entryFile);
+            const rawLang = (cNode.lang ?? "").trim().toLowerCase();
+            if (rawLang === "mermaid") {
+              const attrs = parseMetaAttrs(
+                cNode.meta,
+                CODE_SUPPORTED_ATTRS,
+                "code",
+                loc,
+                diagnostics,
+              );
+              const bodyLoc: SourceLocation = {
+                ...(loc.file ? { file: loc.file } : {}),
+                line: loc.line + 1,
+                column: 1,
+              };
+              const diagEl = parseMermaidBlock(
+                normalizeNewlines(cNode.value),
+                bodyLoc,
+                makeId("diagram"),
+                slideDir,
+                diagnostics,
+                attrs?.animation,
+              );
+              if (diagEl) {
+                recordAnimation(diagEl.id, attrs?.animation);
+                result.push(diagEl);
+              }
+              break;
+            }
             const attrs = parseMetaAttrs(
               cNode.meta,
               CODE_SUPPORTED_ATTRS,
@@ -1253,21 +2170,203 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
               loc,
               diagnostics,
             );
-            const normalizedCode = normalizeNewlines(cNode.value);
+            let normalizedCode = normalizeNewlines(cNode.value);
+            if (attrs?.src !== undefined) {
+              const rel = validateRelativePath(attrs.src, entryFile);
+              if (!rel.ok) {
+                diagnostics.push(
+                  createDiagnostic(
+                    "NEG-ASSET-001",
+                    "error",
+                    `Unsafe code source path '${attrs.src}': ${rel.reason}`,
+                    loc,
+                    "Use a relative path inside the deck root (no '..', drive letters, or absolute paths).",
+                  ),
+                );
+                normalizedCode = "";
+              } else if (!options.includeResolver) {
+                diagnostics.push(
+                  createDiagnostic(
+                    "NEG-CODE-001",
+                    "error",
+                    `Cannot read code source '${attrs.src}' without a sandboxed file resolver.`,
+                    loc,
+                    "Build via CLI, LSP, or VS Code preview inside a deck directory.",
+                  ),
+                );
+                normalizedCode = "";
+              } else {
+                const canonical = options.includeResolver.resolveCanonical(attrs.src, entryFile);
+                if (!canonical) {
+                  diagnostics.push(
+                    createDiagnostic(
+                      "NEG-ASSET-001",
+                      "error",
+                      `Code source '${attrs.src}' escapes the deck root (symlink or unsafe path blocked).`,
+                      loc,
+                      "Move the source file inside the deck root directory.",
+                    ),
+                  );
+                  normalizedCode = "";
+                } else {
+                  const loaded = options.includeResolver.readText(canonical);
+                  if (loaded === null) {
+                    diagnostics.push(
+                      createDiagnostic(
+                        "NEG-CODE-001",
+                        "error",
+                        `Code source file not found: '${attrs.src}'.`,
+                        loc,
+                        "Check the relative file path inside the deck root.",
+                      ),
+                    );
+                    normalizedCode = "";
+                  } else {
+                    if (normalizedCode.trim().length > 0) {
+                      diagnostics.push(
+                        createDiagnostic(
+                          "NEG-CODE-002",
+                          "warning",
+                          `Inline body of code block is ignored because src='${attrs.src}' is set.`,
+                          loc,
+                          "Leave the fenced code block empty when loading from src=.",
+                        ),
+                      );
+                    }
+                    const fileLines = normalizeNewlines(loaded).split("\n");
+                    if (attrs.lines) {
+                      if (attrs.lines.end > fileLines.length) {
+                        diagnostics.push(
+                          createDiagnostic(
+                            "NEG-CODE-001",
+                            "error",
+                            `Requested line range ${attrs.lines.start}-${attrs.lines.end} exceeds '${attrs.src}' length (${fileLines.length} lines).`,
+                            loc,
+                            `Keep lines= within 1-${fileLines.length}.`,
+                          ),
+                        );
+                        normalizedCode = "";
+                      } else {
+                        normalizedCode = fileLines
+                          .slice(attrs.lines.start - 1, attrs.lines.end)
+                          .join("\n");
+                      }
+                    } else {
+                      normalizedCode = fileLines.join("\n");
+                    }
+                  }
+                }
+              }
+            } else if (attrs?.lines !== undefined) {
+              diagnostics.push(
+                createDiagnostic(
+                  "NEG-CODE-001",
+                  "warning",
+                  "Attribute 'lines=' has no effect without 'src=' on a fenced code block.",
+                  loc,
+                  "Add src=./path/to/file or remove lines=.",
+                ),
+              );
+            }
             const language = cNode.lang ?? "";
             const id = makeId("code");
+            const codeLines = buildCodeLines(normalizedCode, language);
+            const maxLine = codeLines.length;
+            let validSteps: number[][] | undefined;
+            if (attrs?.steps) {
+              const filtered: number[][] = [];
+              for (const step of attrs.steps) {
+                const bad = step.find((n) => n > maxLine);
+                if (bad !== undefined) {
+                  diagnostics.push(
+                    createDiagnostic(
+                      "NEG-CODE-001",
+                      "error",
+                      `Code step line ${bad} exceeds code block length (${maxLine} lines).`,
+                      loc,
+                      `Keep all lines in steps= within 1-${maxLine}.`,
+                    ),
+                  );
+                } else {
+                  filtered.push(step);
+                }
+              }
+              if (filtered.length > 0) validSteps = filtered;
+            }
+            const codeCallouts = attrs?.callouts
+              ? attrs.callouts.flatMap((c, cIdx) => {
+                  if (c.line > maxLine) {
+                    diagnostics.push(
+                      createDiagnostic(
+                        "NEG-CODE-001",
+                        "error",
+                        `Code callout line ${c.line} exceeds code block length (${maxLine} lines).`,
+                        loc,
+                        `Keep all callout line numbers within 1-${maxLine}.`,
+                      ),
+                    );
+                    return [];
+                  }
+                  const stepIdx = validSteps?.findIndex((s) => s.includes(c.line));
+                  return [
+                    {
+                      id: makeId(`${id}-callout-${cIdx + 1}`),
+                      line: c.line,
+                      text: c.text,
+                      ...(stepIdx !== undefined && stepIdx >= 0 ? { stepIndex: stepIdx } : {}),
+                    },
+                  ];
+                })
+              : undefined;
             const codeEl: CodeElement = {
               id,
               kind: "code",
               language,
               code: normalizedCode,
-              lines: buildCodeLines(normalizedCode, language),
+              lines: codeLines,
               dir: "ltr",
               location: loc,
               ...(attrs?.highlightLines ? { highlightLines: attrs.highlightLines } : {}),
+              ...(validSteps ? { steps: validSteps } : {}),
+              ...(codeCallouts && codeCallouts.length > 0 ? { callouts: codeCallouts } : {}),
               ...(attrs?.animation ? { animation: attrs.animation } : {}),
+              ...(attrs?.morphId ? { morphId: attrs.morphId } : {}),
             };
             recordAnimation(id, attrs?.animation);
+            if (validSteps) {
+              for (let sIdx = 0; sIdx < validSteps.length; sIdx += 1) {
+                recordAnimation(`${id}:step:${sIdx}`, {
+                  effect: "fade",
+                  trigger: "click",
+                  delayMs: 0,
+                  durationMs: 250,
+                });
+                if (codeCallouts) {
+                  for (const c of codeCallouts) {
+                    if (c.stepIndex === sIdx) {
+                      recordAnimation(c.id, {
+                        effect: "fade",
+                        trigger: "with",
+                        delayMs: 0,
+                        durationMs: 250,
+                      });
+                    }
+                  }
+                }
+              }
+            }
+            if (codeCallouts) {
+              for (const c of codeCallouts) {
+                if (c.stepIndex === undefined) {
+                  recordAnimation(c.id, {
+                    effect: "fade",
+                    trigger: "click",
+                    delayMs: 0,
+                    durationMs: 250,
+                  });
+                }
+              }
+            }
             result.push(codeEl);
             break;
           }
@@ -1425,7 +2524,10 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
       return result;
     };
 
-    const { segments, diagnostics: blockDiags } = parseDirectiveBlocks(rawSlide.lines);
+    const { segments, diagnostics: blockDiags } = parseDirectiveBlocks(
+      rawSlide.lines,
+      pluginRegistry?.directiveNames,
+    );
     diagnostics.push(...blockDiags);
 
     for (const seg of segments) {
@@ -1436,6 +2538,17 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
             .join("\n")
             .trim(),
         );
+      } else if (seg.kind === "only") {
+        const activeMode: OutputMode = options.mode ?? "slide";
+        if (seg.mode === activeMode) {
+          const tree = parseMarkdownChunk(seg.lines);
+          for (const child of tree.children) {
+            if (child.type !== "heading" && child.type !== "blockquote") {
+              nonHeadingNonBlockquoteCount += 1;
+            }
+          }
+          elements.push(...convertNodes(tree.children, seg.lines));
+        }
       } else if (seg.kind === "markdown" || seg.kind === "timeline") {
         if (seg.kind === "timeline") {
           directiveHint = "timeline";
@@ -1447,6 +2560,111 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
           }
         }
         elements.push(...convertNodes(tree.children, seg.lines));
+      } else if (seg.kind === "chart") {
+        nonHeadingNonBlockquoteCount += 1;
+        const chartEl = parseChartBlock(
+          seg.lines,
+          seg.location,
+          entryFile,
+          slideDir,
+          makeId("chart"),
+          options,
+          diagnostics,
+        );
+        if (chartEl) {
+          elements.push(chartEl);
+        }
+      } else if (seg.kind === "memory") {
+        nonHeadingNonBlockquoteCount += 1;
+        const rawSource = seg.lines.map((l) => l.text).join("\n");
+        const memEl = parseMemoryBlock(
+          rawSource,
+          seg.location,
+          slideDir,
+          makeId("memory"),
+          diagnostics,
+        );
+        if (memEl) {
+          elements.push(memEl);
+        }
+      } else if (seg.kind === "algorithm") {
+        nonHeadingNonBlockquoteCount += 1;
+        const rawSource = seg.lines.map((l) => l.text).join("\n");
+        const algoEl = parseAlgorithmBlock(
+          seg.arg,
+          rawSource,
+          seg.location,
+          slideDir,
+          makeId("algo"),
+          diagnostics,
+        );
+        if (algoEl) {
+          elements.push(algoEl);
+          const stepCount =
+            algoEl.algorithmType === "mergesort"
+              ? (algoEl.mergeSortSteps?.length ?? 0)
+              : (algoEl.bfsSteps?.length ?? 0);
+          for (let sIdx = 1; sIdx < stepCount; sIdx += 1) {
+            recordAnimation(`${algoEl.id}:step:${sIdx}`, {
+              effect: "appear",
+              trigger: "click",
+              delayMs: 0,
+              durationMs: 0,
+            });
+          }
+        }
+      } else if (seg.kind === "qr") {
+        nonHeadingNonBlockquoteCount += 1;
+        const qrEl = parseQrBlock(seg.lines, seg.location, slideDir, makeId("qr"), diagnostics);
+        if (qrEl) {
+          elements.push(qrEl);
+        }
+      } else if (seg.kind === "diagram") {
+        nonHeadingNonBlockquoteCount += 1;
+        const firstBodyLine = seg.lines[0];
+        const bodyLoc: SourceLocation = firstBodyLine
+          ? { line: firstBodyLine.line, column: 1, file: firstBodyLine.file }
+          : {
+              ...(seg.location.file ? { file: seg.location.file } : {}),
+              line: seg.location.line + 1,
+              column: 1,
+            };
+        const rawSource = seg.lines.map((l) => l.text).join("\n");
+        const diagEl = parseMermaidBlock(
+          rawSource,
+          bodyLoc,
+          makeId("diagram"),
+          slideDir,
+          diagnostics,
+        );
+        if (diagEl) {
+          elements.push(diagEl);
+        }
+      } else if (seg.kind === "quiz") {
+        directiveHint = "quiz";
+        quizSpec = parseQuizBlock(seg.lines, seg.location, diagnostics);
+        if (quizSpec) {
+          recordAnimation(`${slideId}-quiz-reveal-hl`, {
+            effect: "fade",
+            trigger: "click",
+            delayMs: 0,
+            durationMs: 280,
+          });
+          recordAnimation(`${slideId}-quiz-reveal-badge`, {
+            effect: "fade",
+            trigger: "with",
+            delayMs: 0,
+            durationMs: 280,
+          });
+          if (quizSpec.explanation) {
+            recordAnimation(`${slideId}-quiz-reveal-exp`, {
+              effect: "fade",
+              trigger: "with",
+              delayMs: 0,
+              durationMs: 280,
+            });
+          }
+        }
       } else if (seg.kind === "columns" || seg.kind === "comparison") {
         if (seg.kind === "comparison") {
           directiveHint = "comparison";
@@ -1457,6 +2675,25 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
           const colEls = convertNodes(tree.children, colLines);
           columnElements.push(colEls);
           elements.push(...colEls);
+        }
+      } else if (seg.kind === "custom" && pluginRegistry) {
+        const { arg, attrs } = parsePluginDirectiveArg(seg.arg);
+        const body = seg.lines.map((l) => l.text).join("\n");
+        const execResult = executePluginDirective(pluginRegistry, seg.name, {
+          directive: seg.name,
+          arg,
+          args: arg,
+          body,
+          attrs,
+          location: seg.location,
+          direction: slideDir,
+          makeId,
+          ...(options.readDeckFile ? { readDeckFile: options.readDeckFile } : {}),
+        });
+        diagnostics.push(...execResult.diagnostics);
+        if (execResult.elements.length > 0) {
+          nonHeadingNonBlockquoteCount += execResult.elements.length;
+          elements.push(...execResult.elements);
         }
       }
     }
@@ -1514,14 +2751,86 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
       ...(notes.length > 0 ? { notes } : {}),
       ...(columnRatios ? { columnRatios } : {}),
       ...(slideChrome ? { chrome: slideChrome } : {}),
+      ...(quizSpec ? { quiz: quizSpec } : {}),
       ...(columnElements.length > 0 ? { columnElements } : {}),
     };
     return parsedSlide;
   });
 
+  const bibEntries = new Map<string, BibEntry>();
+  const bibSpec = frontmatter.metadata.bibliography?.trim();
+  const hasBibliography = Boolean(bibSpec && bibSpec.length > 0);
+  if (bibSpec && bibSpec.length > 0) {
+    const bibLoc: SourceLocation = { line: 1, column: 1, file: entryFile };
+    const relCheck = validateRelativePath(bibSpec, entryFile);
+    if (!relCheck.ok) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-ASSET-001",
+          "error",
+          `Blocked unsafe bibliography path '${bibSpec}': ${relCheck.reason}.`,
+          bibLoc,
+          "Use a relative .bib file path inside the deck root directory.",
+        ),
+      );
+    } else if (!options.includeResolver) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-BIB-001",
+          "error",
+          `Cannot load bibliography '${bibSpec}' without a sandboxed file resolver.`,
+          bibLoc,
+          "Build via CLI, LSP, or VS Code preview inside a deck directory.",
+        ),
+      );
+    } else {
+      const canonical = options.includeResolver.resolveCanonical(bibSpec, entryFile);
+      if (!canonical) {
+        diagnostics.push(
+          createDiagnostic(
+            "NEG-ASSET-001",
+            "error",
+            `Bibliography file '${bibSpec}' escapes the deck root (symlink or unsafe path blocked).`,
+            bibLoc,
+            "Move the .bib file inside the deck root directory.",
+          ),
+        );
+      } else {
+        const bibText = options.includeResolver.readText(canonical);
+        if (bibText === null) {
+          diagnostics.push(
+            createDiagnostic(
+              "NEG-BIB-001",
+              "error",
+              `Bibliography file not found: '${bibSpec}'.`,
+              bibLoc,
+              "Check the relative path to the .bib file inside the deck root.",
+            ),
+          );
+        } else {
+          const parsedBib = parseBibtex(bibText, bibLoc, "NEG-BIB-001");
+          diagnostics.push(...parsedBib.diagnostics);
+          for (const [k, v] of parsedBib.entries.entries()) {
+            bibEntries.set(k, v);
+          }
+        }
+      }
+    }
+  }
+
   return {
     metadata: frontmatter.metadata,
-    slides,
+    slides: (() => {
+      resolveCitationsInSlides(
+        slides,
+        hasBibliography,
+        bibEntries,
+        frontmatter.metadata,
+        entryFile,
+        diagnostics,
+      );
+      return slides;
+    })(),
     diagnostics: sortDiagnostics(diagnostics),
   };
 }

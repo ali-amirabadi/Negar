@@ -33,7 +33,15 @@ export const BidiRunSchema = z.strictObject({
 });
 export type BidiRun = z.infer<typeof BidiRunSchema>;
 
-export const SlideTransitionTypeSchema = z.enum(["none", "fade", "push", "wipe", "split", "cut"]);
+export const SlideTransitionTypeSchema = z.enum([
+  "none",
+  "fade",
+  "push",
+  "wipe",
+  "split",
+  "cut",
+  "morph",
+]);
 export type SlideTransitionType = z.infer<typeof SlideTransitionTypeSchema>;
 
 export const CardinalDirectionSchema = z.enum(["left", "right", "up", "down"]);
@@ -131,6 +139,7 @@ export const HeadingElementSchema = z.strictObject({
   color: z.exactOptional(HexColorSchema),
   anchor: z.exactOptional(TextAnchorSchema),
   animation: z.exactOptional(ElementAnimationSpecSchema),
+  morphId: z.exactOptional(z.string().min(1)),
   location: SourceLocationSchema,
 });
 export type HeadingElement = z.infer<typeof HeadingElementSchema>;
@@ -145,6 +154,7 @@ export const TextElementSchema = z.strictObject({
   italic: z.exactOptional(z.boolean()),
   anchor: z.exactOptional(TextAnchorSchema),
   animation: z.exactOptional(ElementAnimationSpecSchema),
+  morphId: z.exactOptional(z.string().min(1)),
   location: SourceLocationSchema,
 });
 export type TextElement = z.infer<typeof TextElementSchema>;
@@ -217,6 +227,14 @@ export const CodeLineSchema = z.strictObject({
 });
 export type CodeLine = z.infer<typeof CodeLineSchema>;
 
+export const CodeCalloutSchema = z.strictObject({
+  id: z.string().min(1),
+  line: z.number().int().min(1),
+  text: z.string().min(1),
+  stepIndex: z.exactOptional(z.number().int().nonnegative()),
+});
+export type CodeCallout = z.infer<typeof CodeCalloutSchema>;
+
 export const CodeElementSchema = z.strictObject({
   id: z.string().min(1),
   kind: z.literal("code"),
@@ -226,7 +244,10 @@ export const CodeElementSchema = z.strictObject({
   dir: z.literal("ltr"),
   fontSizePt: z.exactOptional(z.number().finite().positive()),
   highlightLines: z.exactOptional(z.array(z.number().int().min(1))),
+  steps: z.exactOptional(z.array(z.array(z.number().int().min(1)).min(1))),
+  callouts: z.exactOptional(z.array(CodeCalloutSchema)),
   animation: z.exactOptional(ElementAnimationSpecSchema),
+  morphId: z.exactOptional(z.string().min(1)),
   location: SourceLocationSchema,
 });
 export type CodeElement = z.infer<typeof CodeElementSchema>;
@@ -242,6 +263,7 @@ export const ImageElementSchema = z.strictObject({
   fit: z.exactOptional(z.enum(["contain", "cover"])),
   caption: z.exactOptional(ParagraphSchema),
   animation: z.exactOptional(ElementAnimationSpecSchema),
+  morphId: z.exactOptional(z.string().min(1)),
   location: SourceLocationSchema,
 });
 export type ImageElement = z.infer<typeof ImageElementSchema>;
@@ -273,6 +295,7 @@ export const ShapeElementSchema = z.strictObject({
   stroke: z.exactOptional(HexColorSchema),
   strokeWidthPt: z.exactOptional(z.number().finite().nonnegative()),
   animation: z.exactOptional(ElementAnimationSpecSchema),
+  morphId: z.exactOptional(z.string().min(1)),
   location: SourceLocationSchema,
 });
 export type ShapeElement = z.infer<typeof ShapeElementSchema>;
@@ -286,6 +309,222 @@ export const MathElementSchema = z.strictObject({
 });
 export type MathElement = z.infer<typeof MathElementSchema>;
 
+export const ChartTypeSchema = z.enum(["bar", "line", "pie"]);
+export type ChartType = z.infer<typeof ChartTypeSchema>;
+
+export const ChartSeriesSchema = z.strictObject({
+  name: z.string().min(1),
+  values: z.array(z.number().finite()).min(1),
+  color: z.exactOptional(HexColorSchema),
+});
+export type ChartSeries = z.infer<typeof ChartSeriesSchema>;
+
+export const ChartElementSchema = z.strictObject({
+  id: z.string().min(1),
+  kind: z.literal("chart"),
+  chartType: ChartTypeSchema,
+  title: z.exactOptional(z.string()),
+  categories: z.array(z.string()).min(1),
+  series: z.array(ChartSeriesSchema).min(1),
+  dir: DirectionSchema,
+  animation: z.exactOptional(ElementAnimationSpecSchema),
+  location: SourceLocationSchema,
+});
+export type ChartElement = z.infer<typeof ChartElementSchema>;
+
+export const MemoryStackEntrySchema = z.strictObject({
+  name: z.string().min(1),
+  value: z.string(),
+  ptrTarget: z.exactOptional(z.string().min(1)),
+});
+export type MemoryStackEntry = z.infer<typeof MemoryStackEntrySchema>;
+
+export const MemoryHeapObjectSchema = z.strictObject({
+  id: z.string().min(1),
+  label: z.exactOptional(z.string()),
+  cells: z.array(z.string()).min(1),
+  highlight: z.exactOptional(z.array(z.number().int().nonnegative())),
+});
+export type MemoryHeapObject = z.infer<typeof MemoryHeapObjectSchema>;
+
+export const MemoryElementSchema = z.strictObject({
+  id: z.string().min(1),
+  kind: z.literal("memory"),
+  title: z.exactOptional(z.string()),
+  stack: z.array(MemoryStackEntrySchema),
+  heap: z.array(MemoryHeapObjectSchema),
+  dir: DirectionSchema,
+  animation: z.exactOptional(ElementAnimationSpecSchema),
+  location: SourceLocationSchema,
+});
+export type MemoryElement = z.infer<typeof MemoryElementSchema>;
+
+export const MergeSortStepSchema = z.strictObject({
+  label: z.string(),
+  array: z.array(z.number().finite()).min(2),
+  active: z.array(z.number().int().nonnegative()),
+  merged: z.array(z.number().int().nonnegative()),
+  rangeStart: z.number().int().nonnegative(),
+  rangeEnd: z.number().int().nonnegative(),
+});
+export type MergeSortStep = z.infer<typeof MergeSortStepSchema>;
+
+export const AlgoGraphNodeSchema = z.strictObject({
+  id: z.string().min(1),
+  x: z.number().finite(),
+  y: z.number().finite(),
+});
+export type AlgoGraphNode = z.infer<typeof AlgoGraphNodeSchema>;
+
+export const AlgoGraphEdgeSchema = z.strictObject({
+  from: z.string().min(1),
+  to: z.string().min(1),
+});
+export type AlgoGraphEdge = z.infer<typeof AlgoGraphEdgeSchema>;
+
+export const BfsStepSchema = z.strictObject({
+  label: z.string(),
+  current: z.exactOptional(z.string()),
+  visited: z.array(z.string()),
+  queue: z.array(z.string()),
+});
+export type BfsStep = z.infer<typeof BfsStepSchema>;
+
+export const AlgorithmElementSchema = z.strictObject({
+  id: z.string().min(1),
+  kind: z.literal("algorithm"),
+  algorithmType: z.enum(["mergesort", "bfs"]),
+  title: z.exactOptional(z.string()),
+  mergeSortSteps: z.exactOptional(z.array(MergeSortStepSchema).min(1)),
+  bfsNodes: z.exactOptional(z.array(AlgoGraphNodeSchema).min(2)),
+  bfsEdges: z.exactOptional(z.array(AlgoGraphEdgeSchema)),
+  bfsSteps: z.exactOptional(z.array(BfsStepSchema).min(1)),
+  dir: DirectionSchema,
+  animation: z.exactOptional(ElementAnimationSpecSchema),
+  location: SourceLocationSchema,
+});
+export type AlgorithmElement = z.infer<typeof AlgorithmElementSchema>;
+
+export const QrErrorCorrectionSchema = z.enum(["L", "M", "Q", "H"]);
+export type QrErrorCorrection = z.infer<typeof QrErrorCorrectionSchema>;
+
+export const QrElementSchema = z.strictObject({
+  id: z.string().min(1),
+  kind: z.literal("qr"),
+  payload: z.string().min(1),
+  label: z.exactOptional(z.string()),
+  size: z.number().int().min(21).max(177),
+  /** Row-major module bitstrings ('1' = dark, '0' = light), excluding quiet zone. */
+  rows: z.array(z.string().regex(/^[01]+$/)).min(21),
+  errorCorrection: QrErrorCorrectionSchema,
+  dir: DirectionSchema,
+  animation: z.exactOptional(ElementAnimationSpecSchema),
+  location: SourceLocationSchema,
+});
+export type QrElement = z.infer<typeof QrElementSchema>;
+
+export const DiagramSideSchema = z.enum(["top", "bottom", "left", "right"]);
+export type DiagramSide = z.infer<typeof DiagramSideSchema>;
+
+export const DiagramNodeShapeSchema = z.enum(["rect", "roundRect", "diamond", "ellipse"]);
+export type DiagramNodeShape = z.infer<typeof DiagramNodeShapeSchema>;
+
+export const DiagramGroupSchema = z.strictObject({
+  id: z.string().min(1),
+  label: z.string(),
+  x: z.number().finite(),
+  y: z.number().finite(),
+  w: z.number().finite().nonnegative(),
+  h: z.number().finite().nonnegative(),
+});
+export type DiagramGroup = z.infer<typeof DiagramGroupSchema>;
+
+export const DiagramNodeSchema = z.strictObject({
+  id: z.string().min(1),
+  label: z.string(),
+  shape: DiagramNodeShapeSchema,
+  x: z.number().finite(),
+  y: z.number().finite(),
+  w: z.number().finite().nonnegative(),
+  h: z.number().finite().nonnegative(),
+});
+export type DiagramNode = z.infer<typeof DiagramNodeSchema>;
+
+export const DiagramEdgeSchema = z.strictObject({
+  id: z.string().min(1),
+  source: z.string().min(1),
+  target: z.string().min(1),
+  sourceSide: DiagramSideSchema,
+  targetSide: DiagramSideSchema,
+  label: z.exactOptional(z.string()),
+  labelX: z.exactOptional(z.number().finite()),
+  labelY: z.exactOptional(z.number().finite()),
+  stroke: z.enum(["normal", "thick", "dotted"]),
+  arrowStart: z.boolean(),
+  arrowEnd: z.boolean(),
+});
+export type DiagramEdge = z.infer<typeof DiagramEdgeSchema>;
+
+export const DiagramParticipantSchema = z.strictObject({
+  id: z.string().min(1),
+  label: z.string(),
+  x: z.number().finite(),
+  w: z.number().finite().positive(),
+  topY: z.number().finite(),
+  bottomY: z.exactOptional(z.number().finite()),
+  h: z.number().finite().positive(),
+  lifelineX: z.number().finite(),
+  lifelineY1: z.number().finite(),
+  lifelineY2: z.number().finite(),
+});
+export type DiagramParticipant = z.infer<typeof DiagramParticipantSchema>;
+
+export const DiagramMessageSchema = z.strictObject({
+  id: z.string().min(1),
+  from: z.string().min(1),
+  to: z.string().min(1),
+  label: z.exactOptional(z.string()),
+  startX: z.number().finite(),
+  stopX: z.number().finite(),
+  y: z.number().finite(),
+  dotted: z.boolean(),
+  bidirectional: z.boolean(),
+  selfRight: z.exactOptional(z.number().finite()),
+  selfBottom: z.exactOptional(z.number().finite()),
+});
+export type DiagramMessage = z.infer<typeof DiagramMessageSchema>;
+
+export const DiagramNoteSchema = z.strictObject({
+  id: z.string().min(1),
+  lines: z.array(z.string()),
+  x: z.number().finite(),
+  y: z.number().finite(),
+  w: z.number().finite().positive(),
+  h: z.number().finite().positive(),
+});
+export type DiagramNote = z.infer<typeof DiagramNoteSchema>;
+
+export const DiagramElementSchema = z.strictObject({
+  id: z.string().min(1),
+  kind: z.literal("diagram"),
+  diagramType: z.enum(["flowchart", "sequence"]),
+  width: z.number().finite().positive(),
+  height: z.number().finite().positive(),
+  offsetX: z.number().finite(),
+  offsetY: z.number().finite(),
+  flowchartDirection: z.exactOptional(z.enum(["TD", "TB", "BT", "LR", "RL"])),
+  groups: z.exactOptional(z.array(DiagramGroupSchema)),
+  nodes: z.exactOptional(z.array(DiagramNodeSchema)),
+  edges: z.exactOptional(z.array(DiagramEdgeSchema)),
+  participants: z.exactOptional(z.array(DiagramParticipantSchema)),
+  messages: z.exactOptional(z.array(DiagramMessageSchema)),
+  notes: z.exactOptional(z.array(DiagramNoteSchema)),
+  dir: DirectionSchema,
+  animation: z.exactOptional(ElementAnimationSpecSchema),
+  location: SourceLocationSchema,
+});
+export type DiagramElement = z.infer<typeof DiagramElementSchema>;
+
 export const SlideElementSchema = z.discriminatedUnion("kind", [
   HeadingElementSchema,
   TextElementSchema,
@@ -294,6 +533,11 @@ export const SlideElementSchema = z.discriminatedUnion("kind", [
   MathElementSchema,
   ImageElementSchema,
   TableElementSchema,
+  ChartElementSchema,
+  MemoryElementSchema,
+  AlgorithmElementSchema,
+  QrElementSchema,
+  DiagramElementSchema,
   ShapeElementSchema,
 ]);
 export type SlideElement =
@@ -304,6 +548,11 @@ export type SlideElement =
   | MathElement
   | ImageElement
   | TableElement
+  | ChartElement
+  | MemoryElement
+  | AlgorithmElement
+  | QrElement
+  | DiagramElement
   | ShapeElement;
 
 export const SlideLayoutTypeSchema = z.enum([
@@ -318,6 +567,7 @@ export const SlideLayoutTypeSchema = z.enum([
   "quote",
   "timeline",
   "toc",
+  "quiz",
   "blank",
 ]);
 export type SlideLayoutType = z.infer<typeof SlideLayoutTypeSchema>;
@@ -428,6 +678,9 @@ export const ResolvedAssetSchema = z.strictObject({
 });
 export type ResolvedAsset = z.infer<typeof ResolvedAssetSchema>;
 
+export const CitationStyleSchema = z.enum(["ieee", "apa"]);
+export type CitationStyle = z.infer<typeof CitationStyleSchema>;
+
 export const DeckMetadataSchema = z.strictObject({
   title: z.exactOptional(z.string()),
   subtitle: z.exactOptional(z.string()),
@@ -437,6 +690,8 @@ export const DeckMetadataSchema = z.strictObject({
   footer: z.exactOptional(z.string()),
   logo: z.exactOptional(z.string()),
   progressBar: z.exactOptional(z.boolean()),
+  bibliography: z.exactOptional(z.string()),
+  citationStyle: z.exactOptional(CitationStyleSchema),
   lang: z.enum(["fa", "en"]),
   dir: ResolvedDirectionSchema,
   digits: DigitsModeSchema,

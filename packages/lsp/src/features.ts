@@ -7,17 +7,19 @@ import {
   fixArabicCharsOutsideProtected,
   isPathInsideRoot,
   lintZwnjOutsideProtected,
+  resolveDeckTheme,
 } from "@negar/cli";
 import {
   createDiagnostic,
   type Diagnostic,
   layoutDeck,
   type Paragraph,
+  parseBibtex,
   parseDeck,
   type SlideElement,
 } from "@negar/core";
 import { latexToOmml } from "@negar/pptx";
-import { DEFAULT_THEME_ID, getTheme, listThemes } from "@negar/themes";
+import { DEFAULT_THEME_ID, getTheme, listThemes, themes } from "@negar/themes";
 import {
   type CodeAction,
   CodeActionKind,
@@ -67,6 +69,7 @@ const LAYOUT_VALUES = [
   "quote",
   "timeline",
   "toc",
+  "quiz",
   "blank",
 ];
 const TRANSITION_VALUES = [
@@ -82,6 +85,7 @@ const TRANSITION_VALUES = [
   "wipe-right",
   "split",
   "cut",
+  "morph",
 ];
 const ATTR_KEY_ITEMS = [
   { label: "anim", insertText: "anim=" },
@@ -91,7 +95,12 @@ const ATTR_KEY_ITEMS = [
   { label: "dir", insertText: "dir=" },
   { label: "layout", insertText: "layout=" },
   { label: "transition", insertText: "transition=" },
+  { label: "morph", insertText: "morph=" },
   { label: "highlight", insertText: 'highlight="1"' },
+  { label: "steps", insertText: 'steps="1|2-3|4"' },
+  { label: "callout", insertText: 'callout="1: توضیح"' },
+  { label: "src", insertText: 'src="./code.ts"' },
+  { label: "lines", insertText: "lines=1-10" },
   { label: "chrome", insertText: "chrome=false" },
   { label: "header", insertText: "header=false" },
   { label: "footer", insertText: "footer=false" },
@@ -251,8 +260,13 @@ export function diagnoseDocument(
   });
 
   const requestedTheme = options.themeId ?? parsed.metadata.theme ?? DEFAULT_THEME_ID;
-  const theme = getTheme(requestedTheme) ?? getTheme(DEFAULT_THEME_ID);
   const rawDiags: Diagnostic[] = [...parsed.diagnostics];
+  const resolvedTheme = resolveDeckTheme(requestedTheme, themes, {
+    ...(options.rootDir ? { rootDir: options.rootDir } : {}),
+    entryFile: fileName,
+    diagnostics: rawDiags,
+  });
+  const theme = resolvedTheme ?? getTheme(DEFAULT_THEME_ID);
 
   if (theme) {
     const bidi = applyBidiToDeck(parsed);
@@ -401,6 +415,13 @@ export function getCompletions(
       ]);
       return files.map((f) => ({ label: f, kind: CompletionItemKind.File }));
     }
+    if (/^\s*citationStyle\s*:\s*\S*$/.test(prefix)) {
+      return listItems(["ieee", "apa"], CompletionItemKind.Value);
+    }
+    if (/^\s*bibliography\s*:\s*["']?[^"']*$/.test(prefix) && options.rootDir) {
+      const files = collectMarkdownFiles(options.rootDir, options.maxIncludeFiles ?? 40, [".bib"]);
+      return files.map((f) => ({ label: f, kind: CompletionItemKind.File }));
+    }
     if (/^\s*transition\s*:\s*\S*$/.test(prefix)) {
       return listItems(TRANSITION_VALUES, CompletionItemKind.Value);
     }
@@ -416,6 +437,16 @@ export function getCompletions(
           kind: CompletionItemKind.Property,
         },
         { label: "logo", insertText: 'logo: "./logo.png"', kind: CompletionItemKind.Property },
+        {
+          label: "bibliography",
+          insertText: 'bibliography: "./refs.bib"',
+          kind: CompletionItemKind.Property,
+        },
+        {
+          label: "citationStyle",
+          insertText: "citationStyle: ieee",
+          kind: CompletionItemKind.Property,
+        },
         {
           label: "progressBar",
           insertText: "progressBar: true",
@@ -457,6 +488,70 @@ export function getCompletions(
         insertText: "::: timeline\n- $1 | $2\n- $3 | $4\n:::",
       },
       {
+        label: "::: quiz",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText: "::: quiz\nquestion: $1\n- الف) $2\n- ب) $3\nanswer: الف\nexplanation: $4\n:::",
+      },
+      {
+        label: "::: chart",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText:
+          "::: chart\ntype: ${1|bar,line,pie|}\ntitle: $2\ndata: ./${3:data.csv}\nx: $4\ny: $5\n:::",
+      },
+      {
+        label: "::: qr",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText: "::: qr\nurl: ${1:https://example.com}\nlabel: $2\necc: ${3|M,L,Q,H|}\n:::",
+      },
+      {
+        label: "::: mermaid",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText: "::: mermaid\n${1|flowchart TD,flowchart RL,sequenceDiagram|}\n    $2\n:::",
+      },
+      {
+        label: "::: diagram",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText:
+          '::: diagram\nflowchart TD\n    A["$1"] --> B{"$2"}\n    B -->|"بله"| C("$3")\n:::',
+      },
+      {
+        label: "::: only slide",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText: "::: only slide\n$1\n:::",
+      },
+      {
+        label: "::: only handout",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText: "::: only handout\n$1\n:::",
+      },
+      {
+        label: "::: memory",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText:
+          "::: memory\ntitle: $1\nstack:\n  - ptr = ptr:arr\nheap:\n  - id: arr\n    label: $2\n    cells: [10, 20, 30]\n:::",
+      },
+      {
+        label: "::: algorithm mergesort",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText: "::: algorithm mergesort\ntitle: $1\ninput: [38, 27, 43, 10]\n:::",
+      },
+      {
+        label: "::: algorithm bfs",
+        kind: CompletionItemKind.Snippet,
+        insertTextFormat: InsertTextFormat.Snippet,
+        insertText:
+          "::: algorithm bfs\ntitle: $1\nstart: A\nedges:\n  - A -> B\n  - A -> C\n  - B -> D\n:::",
+      },
+      {
         label: "::: notes",
         kind: CompletionItemKind.Snippet,
         insertTextFormat: InsertTextFormat.Snippet,
@@ -475,6 +570,53 @@ export function getCompletions(
       detail: item.detail,
       kind: CompletionItemKind.Variable,
     }));
+  }
+
+  // 3c) BibTeX citation key completion inside `[@key` or `[@k1; @k2`.
+  const citeOpen = prefix.lastIndexOf("[@");
+  const citeClose = prefix.lastIndexOf("]");
+  if (citeOpen !== -1 && citeOpen > citeClose && options.rootDir) {
+    let bibRel: string | undefined;
+    const docLines = text.split(/\r?\n/);
+    if (docLines[0]?.trim() === "---") {
+      for (let idx = 1; idx < docLines.length; idx += 1) {
+        const trimmed = (docLines[idx] ?? "").trim();
+        if (trimmed === "---") break;
+        if (trimmed.startsWith("bibliography:")) {
+          let val = trimmed.slice("bibliography:".length).trim();
+          if (
+            val.length >= 2 &&
+            ((val.startsWith('"') && val.endsWith('"')) ||
+              (val.startsWith("'") && val.endsWith("'")))
+          ) {
+            val = val.slice(1, -1).trim();
+          }
+          if (val.length > 0) bibRel = val;
+          break;
+        }
+      }
+    }
+    if (bibRel) {
+      const resolver = createOsIncludeResolver(options.rootDir);
+      const canonical = resolver.resolveCanonical(bibRel, "deck.md");
+      const bibText = canonical ? resolver.readText(canonical) : null;
+      if (bibText) {
+        const parsedBib = parseBibtex(bibText, { line: 1, column: 1, file: bibRel });
+        const items: CompletionItem[] = [];
+        for (const entry of parsedBib.entries.values()) {
+          const title = entry.fields["title"] ?? entry.key;
+          const author = entry.fields["author"] ?? "";
+          const year = entry.fields["year"] ?? "";
+          items.push({
+            label: entry.key,
+            detail: [author, year].filter(Boolean).join(" • "),
+            documentation: title,
+            kind: CompletionItemKind.Reference,
+          });
+        }
+        return items;
+      }
+    }
   }
 
   // 4) Inside `{...}` attribute block.

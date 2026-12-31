@@ -1,4 +1,10 @@
-export { type HighlightDeckOptions, highlightDeckCode } from "./highlight.ts";
+export {
+  contrastRatio,
+  type HighlightDeckOptions,
+  highlightDeckCode,
+  relativeLuminance,
+  selectShikiThemeForBackground,
+} from "./highlight.ts";
 export { latexToOmml, type MathOmmlOptions, type MathOmmlResult } from "./math-omml.ts";
 export {
   type RenderPptxOptions,

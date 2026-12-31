@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 import { readFileSync, watch } from "node:fs";
 import { dirname, resolve } from "node:path";
+import type { OutputMode } from "@negar/core";
 import { listTemplates } from "@negar/themes";
 import { Command } from "commander";
+import { type DoctorOptions, runDoctor } from "./doctor.ts";
 import {
   buildDeck,
   formatDiagnostic,
@@ -10,10 +12,15 @@ import {
   parseFormatsFlag,
   scaffoldNewDeck,
 } from "./pipeline.ts";
+import { DEFAULT_VERIFY_TIMEOUT_MS, DEFAULT_VERIFY_WIDTH_PX, verifyPptx } from "./verify.ts";
 
 const pkgJson = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
   version?: string;
 };
+
+function collectPluginPath(value: string, prev: string[]): string[] {
+  return [...prev, value];
+}
 
 const program = new Command();
 
@@ -31,6 +38,13 @@ program
   .option("-t, --theme <id>", "Override theme ID (negar-light, negar-dark)")
   .option("--no-highlight", "Skip Shiki syntax highlighting")
   .option("--pdf-steps", "Export one PDF page per animation click step")
+  .option("--mode <mode>", "Content filter mode (slide or handout)", "slide")
+  .option(
+    "--plugin <path>",
+    "Explicitly load a trusted local Negar plugin module (repeatable)",
+    collectPluginPath,
+    [],
+  )
   .action(
     async (
       input: string,
@@ -40,6 +54,8 @@ program
         theme?: string;
         highlight?: boolean;
         pdfSteps?: boolean;
+        mode?: string;
+        plugin?: string[];
       },
     ) => {
       const formats = parseFormatsFlag(opts.to);
@@ -50,12 +66,21 @@ program
         process.exitCode = 1;
         return;
       }
+      const modeRaw = (opts.mode ?? "slide").trim().toLowerCase();
+      if (modeRaw !== "slide" && modeRaw !== "handout") {
+        console.error(`Invalid --mode value '${opts.mode ?? ""}'. Expected 'slide' or 'handout'.`);
+        process.exitCode = 1;
+        return;
+      }
+      const mode: OutputMode = modeRaw;
       const result = await buildDeck(input, {
         formats,
         ...(opts.out !== undefined ? { outDir: opts.out } : {}),
         ...(opts.theme !== undefined ? { themeId: opts.theme } : {}),
         noHighlight: opts.highlight === false,
         pdfSteps: opts.pdfSteps === true,
+        mode,
+        ...(opts.plugin && opts.plugin.length > 0 ? { pluginPaths: opts.plugin } : {}),
       });
       for (const diag of result.diagnostics) {
         const line = formatDiagnostic(diag);
@@ -82,6 +107,13 @@ program
   .option("-t, --theme <id>", "Override theme ID (negar-light, negar-dark)")
   .option("--no-highlight", "Skip Shiki syntax highlighting")
   .option("--pdf-steps", "Export one PDF page per animation click step")
+  .option("--mode <mode>", "Content filter mode (slide or handout)", "slide")
+  .option(
+    "--plugin <path>",
+    "Explicitly load a trusted local Negar plugin module (repeatable)",
+    collectPluginPath,
+    [],
+  )
   .action(
     async (
       input: string,
@@ -91,6 +123,8 @@ program
         theme?: string;
         highlight?: boolean;
         pdfSteps?: boolean;
+        mode?: string;
+        plugin?: string[];
       },
     ) => {
       const formats = parseFormatsFlag(opts.to);
@@ -101,6 +135,13 @@ program
         process.exitCode = 1;
         return;
       }
+      const modeRaw = (opts.mode ?? "slide").trim().toLowerCase();
+      if (modeRaw !== "slide" && modeRaw !== "handout") {
+        console.error(`Invalid --mode value '${opts.mode ?? ""}'. Expected 'slide' or 'handout'.`);
+        process.exitCode = 1;
+        return;
+      }
+      const mode: OutputMode = modeRaw;
       const absInput = resolve(input);
       const watchDir = dirname(absInput);
       const runBuild = async (): Promise<void> => {
@@ -110,6 +151,7 @@ program
           ...(opts.theme !== undefined ? { themeId: opts.theme } : {}),
           noHighlight: opts.highlight === false,
           pdfSteps: opts.pdfSteps === true,
+          mode,
         });
         for (const diag of result.diagnostics) {
           console.warn(formatDiagnostic(diag));
@@ -192,6 +234,104 @@ program
       return;
     }
     console.log(`Created ${res.templateId ?? "default"} deck: ${res.path}`);
+  });
+
+program
+  .command("verify")
+  .description(
+    "Validate a PPTX structurally and (on Windows) open it read-only in installed PowerPoint COM to export slide PNGs",
+  )
+  .argument("<pptx>", "Path to the .pptx file to verify")
+  .option("-o, --out <dir>", "Directory to write exported slide PNGs")
+  .option("--timeout <ms>", "COM timeout in milliseconds", String(DEFAULT_VERIFY_TIMEOUT_MS))
+  .option("--width <px>", "Exported PNG width in pixels", String(DEFAULT_VERIFY_WIDTH_PX))
+  .option("--no-com", "Run OOXML structural validation only (skip PowerPoint COM)")
+  .option("--force-com", "Attempt PowerPoint COM open even if OOXML validation fails")
+  .option("--json", "Print machine-readable JSON output")
+  .action(
+    async (
+      pptxPath: string,
+      opts: {
+        out?: string;
+        timeout?: string;
+        width?: string;
+        com?: boolean;
+        forceCom?: boolean;
+        json?: boolean;
+      },
+    ) => {
+      const timeoutMs = Number(opts.timeout ?? DEFAULT_VERIFY_TIMEOUT_MS);
+      const widthPx = Number(opts.width ?? DEFAULT_VERIFY_WIDTH_PX);
+      const result = await verifyPptx(pptxPath, {
+        ...(opts.out !== undefined ? { outDir: opts.out } : {}),
+        timeoutMs,
+        widthPx,
+        noCom: opts.com === false,
+        forceCom: opts.forceCom === true,
+      });
+      if (opts.json === true) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        for (const diag of result.diagnostics) {
+          const line = formatDiagnostic(diag);
+          if (diag.severity === "error") console.error(line);
+          else console.warn(line);
+        }
+        console.log(`Verify: ${result.ok ? "OK" : "FAILED"} — ${result.file}`);
+        console.log(
+          `  OOXML: ${result.checks.ooxmlStructure} | PowerPoint Open: ${result.checks.powerpointOpen} | PNG Export: ${result.checks.slidePngExport}`,
+        );
+        console.log(
+          `  Animations: ${result.checks.animations} | Editability: ${result.checks.editability}`,
+        );
+        if (result.powerpoint.slides.length > 0) {
+          console.log(
+            `  Exported ${result.powerpoint.slides.length} PNG(s) (PowerPoint ${result.powerpoint.version ?? "unknown"}, alreadyRunning=${result.powerpoint.alreadyRunning}, quitApp=${result.powerpoint.quitApp}).`,
+          );
+        }
+      }
+      if (!result.ok) {
+        process.exitCode = 1;
+      }
+    },
+  );
+
+program
+  .command("doctor")
+  .description(
+    "Audit a deck for overflow, crowding, WCAG AA contrast, image alt text, reading order, and talk time",
+  )
+  .argument("<input>", "Path to the entry Markdown file")
+  .option("-t, --theme <id>", "Override theme ID or local .yaml/.json theme file")
+  .option("--mode <mode>", "Content filter mode (slide or handout)", "slide")
+  .option("--json", "Print machine-readable JSON report")
+  .action((input: string, opts: { theme?: string; mode?: string; json?: boolean }) => {
+    const modeRaw = (opts.mode ?? "slide").trim().toLowerCase();
+    if (modeRaw !== "slide" && modeRaw !== "handout") {
+      console.error(`Invalid --mode value '${opts.mode ?? ""}'. Expected 'slide' or 'handout'.`);
+      process.exitCode = 1;
+      return;
+    }
+    const doctorOpts: DoctorOptions = {
+      ...(opts.theme !== undefined ? { themeId: opts.theme } : {}),
+      mode: modeRaw,
+    };
+    const report = runDoctor(input, doctorOpts);
+    if (opts.json === true) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      for (const d of report.diagnostics) {
+        const line = formatDiagnostic(d);
+        if (d.severity === "error") console.error(line);
+        else console.warn(line);
+      }
+      console.log(
+        `Doctor: ${report.ok ? "OK" : "ISSUES"} — ${report.slideStats.length} slide(s), ${report.totalWords} words, est. ~${report.estimatedMinutes} min (${report.diagnostics.length} finding(s)).`,
+      );
+    }
+    if (!report.ok) {
+      process.exitCode = 1;
+    }
   });
 
 await program.parseAsync(process.argv);

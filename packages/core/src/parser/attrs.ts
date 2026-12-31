@@ -12,6 +12,16 @@ import {
 } from "../ir.ts";
 import { parseTransitionString } from "./frontmatter.ts";
 
+export interface ParsedCodeCallout {
+  readonly line: number;
+  readonly text: string;
+}
+
+export interface ParsedCodeLineRange {
+  readonly start: number;
+  readonly end: number;
+}
+
 export interface ParsedAttrs {
   readonly classes: string[];
   readonly flags: string[];
@@ -21,6 +31,11 @@ export interface ParsedAttrs {
   readonly dir?: Direction;
   readonly layout?: SlideLayoutType;
   readonly highlightLines?: number[];
+  readonly steps?: number[][];
+  readonly callouts?: ParsedCodeCallout[];
+  readonly src?: string;
+  readonly lines?: ParsedCodeLineRange;
+  readonly morphId?: string;
   readonly chromeOverride?: Partial<SlideChrome>;
 }
 
@@ -42,6 +57,11 @@ export const KNOWN_ATTR_KEYS = new Set([
   "layout",
   "transition",
   "highlight",
+  "steps",
+  "callout",
+  "src",
+  "lines",
+  "morph",
   "chrome",
   "header",
   "footer",
@@ -530,7 +550,7 @@ export function parseAttrs(
           "error",
           `Invalid layout attribute '${rawLayout}'.`,
           location,
-          "Use one of: title, content, two-column, image, table, code, comparison, full-bleed, quote, timeline, toc, blank.",
+          "Use one of: title, content, two-column, image, table, code, comparison, full-bleed, quote, timeline, toc, quiz, blank.",
         ),
       );
     } else {
@@ -549,7 +569,7 @@ export function parseAttrs(
           "error",
           `Unknown transition attribute '${rawTransition}'.`,
           location,
-          "Use one of: none, fade, push, wipe, split, cut (optionally with -left/-right/-up/-down).",
+          "Use one of: none, fade, push, wipe, split, cut, morph (optionally with -left/-right/-up/-down).",
         ),
       );
     } else {
@@ -573,6 +593,124 @@ export function parseAttrs(
       );
     } else {
       highlightLines = parsedRanges;
+    }
+  }
+
+  let steps: number[][] | undefined;
+  const rawSteps = entries["steps"];
+  if (rawSteps !== undefined) {
+    const parts = rawSteps.split("|");
+    const parsedSteps: number[][] = [];
+    let valid = parts.length > 0;
+    for (const part of parts) {
+      const trimmed = part.trim();
+      const range = trimmed.length > 0 ? parseLineRanges(trimmed) : null;
+      if (!range || range.length === 0) {
+        valid = false;
+        break;
+      }
+      parsedSteps.push(range);
+    }
+    if (!valid) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-CODE-001",
+          "error",
+          `Invalid code steps specification '${rawSteps}'.`,
+          location,
+          'Use pipe-separated positive line ranges, e.g. steps="1|2-3|4".',
+        ),
+      );
+    } else {
+      steps = parsedSteps;
+    }
+  }
+
+  let callouts: ParsedCodeCallout[] | undefined;
+  const rawCallout = entries["callout"];
+  if (rawCallout !== undefined) {
+    const parts = rawCallout.split("|");
+    const parsedCallouts: ParsedCodeCallout[] = [];
+    let valid = parts.length > 0;
+    for (const part of parts) {
+      const trimmed = part.trim();
+      const colonIdx = trimmed.indexOf(":");
+      if (colonIdx <= 0) {
+        valid = false;
+        break;
+      }
+      const lineStr = trimmed.slice(0, colonIdx).trim();
+      const text = trimmed.slice(colonIdx + 1).trim();
+      if (!/^[1-9]\d*$/.test(lineStr) || text.length === 0) {
+        valid = false;
+        break;
+      }
+      parsedCallouts.push({ line: Number.parseInt(lineStr, 10), text });
+    }
+    if (!valid) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-CODE-001",
+          "error",
+          `Invalid code callout specification '${rawCallout}'.`,
+          location,
+          'Use pipe-separated "line: text" entries, e.g. callout="1: توضیح|4: جمع‌بندی".',
+        ),
+      );
+    } else {
+      callouts = parsedCallouts;
+    }
+  }
+
+  let src: string | undefined;
+  const rawSrc = entries["src"];
+  if (rawSrc !== undefined) {
+    if (rawSrc.trim().length === 0) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-CODE-001",
+          "error",
+          "Code block attribute 'src' cannot be empty.",
+          location,
+          'Provide a relative path inside the deck root, e.g. src="./algo.cpp".',
+        ),
+      );
+    } else {
+      src = rawSrc.trim();
+    }
+  }
+
+  let lines: ParsedCodeLineRange | undefined;
+  const rawLines = entries["lines"];
+  if (rawLines !== undefined) {
+    const trimmed = rawLines.trim();
+    const m = /^([1-9]\d*)(?:-([1-9]\d*))?$/.exec(trimmed);
+    if (!m) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-CODE-001",
+          "error",
+          `Invalid code line range '${rawLines}'.`,
+          location,
+          "Use a 1-based line or range such as lines=10 or lines=10-30.",
+        ),
+      );
+    } else {
+      const start = Number.parseInt(m[1] ?? "0", 10);
+      const end = m[2] !== undefined ? Number.parseInt(m[2], 10) : start;
+      if (end < start) {
+        diagnostics.push(
+          createDiagnostic(
+            "NEG-CODE-001",
+            "error",
+            `Invalid code line range '${rawLines}': end line (${end}) is before start line (${start}).`,
+            location,
+            `Use ascending bounds such as lines=${end}-${start}.`,
+          ),
+        );
+      } else {
+        lines = { start, end };
+      }
     }
   }
 
@@ -680,6 +818,25 @@ export function parseAttrs(
     }
   }
 
+  let morphId: string | undefined;
+  const rawMorph = entries["morph"];
+  if (rawMorph !== undefined) {
+    const trimmedMorph = rawMorph.trim();
+    if (!/^[A-Za-z][A-Za-z0-9_-]{0,40}$/.test(trimmedMorph)) {
+      diagnostics.push(
+        createDiagnostic(
+          "NEG-PARSE-005",
+          "error",
+          `Invalid morph identifier '${rawMorph}'.`,
+          location,
+          "Use an ASCII identifier matching /^[A-Za-z][A-Za-z0-9_-]{0,40}$/, e.g. morph=hero.",
+        ),
+      );
+    } else {
+      morphId = trimmedMorph;
+    }
+  }
+
   let chromeOverride: Partial<SlideChrome> | undefined;
   const setChromeField = (key: keyof SlideChrome, value: boolean): void => {
     chromeOverride = { ...(chromeOverride ?? {}), [key]: value };
@@ -724,6 +881,11 @@ export function parseAttrs(
     ...(dir !== undefined ? { dir } : {}),
     ...(layout !== undefined ? { layout } : {}),
     ...(highlightLines !== undefined ? { highlightLines } : {}),
+    ...(steps !== undefined ? { steps } : {}),
+    ...(callouts !== undefined ? { callouts } : {}),
+    ...(src !== undefined ? { src } : {}),
+    ...(lines !== undefined ? { lines } : {}),
+    ...(morphId !== undefined ? { morphId } : {}),
     ...(chromeOverride !== undefined ? { chromeOverride } : {}),
   };
 

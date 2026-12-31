@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
-import { buildDeck, formatDiagnostic, lintDeck, scaffoldNewDeck } from "@negar/cli";
+import { buildDeck, formatDiagnostic, lintDeck, runDoctor, scaffoldNewDeck } from "@negar/cli";
 import { listTemplates } from "@negar/themes";
 import * as vscode from "vscode";
 import {
@@ -16,6 +16,7 @@ let previewPanel: vscode.WebviewPanel | undefined;
 let previewDocUri: string | undefined;
 let previewFsPath: string | undefined;
 let lastSlideIndex = 0;
+let doctorChannel: vscode.OutputChannel | undefined;
 let updateTimer: ReturnType<typeof setTimeout> | undefined;
 let cursorTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -92,6 +93,7 @@ async function runExport(
   format: "pptx" | "html" | "pdf",
   targetUri?: vscode.Uri,
   notifyWebview = false,
+  mode: "slide" | "handout" = "slide",
 ): Promise<void> {
   const fsPath = targetUri?.scheme === "file" ? targetUri.fsPath : previewFsPath;
   let doc: vscode.TextDocument | undefined;
@@ -117,6 +119,7 @@ async function runExport(
   const result = await buildDeck(doc.uri.fsPath, {
     formats: [format],
     noHighlight: false,
+    mode,
   });
   if (result.hasErrors) {
     const first = result.diagnostics.find((d) => d.severity === "error") ?? result.diagnostics[0];
@@ -209,6 +212,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("negar.exportPdf", (targetUri?: vscode.Uri) =>
       runExport("pdf", targetUri),
     ),
+    vscode.commands.registerCommand("negar.exportHandoutPdf", (targetUri?: vscode.Uri) =>
+      runExport("pdf", targetUri, false, "handout"),
+    ),
     vscode.commands.registerCommand("negar.lintFix", async (targetUri?: vscode.Uri) => {
       const doc = await resolveTargetDocument(targetUri);
       if (doc?.uri.scheme !== "file") {
@@ -258,6 +264,31 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         `Negar created ${basename(res.path)} from template '${picked.templateId}'.`,
       );
     }),
+    vscode.commands.registerCommand("negar.doctor", async (targetUri?: vscode.Uri) => {
+      const doc = await resolveTargetDocument(targetUri);
+      if (doc?.uri.scheme !== "file") {
+        void vscode.window.showWarningMessage("Open a saved Markdown (.md) file to run Doctor.");
+        return;
+      }
+      if (doc.isDirty) await doc.save();
+      const report = runDoctor(doc.uri.fsPath);
+      if (!doctorChannel) {
+        doctorChannel = vscode.window.createOutputChannel("Negar Doctor");
+      }
+      const channel = doctorChannel;
+      channel.clear();
+      channel.appendLine(
+        `Negar Doctor — ${basename(doc.uri.fsPath)}: ${report.slideStats.length} slide(s), ${report.totalWords} words, est. ~${report.estimatedMinutes} min`,
+      );
+      if (report.diagnostics.length === 0) {
+        channel.appendLine("No issues found.");
+      } else {
+        for (const d of report.diagnostics) {
+          channel.appendLine(formatDiagnostic(d));
+        }
+      }
+      channel.show(true);
+    }),
     vscode.workspace.onDidChangeTextDocument((event) => {
       if (event.document.languageId === "markdown") {
         schedulePreviewUpdate(event.document);
@@ -282,6 +313,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 export async function deactivate(): Promise<void> {
   if (updateTimer) clearTimeout(updateTimer);
   if (cursorTimer) clearTimeout(cursorTimer);
+  doctorChannel?.dispose();
+  doctorChannel = undefined;
   if (client) {
     await client.stop();
   }
