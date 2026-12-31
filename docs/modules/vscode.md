@@ -14,7 +14,7 @@ Provides the Negar VS Code extension with **live offline preview** (scaling, Per
 - Handout PDF command (`P3-1d`): `Negar: Export Handout PDF` (`negar.exportHandoutPdf`) — exports `*-handout.pdf` using `--mode handout` (`::: only handout`).
 - Deck health analyzer command (`P3-4.2`): `Negar: Run Deck Doctor` (`negar.doctor`) — audits overflow/crowding, WCAG AA contrast, image `alt` text, RTL/LTR reading order, and estimated talk time into the reusable `Negar Doctor` output channel.
 - Custom data-only themes (`P3-4.1`): `theme: ./uni.yaml` (or `.json`) works seamlessly in live preview, LSP diagnostics, and exports (strictly sandboxed inside deck root).
-- Plugin allowlist setting (`P3-4.3`, `ADR-0004`): `negar.trustedPlugins` (default `[]`, disabled). Frontmatter `plugins:` is always ignored (`NEG-PLUGIN-001`).
+- Plugins (`ADR-0004`): VS Code plugin loading is deferred to Phase 4 (unused `negar.trustedPlugins` removed for `v1.0` to avoid a no-op setting; will return with `scope: "machine"` and interactive SHA256 approval UX). Frontmatter `plugins:` is always ignored (`NEG-PLUGIN-001`).
 
 ## Packaging & Security
 
