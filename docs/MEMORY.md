@@ -1,11 +1,11 @@
 # Project Memory
 
 ## Current state
-- Phase: **Phase 3 (`v1.0`) — `v1.0.0-rc.1` GitHub Pre-release** — core/compiler packages at `1.0.0-rc.1` (`pre` mode `rc`); `negar-vscode` independent at `0.11.2`; nothing published to npm, VS Code Marketplace, or Open VSX; docs site not deployed.
+- Phase: **Phase 4 (`M0` complete — stopping for owner review before `M1`)** — `v1.0.0-rc.1` GitHub Pre-release published (`core`/compiler `1.0.0-rc.1`, `negar-vscode` `0.11.2`); `README.md` + `README.fa.md` merged to `main` (PR #80 `0d3db18`); nothing published to npm/Marketplace/Open VSX, docs site not deployed.
 - Repository: `https://github.com/ali-amirabadi/Negar.git` (public, Git `sha1`, migrated from `Negar-old` with owner's GitHub noreply email).
 - Original Persian source docs (`Project-Description.md`, `BRAND.fa.md`) remain local-only in `.git/info/exclude` (never committed). `spikes/out/powerpoint-reference.pptx` remains local-only/gitignored (never commit raw).
-- Merged PRs: PR #1–#28, #30–#76 (`v0.1.0` & `v0.2.0` released; Stage 2 PRs #54–#62; Stage 3 PR #63; Stage 4 PRs #64–#70; PR #71 BiDi prefixes; PR #72 async CLI tests; PR #73 `0.11.1`; PR #74 removed unused `negar.trustedPlugins`; PR #75 doctor quiz/comparison fix; PR #76 skill docs & guards). Closed PR #44 (`@types/vscode`).
-- Current task: **README rewrite (`docs/rewrite-readme-en-fa`)** — rewrote `README.md` (English) and added `README.fa.md` (Persian RTL) with real PowerPoint `16.0` screenshots + `assets/media/negar-teaser.gif` (`negar-teaser.mp4` kept untracked per owner decision because `.mp4` is not in `check_hygiene.py` `BINARY_EXTS`).
+- Merged PRs: PR #1–#28, #30–#81 (`v0.1.0`, `v0.2.0`, `v1.0.0-rc.1` pre-release; PR #79/#80 README EN/FA on `main` `0d3db18`; PR #81 `6e0b470` fixed `negar watch --plugin`). Closed PR #44 (`@types/vscode`).
+- Current task: **Phase 4 M0 closeout (`docs/p4-0-plan-browser-adr`)** — added `docs/PHASE-4-PLAN.md`, `docs/adr/0006-browser-compiler-strategy.md`, and `spikes/src/run-browser-spike.mjs`. Stopping for owner review before M1.
 - Environment: Windows, Git `2.56.0.windows.3`, `gh` at `C:\Program Files\GitHub CLI\gh.exe`, Node `v24.22.1`, pnpm `12.31.0` (`pnpm.cmd`), PowerPoint `16.0.20625.20254`, no LibreOffice. `Vazirmatn Medium` is installed locally; `JetBrains Mono` is **not** installed locally.
 
 ## Locked decisions & verified findings
@@ -26,7 +26,8 @@
 - Owner Phase 1 directives: 3 stops (P1-3, P1-6, P1-7); P1-6 writes explicit installed Windows code font + matching comment offset math until `JetBrains Mono` embedding is verified; **P1-6 must handle & test Tab (`\t`) and Persian text inside string literals *before* an inline comment** (offset shift); **P1-7 must map `fade-up` (directional `fade-*`) to PowerPoint Float In (not plain Fade)**; IR `from` = entry origin, syntax suffix = motion direction; test code+comment grouping with animations; migrate spike code cleanly with tests; module doc + concise Persian decision notes per task.
 
 ## Next step
-- **Await owner direction post-`v1.0.0-rc.1`:** verify remaining unverified items (code/`quiz` click steps, full shape editability, clean-machine font embedding). Do **not** deploy docs site or publish to npm/Marketplace/Open VSX without explicit owner approval.
+- **ADR-0006 (`Proposed` — spike verified):** browser compiler runs inside a Chromium Web Worker with **0 `node:` imports** and **byte-for-byte PPTX SHA256 parity** with Node (no Shiki: `32,613 B` / `108.1 ms`; with Shiki: `32,670 B` / `225.4 ms` cold). Blocker caught: `decode-named-character-reference@1.3.0` resolves to `index.dom.js` (`document.createElement`) under `platform: "browser"` — fix via pure-JS `index.js` alias. Shiki default is `12.60 MB` raw / `2.51 MB` gzip / `430` chunks vs `shiki/core` JS regex engine (10 CS langs): `1.45 MB` raw / `180.1 KB` gzip (0 WASM). Core without Shiki (incl. Mermaid v13): `1.80 MB` raw / `0.53 MB` gzip. Bundled `.woff2` fonts: `270.6 KB`.
+- **Await owner approval before M1:** choose zero-new-dep TS+`esbuild` vs React+Vite, approve `shiki/core` JS regex engine (10 langs), and confirm npm name/scope plan ahead of M2. Do **not** merge to `main`, tag, release, deploy, or publish without explicit approval.
 
 ## Unverified (needs owner check)
 - **User adoption gates (`SPEC.md`):** Phase 2 ("10 real users") and Phase 3 ("first deck in 15 min") are **not yet completed** (no test users available; non-blocking per owner directive).
@@ -51,6 +52,7 @@
 - Measure actual `hmtx` advance widths of OS fallback fonts before trusting monospace offset math.
 
 ## Session log (newest first, keep short)
+- 2026-12-31: Completed Phase 4 `M0`: merged PR #80 (`0d3db18`, README EN/FA on `main`, synced `develop` without force-push; note earlier push run `53019969777` cancelled only `Checks (macos-latest)` while PR run `53019995631` passed 7/7 incl. macOS), merged PR #81 (`6e0b470`, `negar watch --plugin` forwarding + live test), ran offline Chromium Web Worker spike (`exactMatchWithNode: true` with & without Shiki), wrote `PHASE-4-PLAN.md` and `ADR-0006`. Stopping before M1.
 - 2026-12-31: Rewrote `README.md` and added `README.fa.md` (Persian RTL exception) with `assets/media/negar-teaser.gif` and 7 real PowerPoint `16.0` PNGs; verified all 39+19 links, 8 Markdown snippets, and 10 CLI commands. Kept `assets/media/negar-teaser.mp4` untracked (not in `check_hygiene.py` `BINARY_EXTS`) per owner decision. Opened PR to `develop`, then unmerged PR from `develop` to `main`.
 - 2026-12-31: Prepared and released `v1.0.0-rc.1` GitHub Pre-release (core/compiler `1.0.0-rc.1`, `negar-vscode` `0.11.2` `.vsix` + `.sha256` attached; owner verified Morph, `mergesort`/`bfs`, `Memory` arrow, `--plugin`, `0.11.2` install, offline site; code/`quiz` steps, full editability, and font embedding remain unverified).
 - 2026-12-31: Merged PRs #73 (`0e8bef6`), #74 (`c7a7d9f`, removed unused `negar.trustedPlugins`), #75 (`010fdf0`, doctor quiz & multi-column fixes), #76 (`2f411c3`, skill ZWNJ/LaTeX/docs fixes + guards). Fresh Agent Skill re-test passed with `diagnostics: []`. Bumped `negar-vscode` to `0.11.2` and packed `out/negar-0.11.2.vsix`.
