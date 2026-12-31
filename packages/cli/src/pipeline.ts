@@ -3,11 +3,14 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { applyBidiToDeck } from "@negar/bidi";
 import {
   createDiagnostic,
+  createPluginRegistry,
   type Diagnostic,
   hasErrors,
   layoutDeck,
+  type NegarPlugin,
   type OutputMode,
   parseDeck,
+  runPluginTransforms,
 } from "@negar/core";
 import { renderHtml } from "@negar/html";
 import { highlightDeckCode, renderPptxWithDiagnostics } from "@negar/pptx";
@@ -20,6 +23,7 @@ import {
 } from "./fs-sandbox.ts";
 import { fixArabicCharsOutsideProtected, lintZwnjOutsideProtected } from "./lint-fix.ts";
 import { exportPdfFromHtml, type PdfExporter } from "./pdf.ts";
+import { createSandboxedDeckFileReader, loadPluginsFromPaths } from "./plugins.ts";
 
 export type OutputFormat = "pptx" | "html" | "pdf";
 
@@ -30,6 +34,8 @@ export interface BuildOptions {
   readonly noHighlight?: boolean;
   readonly pdfSteps?: boolean;
   readonly mode?: OutputMode;
+  readonly plugins?: readonly NegarPlugin[];
+  readonly pluginPaths?: readonly string[];
   readonly pdfExporter?: PdfExporter;
 }
 
@@ -114,13 +120,26 @@ export async function buildDeck(
   const entryFile = basename(absInput);
   const markdown = readFileSync(absInput, "utf8");
   const formats = options.formats ?? ["pptx", "html"];
+  const diagnostics: Diagnostic[] = [];
+  const activePlugins: NegarPlugin[] = [...(options.plugins ?? [])];
+  if (options.pluginPaths && options.pluginPaths.length > 0) {
+    const loaded = await loadPluginsFromPaths(options.pluginPaths, process.cwd());
+    diagnostics.push(...loaded.diagnostics);
+    activePlugins.push(...loaded.plugins);
+  }
 
   const parsed = parseDeck(markdown, {
     file: entryFile,
     includeResolver: createOsIncludeResolver(rootDir),
     ...(options.mode !== undefined ? { mode: options.mode } : {}),
+    ...(activePlugins.length > 0
+      ? {
+          plugins: activePlugins,
+          readDeckFile: createSandboxedDeckFileReader(rootDir),
+        }
+      : {}),
   });
-  const diagnostics: Diagnostic[] = [...parsed.diagnostics];
+  diagnostics.push(...parsed.diagnostics);
 
   const requestedThemeId = options.themeId ?? parsed.metadata.theme ?? DEFAULT_THEME_ID;
   const theme = resolveDeckTheme(requestedThemeId, themes, {
@@ -177,6 +196,13 @@ export async function buildDeck(
   }
   const bidiDeck = applyBidiToDeck(parsed);
   let ir = layoutDeck(bidiDeck, { theme, assets });
+
+  if (activePlugins.length > 0) {
+    const registry = createPluginRegistry(activePlugins);
+    const transformed = runPluginTransforms(registry, ir);
+    ir = transformed.deck;
+    diagnostics.push(...transformed.diagnostics);
+  }
 
   if (!options.noHighlight) {
     ir = await highlightDeckCode(ir);

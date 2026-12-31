@@ -18,6 +18,10 @@ const pkgJson = JSON.parse(readFileSync(new URL("../package.json", import.meta.u
   version?: string;
 };
 
+function collectPluginPath(value: string, prev: string[]): string[] {
+  return [...prev, value];
+}
+
 const program = new Command();
 
 program
@@ -35,6 +39,12 @@ program
   .option("--no-highlight", "Skip Shiki syntax highlighting")
   .option("--pdf-steps", "Export one PDF page per animation click step")
   .option("--mode <mode>", "Content filter mode (slide or handout)", "slide")
+  .option(
+    "--plugin <path>",
+    "Explicitly load a trusted local Negar plugin module (repeatable)",
+    collectPluginPath,
+    [],
+  )
   .action(
     async (
       input: string,
@@ -45,6 +55,7 @@ program
         highlight?: boolean;
         pdfSteps?: boolean;
         mode?: string;
+        plugin?: string[];
       },
     ) => {
       const formats = parseFormatsFlag(opts.to);
@@ -69,6 +80,7 @@ program
         noHighlight: opts.highlight === false,
         pdfSteps: opts.pdfSteps === true,
         mode,
+        ...(opts.plugin && opts.plugin.length > 0 ? { pluginPaths: opts.plugin } : {}),
       });
       for (const diag of result.diagnostics) {
         const line = formatDiagnostic(diag);
@@ -96,6 +108,12 @@ program
   .option("--no-highlight", "Skip Shiki syntax highlighting")
   .option("--pdf-steps", "Export one PDF page per animation click step")
   .option("--mode <mode>", "Content filter mode (slide or handout)", "slide")
+  .option(
+    "--plugin <path>",
+    "Explicitly load a trusted local Negar plugin module (repeatable)",
+    collectPluginPath,
+    [],
+  )
   .action(
     async (
       input: string,
@@ -106,6 +124,7 @@ program
         highlight?: boolean;
         pdfSteps?: boolean;
         mode?: string;
+        plugin?: string[];
       },
     ) => {
       const formats = parseFormatsFlag(opts.to);

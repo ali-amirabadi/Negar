@@ -99,6 +99,19 @@
         "title": "Run Deck Doctor"
       }
     ],
+    "configuration": {
+      "title": "Negar",
+      "properties": {
+        "negar.trustedPlugins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Explicit allowlist of trusted local Negar plugin module paths (ADR-0004). Disabled by default; Markdown frontmatter 'plugins:' is always ignored for security."
+        }
+      }
+    },
     "submenus": [
       {
         "id": "negar.contextMenu",

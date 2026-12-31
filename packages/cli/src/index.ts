@@ -33,6 +33,11 @@ export {
   scaffoldNewDeck,
 } from "./pipeline.ts";
 export {
+  createSandboxedDeckFileReader,
+  type LoadedPluginsResult,
+  loadPluginsFromPaths,
+} from "./plugins.ts";
+export {
   buildPowerPointVerifyScript,
   DEFAULT_VERIFY_TIMEOUT_MS,
   DEFAULT_VERIFY_WIDTH_PX,

@@ -157,6 +157,19 @@ export function extractFrontmatter(lines: readonly SourceLine[]): FrontmatterRes
     return found ?? first;
   };
 
+  // Security boundary (ADR-0004): Markdown frontmatter must never load or execute plugins.
+  if (record["plugins"] !== undefined) {
+    diagnostics.push(
+      createDiagnostic(
+        "NEG-PLUGIN-001",
+        "warning",
+        "Frontmatter field 'plugins' is ignored for security. Markdown decks cannot load or execute plugins.",
+        lineLocation(fieldLine("plugins")),
+        "Pass trusted plugins explicitly via CLI '--plugin <path>' or VS Code setting 'negar.trustedPlugins'.",
+      ),
+    );
+  }
+
   for (const key of [
     "title",
     "subtitle",

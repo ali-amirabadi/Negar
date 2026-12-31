@@ -239,6 +239,18 @@ export {
   toSourceLines,
 } from "./parser/source-lines.ts";
 export {
+  BUILT_IN_DIRECTIVES,
+  createPluginRegistry,
+  executePluginDirective,
+  type NegarDirectiveContext,
+  type NegarPlugin,
+  type PluginDirectiveResult,
+  type PluginRegistry,
+  type PluginTransformResult,
+  type RegisteredDirectiveHandler,
+  runPluginTransforms,
+} from "./plugin.ts";
+export {
   type AspectRatio,
   AspectRatioSchema,
   type CodePalette,

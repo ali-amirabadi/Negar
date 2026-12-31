@@ -45,6 +45,7 @@ import type {
   TextElement,
   TextSpan,
 } from "../ir.ts";
+import { createPluginRegistry, executePluginDirective, type NegarPlugin } from "../plugin.ts";
 import { parseAlgorithmBlock } from "./algorithm.ts";
 import {
   KNOWN_ATTR_FLAGS,
@@ -76,6 +77,34 @@ export interface ParseDeckOptions {
   readonly includeResolver?: IncludeResolver;
   readonly maxIncludeDepth?: number;
   readonly mode?: OutputMode;
+  readonly plugins?: readonly NegarPlugin[];
+  readonly readDeckFile?: (relPath: string) => Uint8Array | string | null;
+}
+
+function parsePluginDirectiveArg(rawArg: string): {
+  arg: string;
+  attrs: Record<string, string>;
+} {
+  const attrs: Record<string, string> = {};
+  const trimmed = rawArg.trim();
+  const openIdx = trimmed.indexOf("{");
+  const closeIdx = trimmed.lastIndexOf("}");
+  if (openIdx === -1 || closeIdx <= openIdx) {
+    return { arg: trimmed, attrs };
+  }
+  const attrStr = trimmed.slice(openIdx + 1, closeIdx).trim();
+  const arg = `${trimmed.slice(0, openIdx)} ${trimmed.slice(closeIdx + 1)}`.trim();
+  const tokenRe = /([A-Za-z_][A-Za-z0-9_-]*)=("([^"]*)"|'([^']*)'|([^\s}]+))/g;
+  let match: RegExpExecArray | null = tokenRe.exec(attrStr);
+  while (match !== null) {
+    const key = match[1];
+    const value = match[3] ?? match[4] ?? match[5] ?? "";
+    if (key) {
+      attrs[key] = value;
+    }
+    match = tokenRe.exec(attrStr);
+  }
+  return { arg, attrs };
 }
 
 export interface QuizSpec {
@@ -1804,6 +1833,12 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
   const frontmatter = extractFrontmatter(sourceLines);
   diagnostics.push(...frontmatter.diagnostics);
 
+  const pluginRegistry =
+    options.plugins && options.plugins.length > 0 ? createPluginRegistry(options.plugins) : null;
+  if (pluginRegistry) {
+    diagnostics.push(...pluginRegistry.diagnostics);
+  }
+
   const expanded = expandIncludes(frontmatter.bodyLines, entryFile, {
     ...(options.includeResolver ? { resolver: options.includeResolver } : {}),
     ...(options.maxIncludeDepth !== undefined ? { maxDepth: options.maxIncludeDepth } : {}),
@@ -2489,7 +2524,10 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
       return result;
     };
 
-    const { segments, diagnostics: blockDiags } = parseDirectiveBlocks(rawSlide.lines);
+    const { segments, diagnostics: blockDiags } = parseDirectiveBlocks(
+      rawSlide.lines,
+      pluginRegistry?.directiveNames,
+    );
     diagnostics.push(...blockDiags);
 
     for (const seg of segments) {
@@ -2637,6 +2675,25 @@ export function parseDeck(source: string, options: ParseDeckOptions = {}): Parse
           const colEls = convertNodes(tree.children, colLines);
           columnElements.push(colEls);
           elements.push(...colEls);
+        }
+      } else if (seg.kind === "custom" && pluginRegistry) {
+        const { arg, attrs } = parsePluginDirectiveArg(seg.arg);
+        const body = seg.lines.map((l) => l.text).join("\n");
+        const execResult = executePluginDirective(pluginRegistry, seg.name, {
+          directive: seg.name,
+          arg,
+          args: arg,
+          body,
+          attrs,
+          location: seg.location,
+          direction: slideDir,
+          makeId,
+          ...(options.readDeckFile ? { readDeckFile: options.readDeckFile } : {}),
+        });
+        diagnostics.push(...execResult.diagnostics);
+        if (execResult.elements.length > 0) {
+          nonHeadingNonBlockquoteCount += execResult.elements.length;
+          elements.push(...execResult.elements);
         }
       }
     }
