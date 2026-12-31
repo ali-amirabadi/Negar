@@ -115,6 +115,61 @@ describe("segmentBidiRuns (migrated & hardened from Phase 0 spike)", () => {
       input: "زبان C++ با دقت 42% خوب است.",
       expected: [fa("زبان "), en("C++"), fa(" با دقت "), en("42%"), fa(" خوب است.")],
     },
+    {
+      name: "CLI flags --plugin, -v, -O2 without backticks",
+      input: "افزونه‌ها فقط با پرچم صریح --plugin و -v و -O2 اجرا می‌شوند",
+      expected: [
+        fa("افزونه‌ها فقط با پرچم صریح "),
+        en("--plugin"),
+        fa(" و "),
+        en("-v"),
+        fa(" و "),
+        en("-O2"),
+        fa(" اجرا می‌شوند"),
+      ],
+    },
+    {
+      name: "CLI flag inside Persian guillemets and parens",
+      input: "با گزینه «--plugin» یا (فقط -v) اجرا کن",
+      expected: [fa("با گزینه «"), en("--plugin"), fa("» یا (فقط "), en("-v"), fa(") اجرا کن")],
+    },
+    {
+      name: "file paths without backticks",
+      input: "فایل ./src/index.ts و ../config.yaml و /usr/bin/node و ~/negar و .env را ببین",
+      expected: [
+        fa("فایل "),
+        en("./src/index.ts"),
+        fa(" و "),
+        en("../config.yaml"),
+        fa(" و "),
+        en("/usr/bin/node"),
+        fa(" و "),
+        en("~/negar"),
+        fa(" و "),
+        en(".env"),
+        fa(" را ببین"),
+      ],
+    },
+    {
+      name: "Windows file path without backticks",
+      input: "مسیر C:\\Users\\Ali\\deck.md باز است",
+      expected: [fa("مسیر "), en("C:\\Users\\Ali\\deck.md"), fa(" باز است")],
+    },
+    {
+      name: "preserves normal Persian hyphens and spaced dashes",
+      input: "کتاب-مقاله و این - آن و - شروع و کلمه-v و سلام - plugin",
+      expected: [
+        fa("کتاب-مقاله و این - آن و - شروع و کلمه-"),
+        en("v"),
+        fa(" و سلام - "),
+        en("plugin"),
+      ],
+    },
+    {
+      name: "preserves C++20 and ADR-0002",
+      input: "استاندارد C++20 مطابق ADR-0002 است.",
+      expected: [fa("استاندارد "), en("C++20"), fa(" مطابق "), en("ADR-0002"), fa(" است.")],
+    },
   ];
 
   for (const tc of exactCases) {

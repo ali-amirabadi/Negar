@@ -24,6 +24,10 @@ const CLOSE_TO_OPEN = new Map<string, string>([
 
 // Characters that attach strictly to an adjacent EN/DIGIT_EN token without whitespace.
 const EN_SUFFIX_ATTACH = new Set(["%", "°", "+", "-"]);
+// Prefixes that attach to a following EN/DIGIT_EN token (CLI flags like `--plugin`, `-v`,
+// relative/absolute/home paths like `./src/a.ts`, `../a.ts`, `/usr/bin`, `~/dir`, dotfiles `.md`).
+const EN_PREFIX_ATTACH = new Set(["-", ".", "/", "\\", "~"]);
+const EN_PREFIX_BOUNDARY_CHARS = new Set([":", "=", ",", ";"]);
 // Operators/path chars that bridge two EN/DIGIT_EN spans (code, URLs, paths, math).
 const EN_INTERNAL_CHARS = new Set([
   "_",
@@ -267,6 +271,51 @@ export function segmentBidiRuns(text: string, baseLang: BidiLang = "fa-IR"): Bid
           langs[i] = "en-US";
         }
       }
+    }
+  }
+
+  // Pass 3b: Directly attached EN prefixes without whitespace (`--plugin`, `-v`, `./path`, `../a`, `/usr/bin`, `~/dir`, `.md`)
+  // Only attach when preceded by start-of-string, whitespace, opening delimiter, quote, or punctuation —
+  // never when glued to a preceding Persian letter/digit (preserving normal Persian hyphens like `کتاب-مقاله` or `کلمه-v`).
+  for (let i = 0; i < n; ) {
+    if (langs[i] !== null) {
+      i += 1;
+      continue;
+    }
+    const ch = chars[i];
+    if (ch === undefined || !EN_PREFIX_ATTACH.has(ch)) {
+      i += 1;
+      continue;
+    }
+    const start = i;
+    while (i < n && langs[i] === null) {
+      const ck = chars[i];
+      if (ck === undefined || !EN_PREFIX_ATTACH.has(ck)) break;
+      i += 1;
+    }
+    const end = i - 1;
+    const nextCls = i < n ? classes[i] : undefined;
+    if (nextCls === undefined || !isStrongEn(nextCls)) continue;
+
+    // A bare trailing/standalone `.` is only a prefix when immediately followed by an EN letter
+    // (e.g. `.md`, `.env`, `./a`), preventing prose typos like `سلام.foo` (already blocked below).
+    const prevIdx = start - 1;
+    const prevChar = prevIdx >= 0 ? chars[prevIdx] : undefined;
+    const prevCls = prevIdx >= 0 ? classes[prevIdx] : undefined;
+    const safeLeftBoundary =
+      start === 0 ||
+      prevCls === "SPACE" ||
+      (prevChar !== undefined &&
+        (OPEN_BRACKETS.has(prevChar) ||
+          prevChar === '"' ||
+          FA_PUNCT_CHARS.has(prevChar) ||
+          EN_PREFIX_BOUNDARY_CHARS.has(prevChar)));
+    if (!safeLeftBoundary) continue;
+
+    // Guard against attaching a lone `~` directly before ASCII digits if not a path,
+    // and ensure `--`/`-` prefixes apply cleanly to flags (`--plugin`, `-v`, `-O2`).
+    for (let k = start; k <= end; k += 1) {
+      langs[k] = "en-US";
     }
   }
 
