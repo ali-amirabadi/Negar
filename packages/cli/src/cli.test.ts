@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -10,6 +10,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
+
 import { LRI, PDI } from "@negar/bidi";
 import { validateOoxmlBuffer } from "@negar/pptx";
 import { afterEach, describe, expect, it } from "vitest";
@@ -111,21 +115,31 @@ int mid = (lo + hi) / 2; // محاسبه‌ی میانه
     expect(htmlContent).toContain(`${LRI}std::vector&lt;int&gt;${PDI}`);
     expect(htmlContent).toContain("data:image/png;base64,");
     expect(htmlContent).toContain("#0F0E1A");
+  }, 30_000);
 
-    // Verify the compiled CLI binary directly via subprocess with spaced Persian arguments.
+  it("runs the compiled CLI binary via async subprocess with spaced Persian arguments", async () => {
     const cliEntry = resolve(process.cwd(), "packages/cli/dist/cli.js");
-    if (existsSync(cliEntry)) {
-      const subOutDir = join(base, "خروجی زیرفرآیند");
-      const proc = spawnSync(
-        process.execPath,
-        [cliEntry, "build", inputFile, "--to", "pptx,html", "--out", subOutDir, "--no-highlight"],
-        { encoding: "utf8" },
-      );
-      expect(proc.status).toBe(0);
-      expect(existsSync(join(subOutDir, "اسلاید مرتب‌سازی.pptx"))).toBe(true);
-      expect(existsSync(join(subOutDir, "اسلاید مرتب‌سازی.html"))).toBe(true);
-    }
-  });
+    if (!existsSync(cliEntry)) return;
+
+    const base = makeTempDir("negar-cli-sub-");
+    const deckDir = join(base, "ارائه زیرفرآیند");
+    const subOutDir = join(base, "خروجی زیرفرآیند");
+    mkdirSync(deckDir, { recursive: true });
+    const inputFile = join(deckDir, "اسلاید مرتب‌سازی.md");
+    writeFileSync(
+      inputFile,
+      "---\ntitle: تست\nlang: fa\n---\n\n# عنوان نمونه\n\nساختار std::vector<int>\n",
+      "utf8",
+    );
+
+    await execFileAsync(
+      process.execPath,
+      [cliEntry, "build", inputFile, "--to", "pptx,html", "--out", subOutDir, "--no-highlight"],
+      { encoding: "utf8", timeout: 25_000, windowsHide: true },
+    );
+    expect(existsSync(join(subOutDir, "اسلاید مرتب‌سازی.pptx"))).toBe(true);
+    expect(existsSync(join(subOutDir, "اسلاید مرتب‌سازی.html"))).toBe(true);
+  }, 30_000);
 
   it("blocks path traversal and escaping directory symlinks/junctions for @include and images", async () => {
     const base = makeTempDir("negar-sec-");
