@@ -5,7 +5,7 @@
 - Repository: `https://github.com/ali-amirabadi/Negar.git` (public, Git `sha1`, migrated from `Negar-old` with owner's GitHub noreply email).
 - Original Persian source docs (`Project-Description.md`, `BRAND.fa.md`) remain local-only in `.git/info/exclude` (never committed). `spikes/out/powerpoint-reference.pptx` remains local-only/gitignored (never commit raw).
 - Merged PRs: PR #1–#28, #30–#76 (`v0.1.0` & `v0.2.0` released; Stage 2 PRs #54–#62; Stage 3 PR #63; Stage 4 PRs #64–#70; PR #71 BiDi prefixes; PR #72 async CLI tests; PR #73 `0.11.1`; PR #74 removed unused `negar.trustedPlugins`; PR #75 doctor quiz/comparison fix; PR #76 skill docs & guards). Closed PR #44 (`@types/vscode`).
-- Current task: **Pre-RC closeout (`chore/vscode-0.11.2-memory`)** — bumped `negar-vscode` to `0.11.2`, built & audited `out/negar-0.11.2.vsix`, recorded second clean Agent Skill test (`diagnostics: []`).
+- Current task: **README rewrite (`docs/rewrite-readme-en-fa`)** — rewrote `README.md` (English) and added `README.fa.md` (Persian RTL) with real PowerPoint `16.0` screenshots + `assets/media/negar-teaser.gif` (`negar-teaser.mp4` kept untracked per owner decision because `.mp4` is not in `check_hygiene.py` `BINARY_EXTS`).
 - Environment: Windows, Git `2.56.0.windows.3`, `gh` at `C:\Program Files\GitHub CLI\gh.exe`, Node `v24.22.1`, pnpm `12.31.0` (`pnpm.cmd`), PowerPoint `16.0.20625.20254`, no LibreOffice. `Vazirmatn Medium` is installed locally; `JetBrains Mono` is **not** installed locally.
 
 ## Locked decisions & verified findings
@@ -51,6 +51,7 @@
 - Measure actual `hmtx` advance widths of OS fallback fonts before trusting monospace offset math.
 
 ## Session log (newest first, keep short)
+- 2026-12-31: Rewrote `README.md` and added `README.fa.md` (Persian RTL exception) with `assets/media/negar-teaser.gif` and 7 real PowerPoint `16.0` PNGs; verified all 39+19 links, 8 Markdown snippets, and 10 CLI commands. Kept `assets/media/negar-teaser.mp4` untracked (not in `check_hygiene.py` `BINARY_EXTS`) per owner decision. Opened PR to `develop`, then unmerged PR from `develop` to `main`.
 - 2026-12-31: Prepared and released `v1.0.0-rc.1` GitHub Pre-release (core/compiler `1.0.0-rc.1`, `negar-vscode` `0.11.2` `.vsix` + `.sha256` attached; owner verified Morph, `mergesort`/`bfs`, `Memory` arrow, `--plugin`, `0.11.2` install, offline site; code/`quiz` steps, full editability, and font embedding remain unverified).
 - 2026-12-31: Merged PRs #73 (`0e8bef6`), #74 (`c7a7d9f`, removed unused `negar.trustedPlugins`), #75 (`010fdf0`, doctor quiz & multi-column fixes), #76 (`2f411c3`, skill ZWNJ/LaTeX/docs fixes + guards). Fresh Agent Skill re-test passed with `diagnostics: []`. Bumped `negar-vscode` to `0.11.2` and packed `out/negar-0.11.2.vsix`.
 - 2026-12-31: Pre-RC fixes: PR #71 (`1051f73`, BiDi Pass 3b for `--plugin`/`-v`/`-O2`/paths, Slide 2 PNG verified in PowerPoint `16.0`); PR #72 (`a8ae563`, async `execFile` + isolated subprocess tests in `cli.test.ts` & `templates-cli.test.ts`); real Agent Skill test via fresh `skill-tester` subagent (6 honest findings logged); bumped `negar-vscode` to `0.11.1` and packed `out/negar-0.11.1.vsix`.
