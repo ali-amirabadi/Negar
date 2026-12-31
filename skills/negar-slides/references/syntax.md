@@ -6,7 +6,7 @@
 ---
 title: عنوان ارائه
 subtitle: زیرعنوان کوتاه
-author: نام ارائه\u200cدهنده
+author: نام ارائه‌دهنده
 date: ۱۴۰۵
 lang: fa          # fa | en
 dir: rtl          # rtl | ltr
@@ -50,7 +50,7 @@ transition: fade  # none | fade | push | wipe | split | cut | morph
 ```markdown
 ::: timeline
 - **۱۴۰۲** — آغاز پژوهش
-- **۱۴۰۳** — پیاده\u200cسازی اولیه
+- **۱۴۰۳** — پیاده‌سازی اولیه
 - **۱۴۰۴** — ارزیابی نهایی
 :::
 
@@ -67,7 +67,7 @@ explanation: در هر سطح درخت بازگشت O(n) کار انجام می�
 ## Code, Steps, Callouts & Sandboxed Source
 
 ````markdown
-```ts {steps="1-2|3-4" callout="2:شرط پایه"}
+```ts {steps="1-2|3-4" callout="2: شرط پایه | 3: فراخوانی بازگشتی"}
 function fact(n: number): number {
   if (n <= 1) return 1;
   return n * fact(n - 1);
@@ -85,7 +85,7 @@ Include external local code inside deck root:
 ## Math & Citations
 
 - Inline math: `$T(n) = 2T(n/2) + n$`
-- Display math: `$$\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}$$`
+- Display math: `$$\sum_{i=1}^{n} i = \frac{n(n+1)}{2}$$`
 - BibTeX: set `bibliography: ./refs.bib` and `citationStyle: ieee` (or `apa`), cite with `[@key1, @key2]`.
 
 ## Diagrams, Charts, QR, Memory & Algorithms
@@ -150,6 +150,6 @@ edges:
 :::
 
 ::: notes
-یادداشت ارائه\u200cدهنده (در خروجی اسلاید دیده نمی\u200cشود).
+یادداشت ارائه‌دهنده (در خروجی اسلاید دیده نمی‌شود).
 :::
 ```

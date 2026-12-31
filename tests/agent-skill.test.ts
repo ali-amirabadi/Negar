@@ -17,6 +17,26 @@ describe("Agent Skill: skills/negar-slides (P3-4.4)", () => {
     expect(existsSync(join(SKILL_DIR, "scripts/validate-deck.mjs"))).toBe(true);
   });
 
+  it("contains no escaped \\u200c sequences or double-escaped LaTeX math commands in skill markdown", () => {
+    const mdFiles = [
+      join(SKILL_DIR, "SKILL.md"),
+      join(SKILL_DIR, "references/syntax.md"),
+      join(SKILL_DIR, "references/design-rules.md"),
+      ...SAMPLE_DECKS.map((file) => join(SKILL_DIR, "examples", file)),
+    ];
+    for (const file of mdFiles) {
+      const content = readFileSync(file, "utf8");
+      expect(content, `${file} contains literal \\u200c`).not.toMatch(/\\u200[cCdD]/);
+      expect(content, `${file} contains double-escaped LaTeX command`).not.toMatch(
+        /\\\\(?:sum|frac|int|lim|sqrt|alpha|beta|gamma|theta|sigma|omega|log|min|max|text)\b/,
+      );
+    }
+    const syntaxMd = readFileSync(join(SKILL_DIR, "references/syntax.md"), "utf8");
+    expect(syntaxMd).toContain("callout=");
+    expect(syntaxMd).toMatch(/callout="[^"]+\|[^"]+"/);
+    expect(readFileSync(join(SKILL_DIR, "SKILL.md"), "utf8")).toContain("pnpm build");
+  });
+
   it("compiles all sample skill decks cleanly to PPTX and HTML without errors", async () => {
     const outDir = mkdtempSync(join(tmpdir(), "negar-skill-decks-"));
     try {

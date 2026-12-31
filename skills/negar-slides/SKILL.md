@@ -12,7 +12,7 @@ Author valid, accessible, Persian-first Markdown decks that compile cleanly thro
 1. **Choose deck language and defaults** in YAML frontmatter (`lang: fa`, `dir: rtl`, `digits: persian`, `theme: negar-light`, `aspectRatio: 16:9`). Switch to `lang: en`, `dir: ltr`, `digits: latin` for English decks.
 2. **Keep every slide focused**: aim for at most 6 bullets and 90 words per slide, descriptive `alt` text on every image, and speaker notes inside `::: notes`.
 3. **Use real Negar syntax** from [`references/syntax.md`](references/syntax.md) and visual pacing rules from [`references/design-rules.md`](references/design-rules.md).
-4. **Always verify before finishing**: run the validator script:
+4. **Always verify before finishing**: run the validator script (requires the monorepo CLI to be built first with `pnpm build`, since it resolves `../../../packages/cli/dist/cli.js`):
    ```bash
    node skills/negar-slides/scripts/validate-deck.mjs path/to/deck.md
    ```
