@@ -1,3 +1,4 @@
+export { type DoctorOptions, type DoctorResult, runDoctor } from "./doctor.ts";
 export {
   collectLocalImageAssets,
   collectLogoAsset,
