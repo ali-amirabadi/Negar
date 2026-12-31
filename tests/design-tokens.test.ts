@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { NEGAR_UI_TOKENS } from "../packages/themes/src/design-tokens.ts";
 import { describe, expect, it } from "vitest";
+import { NEGAR_UI_TOKENS } from "../packages/themes/src/design-tokens.ts";
 
 describe("docs/design/tokens.json parity", () => {
   it("matches NEGAR_UI_TOKENS from @negar/themes exactly", () => {
