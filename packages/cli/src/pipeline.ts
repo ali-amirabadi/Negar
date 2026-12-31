@@ -80,6 +80,31 @@ export function parseFormatsFlag(raw: string | undefined): OutputFormat[] | null
   return seen.size > 0 ? [...seen] : null;
 }
 
+export interface CliBuildFlags {
+  readonly out?: string;
+  readonly theme?: string;
+  readonly highlight?: boolean;
+  readonly pdfSteps?: boolean;
+  readonly plugin?: readonly string[];
+}
+
+/** Shared option mapper for both `negar build` and `negar watch` so flags stay in parity. */
+export function buildOptionsFromCliFlags(
+  formats: readonly OutputFormat[],
+  mode: OutputMode,
+  flags: CliBuildFlags,
+): BuildOptions {
+  return {
+    formats,
+    ...(flags.out !== undefined ? { outDir: flags.out } : {}),
+    ...(flags.theme !== undefined ? { themeId: flags.theme } : {}),
+    noHighlight: flags.highlight === false,
+    pdfSteps: flags.pdfSteps === true,
+    mode,
+    ...(flags.plugin && flags.plugin.length > 0 ? { pluginPaths: [...flags.plugin] } : {}),
+  };
+}
+
 function sortDiagnostics(diags: readonly Diagnostic[]): Diagnostic[] {
   return [...diags].sort((a, b) => {
     const fa = a.location.file ?? "";

@@ -1,9 +1,15 @@
+import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { validateOoxmlBuffer } from "@negar/pptx";
 import { describe, expect, it } from "vitest";
-import { buildDeck, createSandboxedDeckFileReader, loadPluginsFromPaths } from "./index.ts";
+import {
+  buildDeck,
+  buildOptionsFromCliFlags,
+  createSandboxedDeckFileReader,
+  loadPluginsFromPaths,
+} from "./index.ts";
 
 describe("CLI Plugin API security & sample plugin (P3-4.3, ADR-0004)", () => {
   it("never loads or executes a plugin declared in .md frontmatter and emits NEG-PLUGIN-001", async () => {
@@ -93,4 +99,105 @@ lang: fa
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("forwards --plugin through shared CLI option mapping and negar watch rebuilds", async () => {
+    const samplePlugin = resolve("examples/plugins/badge-plugin.mjs");
+    const mapped = buildOptionsFromCliFlags(["pptx", "html"], "handout", {
+      out: "out/watch",
+      theme: "negar-dark",
+      highlight: false,
+      pdfSteps: true,
+      plugin: [samplePlugin],
+    });
+    expect(mapped).toEqual({
+      formats: ["pptx", "html"],
+      outDir: "out/watch",
+      themeId: "negar-dark",
+      noHighlight: true,
+      pdfSteps: true,
+      mode: "handout",
+      pluginPaths: [samplePlugin],
+    });
+    const noPlugins = buildOptionsFromCliFlags(["html"], "slide", { plugin: [] });
+    expect(noPlugins.pluginPaths).toBeUndefined();
+
+    const cliEntry = resolve(process.cwd(), "packages/cli/dist/cli.js");
+    if (!existsSync(cliEntry)) return;
+
+    const dir = mkdtempSync(join(tmpdir(), "negar-watch-plugin-"));
+    const outDir = join(dir, "out");
+    const mdPath = join(dir, "deck.md");
+    const renderMd = (text: string): string =>
+      `---\nlang: fa\n---\n\n## اسلاید\n\n::: badge {tone=accent}\n${text}\n:::\n`;
+    writeFileSync(mdPath, renderMd("نکته‌ی اولیه"), "utf8");
+
+    const child = spawn(
+      process.execPath,
+      [
+        cliEntry,
+        "watch",
+        mdPath,
+        "--to",
+        "html",
+        "--out",
+        outDir,
+        "--plugin",
+        samplePlugin,
+        "--no-highlight",
+      ],
+      { stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
+    );
+
+    const waitForOutput = (matcher: string, timeoutMs = 15_000): Promise<void> =>
+      new Promise((res, rej) => {
+        let output = "";
+        const timer = setTimeout(() => {
+          cleanup();
+          rej(new Error(`Timed out waiting for '${matcher}'. Captured output:\n${output}`));
+        }, timeoutMs);
+        const onData = (chunk: Buffer): void => {
+          output += chunk.toString("utf8");
+          if (output.includes(matcher)) {
+            cleanup();
+            res();
+          }
+        };
+        const onExit = (code: number | null): void => {
+          cleanup();
+          rej(new Error(`watch exited early (code=${code}). Output:\n${output}`));
+        };
+        const cleanup = (): void => {
+          clearTimeout(timer);
+          child.stdout.off("data", onData);
+          child.stderr.off("data", onData);
+          child.off("exit", onExit);
+        };
+        child.stdout.on("data", onData);
+        child.stderr.on("data", onData);
+        child.on("exit", onExit);
+      });
+
+    try {
+      await waitForOutput("[watch] Watching ");
+      const htmlPath = join(outDir, "deck.html");
+      expect(existsSync(htmlPath)).toBe(true);
+      expect(readFileSync(htmlPath, "utf8")).toContain("نکته‌ی اولیه");
+
+      const rebuildPromise = waitForOutput("[watch] Built HTML:");
+      writeFileSync(mdPath, renderMd("نکته‌ی به‌روزشده"), "utf8");
+      await rebuildPromise;
+      expect(readFileSync(htmlPath, "utf8")).toContain("نکته‌ی به‌روزشده");
+    } finally {
+      child.kill();
+      await new Promise<void>((res) => {
+        if (child.exitCode !== null || child.killed) {
+          res();
+          return;
+        }
+        child.once("exit", () => res());
+        setTimeout(res, 1000);
+      });
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });

@@ -402,7 +402,7 @@ ecc: M
 | دستور | پرچم‌ها و توضیح |
 |---|---|
 | `build <input>` | خروجی با `--to pptx,html,pdf` (پیش‌فرض `pptx,html`)، `-o/--out <dir>`، `-t/--theme <id\|path>`، `--mode slide\|handout`، `--pdf-steps`، `--no-highlight` و `--plugin <path>` (قابل تکرار) |
-| `watch <input>` | پایش پوشه‌ی فایل ورودی (غیربازگشتی) و بیلد دوباره هنگام ذخیره‌ی فایل‌های `.md` (همراه با همان پرچم‌های بیلد؛ `--plugin` در پارسر پذیرفته می‌شود اما در بیلد مجدد هنوز پاس داده نمی‌شود) |
+| `watch <input>` | پایش پوشه‌ی فایل ورودی (غیربازگشتی) و بیلد دوباره هنگام ذخیره‌ی فایل‌های `.md` (همراه با همان پرچم‌های بیلد شامل `--plugin`) |
 | `lint <input>` | بررسی سینتکس، سرریز، `ي`/`ك` عربی (`NEG-LINT-001`) و نیم‌فاصله (`NEG-LINT-002`)؛ پرچم `--fix` فقط در نثر فارسی اصلاح انجام می‌دهد (نه کد، ریاضی، frontmatter و URL)؛ `-t/--theme <id>` |
 | `new [dir]` | ساخت ارائه‌ی آماده با `--template default\|lecture\|thesis-defense\|paper-presentation\|lab-report`؛ `--list` فهرست قالب‌ها را نشان می‌دهد |
 | `verify <pptx>` | اجرای `validateOoxmlBuffer` و (در ویندوز) باز کردن کپی موقت به‌صورت فقط-خواندنی در PowerPoint COM برای صدور PNG اسلایدها (`-o/--out <dir>`، `--timeout <ms>`، `--width <px>`، `--no-com`، `--force-com`، `--json`)؛ `animations` و `editability` را همیشه `unverified` اعلام می‌کند |
@@ -632,7 +632,7 @@ flowchart LR
 - **نوار پیشرفت ایستا:** برخلاف `{{slide}}` (که فیلد بومی `<a:fld type="slidenum">` است)، `ProgressBarFill` در زمان کامپایل محاسبه می‌شود و پس از جابه‌جایی دستی اسلایدها در PowerPoint نیاز به بیلد مجدد از Markdown دارد.
 - **لوگو و پس‌زمینه‌ی `full-bleed` با SVG:** در HTML/PDF/پیش‌نمایش کار می‌کنند اما PowerPoint به PNG/JPEG محلی نیاز دارد (`NEG-ASSET-002`).
 - **نمودار `stateDiagram` در Mermaid:** فعلاً به تعویق افتاده است (در `v1.0.0-rc.1` فقط `flowchart` و `sequenceDiagram` پشتیبانی می‌شوند).
-- **پایش غیربازگشتی `watch` و تک‌فایل بودن LSP:** `negar watch` فقط پوشه‌ی اصلی را پایش می‌کند و هنوز پرچم `--plugin` را هنگام بیلد مجدد پاس نمی‌دهد.
+- **پایش غیربازگشتی `watch` و تک‌فایل بودن LSP:** `negar watch` فقط پوشه‌ی اصلی را پایش می‌کند.
 - **مدل اعتماد افزونه‌ها:** افزونه‌های محلی جاوااسکریپت با `--plugin` با دسترسی سیستم‌عامل کاربر اجرا می‌شوند و فعال‌سازی افزونه در VS Code به فاز ۴ موکول شده است.
 
 ---
