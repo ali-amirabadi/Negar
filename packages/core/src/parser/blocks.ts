@@ -77,6 +77,13 @@ export type SlideSegment =
       readonly kind: "notes";
       readonly lines: SourceLine[];
       readonly location: SourceLocation;
+    }
+  | {
+      readonly kind: "custom";
+      readonly name: string;
+      readonly arg: string;
+      readonly lines: SourceLine[];
+      readonly location: SourceLocation;
     };
 
 const FUTURE_DIRECTIVES = new Set<string>();
@@ -315,7 +322,10 @@ function parseColumnRatios(
  * Custom block parser for `:::` directives and `+++` column separators
  * (incompatible with remark-directive). Preserves original line numbers.
  */
-export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
+export function parseDirectiveBlocks(
+  lines: readonly SourceLine[],
+  customDirectives?: ReadonlySet<string>,
+): {
   segments: SlideSegment[];
   diagnostics: Diagnostic[];
 } {
@@ -532,6 +542,8 @@ export function parseDirectiveBlocks(lines: readonly SourceLine[]): {
         columns,
         location: startLoc,
       });
+    } else if (customDirectives?.has(name)) {
+      segments.push({ kind: "custom", name, arg, lines: body, location: startLoc });
     } else if (FUTURE_DIRECTIVES.has(name)) {
       diagnostics.push(
         createDiagnostic(
