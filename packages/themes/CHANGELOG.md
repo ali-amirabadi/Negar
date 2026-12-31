@@ -1,5 +1,34 @@
 # @negar/themes
 
+## 1.0.0-rc.1
+
+### Major Changes
+
+- Negar `1.0` release candidate (Phase 3 complete: code steps/callouts, code-from-file, `::: quiz`, `::: only slide/handout`, native Mermaid `flowchart`/`sequenceDiagram`, CSV charts with embedded `.xlsx`, offline vector QR codes, BibTeX citations, Morph/Memory/Algorithm visualizers, custom data-only themes, `negar doctor`, opt-in Plugin API, Agent Skill, and offline landing/docs site).
+
+### Minor Changes
+
+- 322e9cd: Add canonical UI design tokens (`NEGAR_UI_TOKENS`, `buildDesignTokensCss`) aligned with `docs/design/UI_SPEC.md` and `docs/design/tokens.json`.
+
+### Patch Changes
+
+- Updated dependencies [648e9a3]
+- Updated dependencies [4718258]
+- Updated dependencies [0199ace]
+- Updated dependencies [34f8b29]
+- Updated dependencies [64ee7e2]
+- Updated dependencies [dfe3662]
+- Updated dependencies [5dbbdf7]
+- Updated dependencies [10466c2]
+- Updated dependencies [b031267]
+- Updated dependencies [f448c1e]
+- Updated dependencies [7a21963]
+- Updated dependencies [0a98136]
+- Updated dependencies [4d71c25]
+- Updated dependencies [6de583f]
+- Updated dependencies
+  - @negar/core@1.0.0-rc.1
+
 ## 0.2.0
 
 ### Minor Changes

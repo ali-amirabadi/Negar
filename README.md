@@ -6,8 +6,8 @@
 
 **Persian-first Markdown presentation compiler: write plain text, ship editable slides.**
 
-> **Status:** `v0.2.0` released on GitHub (Phase 3 in progress on `develop`; **not yet published to npm, VS Code Marketplace, or Open VSX**).
-> Core/compiler packages are versioned at `0.2.0`; `negar-vscode` tracks its own independent preview version (`0.7.0` on `develop`, `0.6.0` on `v0.2.0`).
+> **Status:** `v1.0.0-rc.1` release candidate prepared on `release/1.0.0-rc.1` (`v0.2.0` is the latest published GitHub Release; **not yet published to npm, VS Code Marketplace, or Open VSX**; docs site **not deployed**).
+> Core/compiler packages are versioned at `1.0.0-rc.1` (prerelease); `negar-vscode` tracks its own independent preview version at **`0.11.2`**.
 > The name **Negar** is provisional; npm and marketplace availability will be finalized before the first publish.
 
 ## Why Negar?
@@ -128,11 +128,13 @@ pnpm check:licenses
 
 ## Current Known Limitations
 
-- **Code contrast on `negar-light` in `v0.2.0` (fixed on `develop`, no patch release):** `v0.2.0` selects Shiki `github-light` on `negar-light`'s dark `#1E1B4B` code background (`1.09:1`–`3.49:1` contrast across PPTX, HTML, PDF, and Preview). Temporary workaround in `v0.2.0`: set `theme: negar-dark` (`6.72:1`–`14.01:1` for code tokens; comments `#6A737D` are `3.71:1`). Fixed on `develop` in PR #47 (`>= 4.5:1` across all tokens).
+- **PowerPoint live animations & manual editability (unverified):** Morph smoothness, Slide Show click-step playback (`mergesort`, `bfs`, code steps, quiz reveals), the `Memory` pointer arrow visual alignment, and manual editability of generated shapes in desktop PowerPoint have **not** yet been fully manually verified.
+- **Code contrast on `negar-light` in `v0.2.0` (fixed in `v1.0.0-rc.1`):** `v0.2.0` selected Shiki `github-light` on `negar-light`'s dark `#1E1B4B` code background (`1.09:1`–`3.49:1` contrast). Fixed via luminance-based theme selection and WCAG AA (`>= 4.5:1`) token enforcement (PR #47).
 - **Static PPTX progress bar (`P2-3`):** unlike `{{slide}}` (native `<a:fld type="slidenum">`), `ProgressBarFill` is a static `<p:sp>` rectangle baked at compile time; manual slide reordering/insertion/deletion in PowerPoint requires rebuilding from Markdown.
 - **SVG logos & SVG full-bleed backgrounds:** supported in HTML/PDF/Preview; PowerPoint requires a local PNG/JPEG (`NEG-ASSET-002` warning emitted on PPTX export).
 - **Code font & font embedding:** PPTX code blocks explicitly specify `Courier New` (`0.6001` advance ratio across ASCII and 31/31 Persian glyphs in Windows `hmtx`). Font embedding (`Vazirmatn` / `JetBrains Mono`) remains disabled pending clean-machine verification of `spike-font-embed.pptx`.
-- **Single-file LSP & non-recursive watch:** cross-file `@include` diagnostics are scheduled for Phase 3; `negar watch` monitors only the entry directory.
+- **Plugin trust model ([ADR-0004](docs/adr/0004-plugin-api-strategy.md)):** local JS plugins passed explicitly via CLI `--plugin <path>` run as user-trusted code with OS permissions until a future WASM sandbox is introduced; VS Code plugin activation is deferred to Phase 4.
+- **Single-file LSP & non-recursive watch:** `negar watch` monitors only the entry directory.
 
 ## Roadmap
 
@@ -141,8 +143,8 @@ pnpm check:licenses
 | Step 0 | Repository setup | Governance docs, CI hygiene, `main`/`develop` workflow |
 | Phase 0 | Feasibility (`spikes/`) | Persian/BiDi, highlighted code, `p:timing` animations, font embedding spike, OOXML validator, ADR-0001/0002 |
 | Phase 1 | `v0.1.0` | Core IR, parser, `bidi`, layout/overflow, PPTX, animations, offline HTML, light/dark themes, CLI (**released on GitHub**) |
-| Phase 2 | `v0.2.0` (source) | SVG brand assets, ADR-0003, OMML/MathML LaTeX math, guillemets/Jalali/vars/ZWNJ lint, Slide Master chrome & progress bar, extra layouts & linked TOC, Iranian academic templates, PDF export, LSP, VS Code extension (**complete on `develop`**) |
-| Phase 3 | `v1.0` | Plugin API, code steps/callouts, Magic Move, Mermaid, CSV charts, QR, BibTeX, algorithms, memory diagrams, Agent Skill |
+| Phase 2 | `v0.2.0` (source) | SVG brand assets, ADR-0003, OMML/MathML LaTeX math, guillemets/Jalali/vars/ZWNJ lint, Slide Master chrome & progress bar, extra layouts & linked TOC, Iranian academic templates, PDF export, LSP, VS Code extension (**released on GitHub**) |
+| Phase 3 | `v1.0.0-rc.1` | Code steps/callouts, code-from-file, `::: quiz`, `only slide/handout`, Mermaid, CSV charts, QR, BibTeX, Morph/Memory/Algorithms, custom themes, `negar doctor`, opt-in Plugin API, Agent Skill, offline docs site (**release candidate prepared; live PowerPoint playback/editability unverified**) |
 | Phase 4–5 | `v1.5`–`v2.0` | Web/PWA, MCP server, presenter view, desktop, JetBrains, mobile (after CLI/VS Code adoption) |
 
 ## Brand Colors
@@ -163,7 +165,7 @@ Typography: **Vazirmatn** (Persian & UI), **Sora** (Latin brand name), **JetBrai
 - Examples: [examples/README.md](examples/README.md)
 - Product specification: [docs/SPEC.md](docs/SPEC.md)
 - Implementation order & stack: [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md)
-- Architecture decisions: [ADR-0001](docs/adr/0001-pptx-generation-strategy.md), [ADR-0002](docs/adr/0002-pptx-bidi-strategy.md), [ADR-0003](docs/adr/0003-math-rendering-strategy.md)
+- Architecture decisions: [ADR-0001](docs/adr/0001-pptx-generation-strategy.md), [ADR-0002](docs/adr/0002-pptx-bidi-strategy.md), [ADR-0003](docs/adr/0003-math-rendering-strategy.md), [ADR-0004](docs/adr/0004-plugin-api-strategy.md), [ADR-0005](docs/adr/0005-mermaid-rendering-strategy.md)
 - Visual identity: [BRAND.md](BRAND.md)
 - Git workflow & commits: [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md)
 - CI/CD & release checklist: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
