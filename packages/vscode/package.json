@@ -48,7 +48,8 @@
     "onCommand:negar.exportPdf",
     "onCommand:negar.lintFix",
     "onCommand:negar.exportHandoutPdf",
-    "onCommand:negar.newFromTemplate"
+    "onCommand:negar.newFromTemplate",
+    "onCommand:negar.doctor"
   ],
   "main": "./dist/extension.cjs",
   "contributes": {
@@ -91,6 +92,11 @@
         "command": "negar.newFromTemplate",
         "category": "Negar",
         "title": "New Deck from Template"
+      },
+      {
+        "command": "negar.doctor",
+        "category": "Negar",
+        "title": "Run Deck Doctor"
       }
     ],
     "submenus": [

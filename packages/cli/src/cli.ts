@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import type { OutputMode } from "@negar/core";
 import { listTemplates } from "@negar/themes";
 import { Command } from "commander";
+import { type DoctorOptions, runDoctor } from "./doctor.ts";
 import {
   buildDeck,
   formatDiagnostic,
@@ -275,5 +276,43 @@ program
       }
     },
   );
+
+program
+  .command("doctor")
+  .description(
+    "Audit a deck for overflow, crowding, WCAG AA contrast, image alt text, reading order, and talk time",
+  )
+  .argument("<input>", "Path to the entry Markdown file")
+  .option("-t, --theme <id>", "Override theme ID or local .yaml/.json theme file")
+  .option("--mode <mode>", "Content filter mode (slide or handout)", "slide")
+  .option("--json", "Print machine-readable JSON report")
+  .action((input: string, opts: { theme?: string; mode?: string; json?: boolean }) => {
+    const modeRaw = (opts.mode ?? "slide").trim().toLowerCase();
+    if (modeRaw !== "slide" && modeRaw !== "handout") {
+      console.error(`Invalid --mode value '${opts.mode ?? ""}'. Expected 'slide' or 'handout'.`);
+      process.exitCode = 1;
+      return;
+    }
+    const doctorOpts: DoctorOptions = {
+      ...(opts.theme !== undefined ? { themeId: opts.theme } : {}),
+      mode: modeRaw,
+    };
+    const report = runDoctor(input, doctorOpts);
+    if (opts.json === true) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      for (const d of report.diagnostics) {
+        const line = formatDiagnostic(d);
+        if (d.severity === "error") console.error(line);
+        else console.warn(line);
+      }
+      console.log(
+        `Doctor: ${report.ok ? "OK" : "ISSUES"} — ${report.slideStats.length} slide(s), ${report.totalWords} words, est. ~${report.estimatedMinutes} min (${report.diagnostics.length} finding(s)).`,
+      );
+    }
+    if (!report.ok) {
+      process.exitCode = 1;
+    }
+  });
 
 await program.parseAsync(process.argv);

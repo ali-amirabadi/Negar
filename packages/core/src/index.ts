@@ -10,6 +10,11 @@ export {
   SourceLocationSchema,
 } from "./diagnostics.ts";
 export {
+  analyzeDeckHealth,
+  type DeckHealthReport,
+  type SlideHealthStat,
+} from "./doctor.ts";
+export {
   type AlgoGraphEdge,
   AlgoGraphEdgeSchema,
   type AlgoGraphNode,
