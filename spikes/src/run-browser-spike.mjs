@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
@@ -524,16 +524,22 @@ window.__checkFonts = async () => {
 </script></body></html>`, "utf8");
 
 const mime = (p) => p.endsWith(".html") ? "text/html" : p.endsWith(".js") || p.endsWith(".mjs") ? "text/javascript" : p.endsWith(".wasm") ? "application/wasm" : "application/octet-stream";
+const staticAssets = new Map();
+for (const entry of readdirSync(serveDir, { withFileTypes: true })) {
+  if (!entry.isFile()) continue;
+  const fullPath = join(serveDir, entry.name);
+  staticAssets.set(`/${entry.name}`, { contentType: mime(entry.name), body: readFileSync(fullPath) });
+}
 const server = createServer((req, res) => {
   const urlPath = (req.url || "/").split("?")[0];
-  const filePath = join(serveDir, urlPath === "/" ? "index.html" : urlPath);
-  if (!existsSync(filePath)) {
+  const asset = staticAssets.get(urlPath === "/" ? "/index.html" : urlPath);
+  if (!asset) {
     res.writeHead(404);
     res.end("Not found");
     return;
   }
-  res.writeHead(200, { "Content-Type": mime(filePath) });
-  res.end(readFileSync(filePath));
+  res.writeHead(200, { "Content-Type": asset.contentType });
+  res.end(asset.body);
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const port = server.address().port;
