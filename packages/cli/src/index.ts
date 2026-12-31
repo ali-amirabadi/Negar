@@ -3,6 +3,7 @@ export {
   collectLogoAsset,
   createOsIncludeResolver,
   isPathInsideRoot,
+  resolveDeckTheme,
 } from "./fs-sandbox.ts";
 export {
   fixArabicCharsOutsideProtected,

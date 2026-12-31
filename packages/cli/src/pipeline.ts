@@ -11,11 +11,12 @@ import {
 } from "@negar/core";
 import { renderHtml } from "@negar/html";
 import { highlightDeckCode, renderPptxWithDiagnostics } from "@negar/pptx";
-import { DEFAULT_THEME_ID, getTemplate, getTheme, listTemplates, listThemes } from "@negar/themes";
+import { DEFAULT_THEME_ID, getTemplate, getTheme, listTemplates, themes } from "@negar/themes";
 import {
   collectLocalImageAssets,
   collectLogoAsset,
   createOsIncludeResolver,
+  resolveDeckTheme,
 } from "./fs-sandbox.ts";
 import { fixArabicCharsOutsideProtected, lintZwnjOutsideProtected } from "./lint-fix.ts";
 import { exportPdfFromHtml, type PdfExporter } from "./pdf.ts";
@@ -122,19 +123,12 @@ export async function buildDeck(
   const diagnostics: Diagnostic[] = [...parsed.diagnostics];
 
   const requestedThemeId = options.themeId ?? parsed.metadata.theme ?? DEFAULT_THEME_ID;
-  const theme = getTheme(requestedThemeId);
+  const theme = resolveDeckTheme(requestedThemeId, themes, {
+    rootDir,
+    entryFile,
+    diagnostics,
+  });
   if (!theme) {
-    diagnostics.push(
-      createDiagnostic(
-        "NEG-THEME-002",
-        "error",
-        `Unknown theme '${requestedThemeId}'.`,
-        { file: entryFile, line: 1, column: 1 },
-        `Available themes: ${listThemes()
-          .map((t) => t.id)
-          .join(", ")}.`,
-      ),
-    );
     return {
       outputs: [],
       diagnostics: sortDiagnostics(diagnostics),

@@ -7,6 +7,7 @@ import {
   fixArabicCharsOutsideProtected,
   isPathInsideRoot,
   lintZwnjOutsideProtected,
+  resolveDeckTheme,
 } from "@negar/cli";
 import {
   createDiagnostic,
@@ -18,7 +19,7 @@ import {
   type SlideElement,
 } from "@negar/core";
 import { latexToOmml } from "@negar/pptx";
-import { DEFAULT_THEME_ID, getTheme, listThemes } from "@negar/themes";
+import { DEFAULT_THEME_ID, getTheme, listThemes, themes } from "@negar/themes";
 import {
   type CodeAction,
   CodeActionKind,
@@ -259,8 +260,13 @@ export function diagnoseDocument(
   });
 
   const requestedTheme = options.themeId ?? parsed.metadata.theme ?? DEFAULT_THEME_ID;
-  const theme = getTheme(requestedTheme) ?? getTheme(DEFAULT_THEME_ID);
   const rawDiags: Diagnostic[] = [...parsed.diagnostics];
+  const resolvedTheme = resolveDeckTheme(requestedTheme, themes, {
+    ...(options.rootDir ? { rootDir: options.rootDir } : {}),
+    entryFile: fileName,
+    diagnostics: rawDiags,
+  });
+  const theme = resolvedTheme ?? getTheme(DEFAULT_THEME_ID);
 
   if (theme) {
     const bidi = applyBidiToDeck(parsed);

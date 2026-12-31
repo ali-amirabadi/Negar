@@ -254,4 +254,19 @@ $$
     expect(directives).toContain("::: algorithm mergesort");
     expect(directives).toContain("::: algorithm bfs");
   });
+
+  it("reports NEG-THEME-001 for invalid custom themes inside deck root", () => {
+    const root = mkdtempSync(join(tmpdir(), "negar-lsp-theme-"));
+    try {
+      writeFileSync(join(root, "bad.yaml"), "extends: negar-light\nid: BAD\n", "utf8");
+      const diags = diagnoseDocument(
+        "---\ntheme: ./bad.yaml\n---\n# Hi\n",
+        `file:///${root.replaceAll("\\", "/")}/deck.md`,
+        { rootDir: root },
+      );
+      expect(diags.some((d) => d.code === "NEG-THEME-001")).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
