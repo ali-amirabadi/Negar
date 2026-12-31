@@ -42,3 +42,9 @@ pnpm build
 pnpm typecheck
 pnpm test:coverage
 ```
+
+## Custom Data-Only Themes (`P3-4.1`)
+
+- Decks can specify a local relative `.yaml`, `.yml`, or `.json` theme file via frontmatter `theme: ./my-theme.yaml` or CLI `--theme ./my-theme.yaml`.
+- Optional `extends: negar-light | negar-dark` merges overrides safely into the built-in base theme, validates strictly with `ThemeSchema` (`NEG-THEME-001`), blocks prototype-pollution keys, rejects paths outside the deck root (`validateRelativePath` + `realpathSync`), and audits WCAG AA contrast pairs (`NEG-THEME-003`: warning `< 4.5:1`, error `< 3.0:1` on `ink`/`background` or `codeInk`/`codeBackground`).
+- Shared resolver `resolveDeckTheme` runs identically in CLI (`build`/`watch`), HTML, PDF, PPTX, LSP diagnostics, and VS Code live preview.

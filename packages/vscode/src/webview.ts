@@ -1,5 +1,10 @@
 import { applyBidiToDeck } from "@negar/bidi";
-import { collectLocalImageAssets, collectLogoAsset, createOsIncludeResolver } from "@negar/cli";
+import {
+  collectLocalImageAssets,
+  collectLogoAsset,
+  createOsIncludeResolver,
+  resolveDeckTheme,
+} from "@negar/cli";
 import {
   type Diagnostic,
   extractFrontmatter,
@@ -11,7 +16,7 @@ import {
 } from "@negar/core";
 import { renderHtml } from "@negar/html";
 import { highlightDeckCode } from "@negar/pptx";
-import { DEFAULT_THEME_ID, getTheme } from "@negar/themes";
+import { DEFAULT_THEME_ID, themes } from "@negar/themes";
 
 function escapeHtml(text: string): string {
   return text
@@ -192,7 +197,11 @@ export async function renderLivePreviewHtml(
     ...(opts.rootDir ? { includeResolver: createOsIncludeResolver(opts.rootDir) } : {}),
   });
   const diagnostics: Diagnostic[] = [...parsed.diagnostics];
-  const theme = getTheme(parsed.metadata.theme ?? DEFAULT_THEME_ID) ?? getTheme(DEFAULT_THEME_ID);
+  const theme = resolveDeckTheme(parsed.metadata.theme ?? DEFAULT_THEME_ID, themes, {
+    ...(opts.rootDir ? { rootDir: opts.rootDir } : {}),
+    entryFile: opts.fileName,
+    diagnostics,
+  });
   if (!theme) {
     return {
       html: buildPreviewErrorHtml(diagnostics, opts.nonce),

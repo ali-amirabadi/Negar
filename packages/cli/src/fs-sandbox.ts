@@ -5,9 +5,12 @@ import {
   type Diagnostic,
   type ImageElement,
   type IncludeResolver,
+  isThemeFilePath,
   type ParsedSlide,
+  parseCustomTheme,
   type ResolvedAsset,
   type SlideElement,
+  type ThemeTokens,
   validateRelativePath,
 } from "@negar/core";
 
@@ -436,4 +439,149 @@ export function collectLocalImageAssets(
   }
 
   return [...assetsByPath.values()];
+}
+
+const MAX_THEME_FILE_BYTES = 128 * 1024;
+
+/**
+ * Resolve a built-in theme ID or load a sandboxed, data-only YAML/JSON custom theme file
+ * located strictly inside `rootDir`. Rejects traversal, escaping symlinks, unsupported
+ * extensions, invalid schemas (`NEG-THEME-001`), and audits WCAG AA contrast (`NEG-THEME-003`).
+ */
+export function resolveDeckTheme(
+  requestedTheme: string,
+  builtInThemes: Readonly<Record<string, ThemeTokens>>,
+  options: {
+    readonly rootDir?: string;
+    readonly entryFile?: string;
+    readonly diagnostics: Diagnostic[];
+  },
+): ThemeTokens | null {
+  const trimmed = requestedTheme.trim();
+  if (Object.hasOwn(builtInThemes, trimmed)) {
+    return builtInThemes[trimmed] ?? null;
+  }
+
+  const loc = { file: options.entryFile ?? "deck.md", line: 1, column: 1 };
+  if (!isThemeFilePath(trimmed)) {
+    const names = Object.keys(builtInThemes).join(", ");
+    options.diagnostics.push(
+      createDiagnostic(
+        "NEG-THEME-002",
+        "error",
+        `Unknown theme '${trimmed}'.`,
+        loc,
+        `Available themes: ${names}, or a relative '.yaml'/'.json' theme file inside the deck root.`,
+      ),
+    );
+    return null;
+  }
+
+  if (!options.rootDir) {
+    options.diagnostics.push(
+      createDiagnostic(
+        "NEG-THEME-001",
+        "error",
+        `Cannot resolve custom theme file '${trimmed}' without a deck root directory.`,
+        loc,
+        "Save the Markdown file to disk or use a built-in theme ('negar-light' / 'negar-dark').",
+      ),
+    );
+    return null;
+  }
+
+  const checked = validateRelativePath(trimmed, options.entryFile ?? "deck.md");
+  if (!checked.ok) {
+    options.diagnostics.push(
+      createDiagnostic(
+        "NEG-THEME-001",
+        "error",
+        `Blocked custom theme path '${trimmed}': ${checked.reason}.`,
+        loc,
+        "Keep custom theme files inside the deck root directory and reference them via relative paths.",
+      ),
+    );
+    return null;
+  }
+
+  const ext = extname(checked.normalized).toLowerCase();
+  if (ext !== ".yaml" && ext !== ".yml" && ext !== ".json") {
+    options.diagnostics.push(
+      createDiagnostic(
+        "NEG-THEME-001",
+        "error",
+        `Unsupported custom theme file extension '${ext || "(none)"}' for '${trimmed}'.`,
+        loc,
+        "Use a data-only '.yaml', '.yml', or '.json' custom theme file.",
+      ),
+    );
+    return null;
+  }
+
+  let realRoot: string;
+  let realTarget: string;
+  try {
+    realRoot = realpathSync(resolve(options.rootDir));
+    const candidate = resolve(realRoot, ...checked.normalized.split("/"));
+    if (!existsSync(candidate)) {
+      options.diagnostics.push(
+        createDiagnostic(
+          "NEG-THEME-001",
+          "error",
+          `Custom theme file not found: '${trimmed}'.`,
+          loc,
+          "Check the relative path to your YAML/JSON theme file.",
+        ),
+      );
+      return null;
+    }
+    realTarget = realpathSync(candidate);
+  } catch {
+    options.diagnostics.push(
+      createDiagnostic(
+        "NEG-THEME-001",
+        "error",
+        `Failed to resolve custom theme file '${trimmed}'.`,
+        loc,
+        "Ensure the theme file exists and stays inside the deck root directory.",
+      ),
+    );
+    return null;
+  }
+
+  if (!isPathInsideRoot(realTarget, realRoot)) {
+    options.diagnostics.push(
+      createDiagnostic(
+        "NEG-THEME-001",
+        "error",
+        `Blocked custom theme '${trimmed}': target resolves outside the deck root directory.`,
+        loc,
+        "Place the theme file (and any symlink target) inside the deck root directory.",
+      ),
+    );
+    return null;
+  }
+
+  const st = statSync(realTarget);
+  if (!st.isFile() || st.size > MAX_THEME_FILE_BYTES) {
+    options.diagnostics.push(
+      createDiagnostic(
+        "NEG-THEME-001",
+        "error",
+        `Custom theme '${trimmed}' must be a regular file smaller than ${MAX_THEME_FILE_BYTES} bytes.`,
+        loc,
+        "Reduce the theme file size to data-only tokens.",
+      ),
+    );
+    return null;
+  }
+
+  const raw = readFileSync(realTarget, "utf8");
+  const parsed = parseCustomTheme(raw, ext === ".json" ? "json" : "yaml", builtInThemes, {
+    file: checked.normalized,
+    line: 1,
+    column: 1,
+  });
+  options.diagnostics.push(...parsed.diagnostics);
+  return parsed.theme;
 }
