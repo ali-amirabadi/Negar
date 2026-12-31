@@ -33,8 +33,11 @@ Phase 3 release candidate (source release candidate on GitHub only; **not** publ
 - **Windows CLI test stability:** replaced blocking `spawnSync` calls in `cli.test.ts` and `templates-cli.test.ts` with async `execFile` and isolated subprocess tests (PR #72).
 - **`negar doctor` accuracy & Agent Skill guards:** fixed false `NEG-DOCTOR-001` crowding warnings on `::: quiz` slides and false `NEG-DOCTOR-004` vertical reading-order warnings across multi-column `comparison` slides (PR #75); replaced literal `\u200c` escapes, fixed `\\sum`/`\\frac` backslashes, documented multi-`callout` `|` and `pnpm build` prerequisite, and added automated guards in `tests/agent-skill.test.ts` (PR #76).
 
+### Verified (Owner Manual Check — Windows PowerPoint & VS Code)
+- **Morph transition smoothness**, **click-step playback for `mergesort` and `bfs`**, **`Memory` pointer arrow moving cleanly with its box**, **correct `--plugin` BiDi rendering**, **`negar-0.11.2.vsix` installation in VS Code**, and **offline landing/docs site** were manually verified by the repository owner.
+
 ### Unverified / Known Limitations
-- **PowerPoint live animations & manual editability (unverified):** Morph transition smoothness, Slide Show click-step playback (`mergesort`, `bfs`, code steps, quiz reveals), the `Memory` pointer arrow visual alignment, and manual editability of complex generated shapes in desktop PowerPoint have **not** yet completed full manual verification.
+- **Still unverified in desktop PowerPoint:** click-step playback for code `steps`/`callout` and `::: quiz` reveals, and full manual editability of all generated shapes.
 - **Font embedding (`spike-font-embed.pptx`):** remains **unverified** on a clean machine without local `Vazirmatn` installed (`JetBrains Mono` is also not embedded in PPTX; `Courier New` `0.6001` is used).
 - **User adoption gates (`docs/SPEC.md`):** Phase 2 ("10 real users") and Phase 3 ("first deck in 15 minutes") are **not yet completed**.
 - **Plugin trust model (`ADR-0004`):** local JS plugins passed via CLI `--plugin` run as user-trusted code with OS permissions until a future WASM sandbox is introduced; VS Code plugin activation is deferred to Phase 4.

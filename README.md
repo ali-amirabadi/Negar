@@ -128,7 +128,7 @@ pnpm check:licenses
 
 ## Current Known Limitations
 
-- **PowerPoint live animations & manual editability (unverified):** Morph smoothness, Slide Show click-step playback (`mergesort`, `bfs`, code steps, quiz reveals), the `Memory` pointer arrow visual alignment, and manual editability of generated shapes in desktop PowerPoint have **not** yet been fully manually verified.
+- **Still unverified in desktop PowerPoint:** click-step playback for code `steps`/`callout` and `::: quiz` reveals, and full manual editability of all generated shapes. (Morph smoothness, `mergesort`/`bfs` click steps, `Memory` pointer arrow movement, `--plugin` BiDi display, `negar-0.11.2.vsix` install, and offline site have been manually verified by the owner.)
 - **Code contrast on `negar-light` in `v0.2.0` (fixed in `v1.0.0-rc.1`):** `v0.2.0` selected Shiki `github-light` on `negar-light`'s dark `#1E1B4B` code background (`1.09:1`–`3.49:1` contrast). Fixed via luminance-based theme selection and WCAG AA (`>= 4.5:1`) token enforcement (PR #47).
 - **Static PPTX progress bar (`P2-3`):** unlike `{{slide}}` (native `<a:fld type="slidenum">`), `ProgressBarFill` is a static `<p:sp>` rectangle baked at compile time; manual slide reordering/insertion/deletion in PowerPoint requires rebuilding from Markdown.
 - **SVG logos & SVG full-bleed backgrounds:** supported in HTML/PDF/Preview; PowerPoint requires a local PNG/JPEG (`NEG-ASSET-002` warning emitted on PPTX export).
@@ -144,7 +144,7 @@ pnpm check:licenses
 | Phase 0 | Feasibility (`spikes/`) | Persian/BiDi, highlighted code, `p:timing` animations, font embedding spike, OOXML validator, ADR-0001/0002 |
 | Phase 1 | `v0.1.0` | Core IR, parser, `bidi`, layout/overflow, PPTX, animations, offline HTML, light/dark themes, CLI (**released on GitHub**) |
 | Phase 2 | `v0.2.0` (source) | SVG brand assets, ADR-0003, OMML/MathML LaTeX math, guillemets/Jalali/vars/ZWNJ lint, Slide Master chrome & progress bar, extra layouts & linked TOC, Iranian academic templates, PDF export, LSP, VS Code extension (**released on GitHub**) |
-| Phase 3 | `v1.0.0-rc.1` | Code steps/callouts, code-from-file, `::: quiz`, `only slide/handout`, Mermaid, CSV charts, QR, BibTeX, Morph/Memory/Algorithms, custom themes, `negar doctor`, opt-in Plugin API, Agent Skill, offline docs site (**release candidate prepared; live PowerPoint playback/editability unverified**) |
+| Phase 3 | `v1.0.0-rc.1` | Code steps/callouts, code-from-file, `::: quiz`, `only slide/handout`, Mermaid, CSV charts, QR, BibTeX, Morph/Memory/Algorithms, custom themes, `negar doctor`, opt-in Plugin API, Agent Skill, offline docs site (**pre-release; code/quiz steps & full shape editability unverified**) |
 | Phase 4–5 | `v1.5`–`v2.0` | Web/PWA, MCP server, presenter view, desktop, JetBrains, mobile (after CLI/VS Code adoption) |
 
 ## Brand Colors
