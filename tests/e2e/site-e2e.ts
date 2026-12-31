@@ -8,7 +8,7 @@ const SITE_DIR = resolve("out/site");
 const shotArg = process.argv.find((a) => a.startsWith("--screenshots="));
 const SCREENSHOT_DIR = shotArg ? resolve(shotArg.slice("--screenshots=".length)) : null;
 
-const MIME = {
+const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -17,7 +17,10 @@ const MIME = {
   ".txt": "text/plain; charset=utf-8",
 };
 
-function startStaticServer() {
+function startStaticServer(): Promise<{
+  server: ReturnType<typeof createServer>;
+  baseUrl: string;
+}> {
   return new Promise((resolvePromise) => {
     const server = createServer((req, res) => {
       const urlPath = (req.url ?? "/").split("?")[0] ?? "/";
@@ -53,8 +56,8 @@ async function run() {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
 
-    const externalRequests = [];
-    const errors = [];
+    const externalRequests: string[] = [];
+    const errors: string[] = [];
     page.on("request", (req) => {
       const url = req.url();
       if (!url.startsWith(baseUrl) && !url.startsWith("data:") && !url.startsWith("about:")) {
