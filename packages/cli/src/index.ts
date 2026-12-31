@@ -24,6 +24,8 @@ export {
   type BuildResult,
   type BuiltOutput,
   buildDeck,
+  buildOptionsFromCliFlags,
+  type CliBuildFlags,
   formatDiagnostic,
   type LintResult,
   lintDeck,

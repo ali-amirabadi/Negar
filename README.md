@@ -340,7 +340,7 @@ Run from a built clone with `node packages/cli/dist/cli.js <command>`:
 | Command | Flags & Description |
 |---|---|
 | `build <input>` | Compile to `--to pptx,html,pdf` (default `pptx,html`), `-o/--out <dir>`, `-t/--theme <id\|path>`, `--mode slide\|handout`, `--pdf-steps`, `--no-highlight`, `--plugin <path>` (repeatable) |
-| `watch <input>` | Watch entry deck directory (non-recursive) and rebuild on `.md` saves; supports the same build flags (`--plugin` accepted by CLI parser; rebuild uses core options) |
+| `watch <input>` | Watch entry deck directory (non-recursive) and rebuild on `.md` saves; supports the same build flags (including `--plugin`) |
 | `lint <input>` | Check syntax, overflow, Arabic `ي`/`ك` (`NEG-LINT-001`), and ZWNJ (`NEG-LINT-002`); `--fix` rewrites Arabic `ي`/`ك` in prose only (never code, math, frontmatter, or URLs); `-t/--theme <id>` |
 | `new [dir]` | Scaffold a deck with `--template default\|lecture\|thesis-defense\|paper-presentation\|lab-report`; `--list` prints templates without creating files |
 | `verify <pptx>` | Run `validateOoxmlBuffer` and (on Windows) open a temp copy read-only in installed PowerPoint COM to export slide PNGs (`-o/--out <dir>`, `--timeout <ms>`, `--width <px>`, `--no-com`, `--force-com`, `--json`); always marks `animations` and `editability` as `unverified` |
@@ -505,7 +505,7 @@ See all module docs under [`docs/modules/`](docs/modules/) and Architecture Deci
 - **Static progress bar:** unlike `{{slide}}` (native `<a:fld type="slidenum">`), `ProgressBarFill` is a compile-time rectangle; reordering slides manually inside PowerPoint requires rebuilding from Markdown.
 - **SVG logos & `full-bleed` backgrounds:** rendered in HTML/PDF/Preview; PowerPoint requires local PNG/JPEG (`NEG-ASSET-002` warning on PPTX).
 - **Mermaid `stateDiagram`:** deferred (only `flowchart` and `sequenceDiagram` are supported in `v1.0.0-rc.1`).
-- **Non-recursive `watch` & single-file LSP:** `negar watch` watches only the entry deck directory; `negar watch` does not forward `--plugin` to `buildDeck` yet.
+- **Non-recursive `watch` & single-file LSP:** `negar watch` watches only the entry deck directory.
 - **Plugin trust model:** local JS plugins passed via CLI `--plugin` execute with host OS permissions; VS Code plugin loading is deferred to Phase 4.
 
 ---

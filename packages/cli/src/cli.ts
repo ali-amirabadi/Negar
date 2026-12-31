@@ -7,6 +7,7 @@ import { Command } from "commander";
 import { type DoctorOptions, runDoctor } from "./doctor.ts";
 import {
   buildDeck,
+  buildOptionsFromCliFlags,
   formatDiagnostic,
   lintDeck,
   parseFormatsFlag,
@@ -73,15 +74,7 @@ program
         return;
       }
       const mode: OutputMode = modeRaw;
-      const result = await buildDeck(input, {
-        formats,
-        ...(opts.out !== undefined ? { outDir: opts.out } : {}),
-        ...(opts.theme !== undefined ? { themeId: opts.theme } : {}),
-        noHighlight: opts.highlight === false,
-        pdfSteps: opts.pdfSteps === true,
-        mode,
-        ...(opts.plugin && opts.plugin.length > 0 ? { pluginPaths: opts.plugin } : {}),
-      });
+      const result = await buildDeck(input, buildOptionsFromCliFlags(formats, mode, opts));
       for (const diag of result.diagnostics) {
         const line = formatDiagnostic(diag);
         if (diag.severity === "error") console.error(line);
@@ -145,14 +138,7 @@ program
       const absInput = resolve(input);
       const watchDir = dirname(absInput);
       const runBuild = async (): Promise<void> => {
-        const result = await buildDeck(absInput, {
-          formats,
-          ...(opts.out !== undefined ? { outDir: opts.out } : {}),
-          ...(opts.theme !== undefined ? { themeId: opts.theme } : {}),
-          noHighlight: opts.highlight === false,
-          pdfSteps: opts.pdfSteps === true,
-          mode,
-        });
+        const result = await buildDeck(absInput, buildOptionsFromCliFlags(formats, mode, opts));
         for (const diag of result.diagnostics) {
           console.warn(formatDiagnostic(diag));
         }
