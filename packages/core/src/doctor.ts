@@ -68,12 +68,33 @@ function isContentBox(box: LayoutBox): boolean {
   return true;
 }
 
-function checkSlideReadingOrder(slide: SlideIR, slideNum: number, diags: Diagnostic[]): void {
-  const boxes = slide.boxes.filter(isContentBox);
-  if (boxes.length < 2) return;
+const QUIZ_SUBELEMENT_RE = /^(slide-\d+-quiz)-/;
+
+function countLogicalContentElements(boxes: readonly LayoutBox[]): number {
+  let count = 0;
+  const seenQuizGroups = new Set<string>();
+  for (const box of boxes) {
+    const match = QUIZ_SUBELEMENT_RE.exec(box.element.id);
+    if (match?.[1]) {
+      if (!seenQuizGroups.has(match[1])) {
+        seenQuizGroups.add(match[1]);
+        count += 1;
+      }
+      continue;
+    }
+    count += 1;
+  }
+  return count;
+}
+
+function checkZoneSequenceOrder(
+  boxes: readonly LayoutBox[],
+  slide: SlideIR,
+  slideNum: number,
+  diags: Diagnostic[],
+): void {
   const bandTol = 0.35;
   const isRtl = slide.dir === "rtl";
-
   for (let i = 1; i < boxes.length; i += 1) {
     const prev = boxes[i - 1];
     const cur = boxes[i];
@@ -105,6 +126,66 @@ function checkSlideReadingOrder(slide: SlideIR, slideNum: number, diags: Diagnos
           `Slide ${slideNum}: element '${cur.element.id}' appears visually above '${prev.element.id}' despite coming later in source order.`,
           cur.element.location,
           "Align Markdown element order with visual top-to-bottom reading flow.",
+        ),
+      );
+    }
+  }
+}
+
+function checkSlideReadingOrder(slide: SlideIR, slideNum: number, diags: Diagnostic[]): void {
+  const boxes = slide.boxes.filter(isContentBox);
+  if (boxes.length < 2) return;
+
+  const isRtl = slide.dir === "rtl";
+  const flowBoxes: LayoutBox[] = [];
+  const colGroups = new Map<number, LayoutBox[]>();
+
+  for (const box of boxes) {
+    const zone = box.zone ?? "body";
+    const colMatch = /^col-(\d+)$/.exec(zone);
+    if (colMatch?.[1]) {
+      const colIdx = Number.parseInt(colMatch[1], 10);
+      const list = colGroups.get(colIdx);
+      if (list) list.push(box);
+      else colGroups.set(colIdx, [box]);
+    } else {
+      flowBoxes.push(box);
+    }
+  }
+
+  // Check top-to-bottom / row order across non-column zones (`title` -> `body`).
+  if (flowBoxes.length >= 2) {
+    checkZoneSequenceOrder(flowBoxes, slide, slideNum, diags);
+  }
+
+  // Check reading order within each column independently so column 2's top heading
+  // is not compared vertically against column 1's bottom list.
+  const sortedColIndices = Array.from(colGroups.keys()).sort((a, b) => a - b);
+  for (const colIdx of sortedColIndices) {
+    const colBoxes = colGroups.get(colIdx);
+    if (colBoxes && colBoxes.length >= 2) {
+      checkZoneSequenceOrder(colBoxes, slide, slideNum, diags);
+    }
+  }
+
+  // Check cross-column horizontal ordering (`col-0`, `col-1`, ...).
+  for (let i = 1; i < sortedColIndices.length; i += 1) {
+    const prevIdx = sortedColIndices[i - 1];
+    const curIdx = sortedColIndices[i];
+    const prev = prevIdx !== undefined ? colGroups.get(prevIdx)?.[0] : undefined;
+    const cur = curIdx !== undefined ? colGroups.get(curIdx)?.[0] : undefined;
+    if (!prev || !cur) continue;
+    const wrongColOrder = isRtl ? cur.rect.x > prev.rect.x + 0.5 : cur.rect.x + 0.5 < prev.rect.x;
+    if (wrongColOrder) {
+      diags.push(
+        createDiagnostic(
+          "NEG-DOCTOR-004",
+          "warning",
+          `Slide ${slideNum}: reading order mismatch between '${prev.element.id}' and '${cur.element.id}' on a ${slide.dir.toUpperCase()} row.`,
+          cur.element.location,
+          isRtl
+            ? "Reorder elements so RTL columns flow right-to-left."
+            : "Reorder elements so LTR columns flow left-to-right.",
         ),
       );
     }
@@ -253,12 +334,13 @@ export function analyzeDeckHealth(ir: DeckIR): DeckHealthReport {
     let extraSeconds = 8; // Base pacing per slide
 
     const contentBoxes = slide.boxes.filter(isContentBox);
-    if (contentBoxes.length > 6) {
+    const logicalElementCount = countLogicalContentElements(contentBoxes);
+    if (logicalElementCount > 6) {
       diagnostics.push(
         createDiagnostic(
           "NEG-DOCTOR-001",
           "warning",
-          `Slide ${slideNum} is crowded (${contentBoxes.length} content elements; recommended max 6).`,
+          `Slide ${slideNum} is crowded (${logicalElementCount} content elements; recommended max 6).`,
           slide.location,
           "Split this slide into two slides separated by `---`.",
         ),
