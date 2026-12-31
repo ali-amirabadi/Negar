@@ -240,4 +240,103 @@ lang: fa
       rtlReport.diagnostics.some((d) => d.code === "NEG-DOCTOR-004" && d.message.includes("RTL")),
     ).toBe(true);
   });
+
+  it("does not emit false NEG-DOCTOR-004 on RTL comparison columns or NEG-DOCTOR-001 on a single quiz", () => {
+    const md = `---
+lang: fa
+dir: rtl
+---
+
+## مقایسه‌ی Stack و Queue {layout=comparison}
+
+::: comparison 50/50
+### پشته (Stack)
+
+- ورود و خروج از یک سر
+- ساختار LIFO
+- مناسب برای فراخوانی تابع
++++
+### صف (Queue)
+
+- ورود از انتها، خروج از ابتدا
+- ساختار FIFO
+- مناسب برای زمان‌بندی
+:::
+
+---
+
+## سؤال مرور {layout=quiz}
+
+::: quiz
+question: کدام ساختار از اصل LIFO پیروی می‌کند؟
+- A) پشته (Stack)
+- B) صف (Queue)
+- C) لیست پیوندی
+answer: A
+explanation: آخرین عنصر اضافه‌شده به پشته، اولین عنصر خارج‌شده است.
+:::
+`;
+    const ir = layoutDeck(parseDeck(md, { file: "cmp-quiz.md" }), { theme: LIGHT });
+    const report = analyzeDeckHealth(ir);
+    expect(report.diagnostics.filter((d) => d.code === "NEG-DOCTOR-004")).toEqual([]);
+    expect(report.diagnostics.filter((d) => d.code === "NEG-DOCTOR-001")).toEqual([]);
+  });
+
+  it("still flags genuinely crowded slides and genuinely inverted comparison columns", () => {
+    const crowdedMd = `---
+lang: fa
+dir: rtl
+---
+
+## اسلاید واقعاً شلوغ
+
+پاراگراف اول
+
+---
+
+پاراگراف دوم
+`;
+    const md7 = `---
+lang: fa
+dir: rtl
+---
+
+## هفت عنصر
+
+پاراگراف اول
+
+\`a\`
+
+\`b\`
+
+$$x=1$$
+
+$$y=2$$
+
+$$z=3$$
+
+$$w=4$$
+`;
+    const crowdedIr = layoutDeck(parseDeck(md7, { file: "crowded.md" }), { theme: LIGHT });
+    const crowdedReport = analyzeDeckHealth(crowdedIr);
+    expect(crowdedReport.diagnostics.some((d) => d.code === "NEG-DOCTOR-001")).toBe(true);
+
+    // Inverted RTL columns (`col-1` placed to the right of `col-0`) must still warn.
+    const cmpIr = layoutDeck(parseDeck(crowdedMd, { file: "cmp.md" }), { theme: LIGHT });
+    const s0 = cmpIr.slides[0];
+    if (s0 && s0.boxes.length >= 2) {
+      const b0 = s0.boxes[0];
+      const b1 = s0.boxes[1];
+      if (b0 && b1) {
+        b0.zone = "col-0";
+        b1.zone = "col-1";
+        b0.rect.x = 1;
+        b1.rect.x = 7;
+      }
+    }
+    const cmpReport = analyzeDeckHealth(cmpIr);
+    expect(
+      cmpReport.diagnostics.some((d) => d.code === "NEG-DOCTOR-004" && d.message.includes("RTL")),
+    ).toBe(true);
+  });
 });
